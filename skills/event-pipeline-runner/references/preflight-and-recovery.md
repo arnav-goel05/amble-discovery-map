@@ -67,10 +67,15 @@ records are not fresh events and are not silently expired, merged or deleted.
 Later normal refreshes preserve this queue until an evidence-backed reconciliation
 is implemented. The frontend plan reports `recoveryHoldCount`. Prior public geometry remains in the removal and
 restoration inventory. Every enabled source, including editorial and pilot sources,
-must succeed: without the private catalogue, safe stale contribution carry-forward
-cannot be established. An unavailable source blocks recovery publication and keeps
-the previous active pointer. Restore the original file or rerun fresh recovery when
-that source is available; never relabel a partial capture as a complete rebuild.
+must have a documented terminal outcome, and at least one enabled source must
+succeed. Pending or undocumented outages and an entirely unavailable capture
+block recovery. A terminal unavailable source contributes no guessed current
+occurrences: its previous public records remain held in `recoveryHolds`, rather
+than being presented as successfully reconstructed stale contributions. Other
+safe current sources may publish after normal source accounting and every
+release-wide gate pass. Reports must identify source outages and held prior
+records; those held records are absent from the public catalogue until verified.
+Never describe this as complete recovery of lost private provenance.
 
 All ordinary geometry, asset, build, event UI, staged browser and atomic activation
 gates still apply. Publication writes a new immutable snapshot, new private file

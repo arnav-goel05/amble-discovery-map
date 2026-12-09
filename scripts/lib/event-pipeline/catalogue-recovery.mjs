@@ -80,12 +80,26 @@ export function loadCatalogueRecoveryData(root, proof) {
 
 export function assertCatalogueRecoverySources(state) {
   if (!state?.catalogueRecovery) return;
-  const unavailable = Object.entries(state.sources ?? {}).filter(
-    ([, source]) =>
-      source.operatingMode !== "disabled" && source.status !== "success",
+  const enabled = Object.entries(state.sources ?? {}).filter(
+    ([, source]) => source.operatingMode !== "disabled",
   );
-  if (unavailable.length)
+  const unavailableStatuses = new Set(["blocked", "failed", "pilot_failed"]);
+  const incomplete = enabled.filter(
+    ([, source]) =>
+      source.status !== "success" &&
+      (!unavailableStatuses.has(source.status) ||
+        typeof source.error !== "string" ||
+        !source.error.trim() ||
+        (source.status === "blocked" &&
+          (typeof source.blockerReasonCode !== "string" ||
+            !source.blockerReasonCode.trim()))),
+  );
+  if (incomplete.length)
     throw new Error(
-      `Fresh catalogue recovery requires every enabled source to succeed; unavailable: ${unavailable.map(([name]) => name).join(", ")}`,
+      `Fresh catalogue recovery requires every enabled source to have a documented terminal outcome; incomplete: ${incomplete.map(([name]) => name).join(", ")}`,
+    );
+  if (!enabled.some(([, source]) => source.status === "success"))
+    throw new Error(
+      "Fresh catalogue recovery requires at least one successful enabled source",
     );
 }

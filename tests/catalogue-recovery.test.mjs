@@ -1,3 +1,4 @@
+import { evaluateCommitEligibility } from "../scripts/lib/event-pipeline/run-state.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -121,25 +122,57 @@ test("a corrupt private catalogue cannot use missing-catalogue recovery", () => 
   }
 });
 
-test("fresh-only recovery refuses source outages including editorial and pilot sources", () => {
-  for (const operatingMode of ["required", "pilot"]) {
-    const state = {
-      catalogueRecovery: {},
-      sources: {
-        Direct: { status: "success" },
-        Editorial: { status: "blocked", operatingMode },
+test("fresh-only recovery accepts documented terminal outages but rejects pending, undocumented and wholly unavailable sources", () => {
+  const state = {
+    catalogueRecovery: {},
+    sources: {
+      Direct: { status: "success" },
+      Editorial: {
+        status: "blocked",
+        operatingMode: "required",
+        error: "Robots policy denied retrieval",
+        blockerReasonCode: "source_unavailable",
       },
-    };
+    },
+  };
+  assert.doesNotThrow(() => assertCatalogueRecoverySources(state));
+  for (const status of ["pending", "disabled", "partial", "interrupted"]) {
+    state.sources.Editorial.status = status;
     assert.throws(
       () => assertCatalogueRecoverySources(state),
-      /every enabled source.*Editorial/,
+      /documented terminal outcome.*Editorial/,
     );
-    state.sources.Editorial.status = "success";
+  }
+  state.sources.Editorial.status = "blocked";
+  delete state.sources.Editorial.blockerReasonCode;
+  assert.throws(
+    () => assertCatalogueRecoverySources(state),
+    /documented terminal outcome/,
+  );
+  state.sources.Editorial.blockerReasonCode = "source_unavailable";
+  delete state.sources.Editorial.error;
+  assert.throws(
+    () => assertCatalogueRecoverySources(state),
+    /documented terminal outcome/,
+  );
+  state.sources.Editorial.error = "Source unavailable";
+  for (const status of ["failed", "pilot_failed", "blocked"]) {
+    state.sources.Editorial.status = status;
     assert.doesNotThrow(() => assertCatalogueRecoverySources(state));
   }
+  state.sources.Direct = { status: "failed", error: "Network unavailable" };
+  assert.throws(
+    () => assertCatalogueRecoverySources(state),
+    /at least one successful/,
+  );
+  state.sources.Disabled = { operatingMode: "disabled", status: "success" };
+  assert.throws(
+    () => assertCatalogueRecoverySources(state),
+    /at least one successful/,
+  );
 });
 
-test("offline recovery publishes a new strict catalogue only after gates and rolls back failed activation", async () => {
+test("offline partial-source recovery publishes fresh evidence and held legacy data only after gates and rolls back failed activation", async () => {
   const temp = temporaryState();
   try {
     const directory = fixture(temp.root);
@@ -151,10 +184,48 @@ test("offline recovery publishes a new strict catalogue only after gates and rol
     );
     const runDir = join(temp.root, "run");
     mkdirSync(join(runDir, "normalized"), { recursive: true });
-    writeFileSync(join(runDir, "normalized/events.json"), '{"records":[]}\n');
+    const freshEvent = {
+      id: "Direct:fresh-occurrence",
+      occurrenceId: "Direct:fresh-occurrence",
+      parentActivityId: "Direct:fresh-parent",
+      parentListingId: "Direct:fresh-parent",
+      title: "Fresh Singapore programme",
+      venue: "Singapore",
+      isOnline: false,
+      schedule: {
+        kind: "exact",
+        start: "2026-12-11T10:00:00+08:00",
+        end: "2026-12-11T11:00:00+08:00",
+      },
+      lifecycleState: "active",
+      publicPlacement: "off_map",
+      mappingStatus: "not_required",
+      freshness: "current",
+      evidenceLevel: "direct",
+      sources: [
+        {
+          source: "Direct",
+          sourceId: "fresh-occurrence",
+          sourceUrl: "https://example.test/fresh",
+          recordRef: "raw/direct/details/fresh.json#/records/0",
+        },
+      ],
+    };
+    writeFileSync(
+      join(runDir, "normalized/events.json"),
+      JSON.stringify({ records: [freshEvent] }),
+    );
     const state = {
       catalogueRecovery: proof,
-      sources: { Direct: { status: "success" } },
+      sources: {
+        Direct: { status: "success" },
+        Editorial: {
+          status: "blocked",
+          error: "Robots policy denied retrieval",
+          blockerReasonCode: "source_unavailable",
+          operatingMode: "required",
+        },
+      },
       venues: {},
     };
     const run = {
@@ -174,7 +245,22 @@ test("offline recovery publishes a new strict catalogue only after gates and rol
       currentLandmarks: approved.landmarks,
       currentEventsCatalogue: approved.events,
     });
-    const args = { runDir, root: temp.root, state, run };
+    assert.equal(evaluateCommitEligibility(state).eligible, false);
+    state.normalization = {
+      status: "success",
+      sourceReconciliation: { accounted: true },
+    };
+    state.deduplication = { status: "success" };
+    state.verification = {
+      status: "success",
+      poiSeparation: { status: "success" },
+      build: { status: "success" },
+      eventUi: { status: "success" },
+      browser: { status: "success" },
+    };
+    const commitEligibility = evaluateCommitEligibility(state);
+    assert.equal(commitEligibility.eligible, true);
+    const args = { runDir, root: temp.root, state, run, commitEligibility };
     assert.throws(() => commitFrontendSnapshot(args), /unverified/);
     plan.status = "verified";
     writeFileSync(join(runDir, "frontend/plan.json"), JSON.stringify(plan));
@@ -227,7 +313,25 @@ test("offline recovery publishes a new strict catalogue only after gates and rol
       ],
     });
     assert.deepEqual(rebuilt.mapped, []);
-    assert.deepEqual(rebuilt.offMap, []);
+    assert.equal(rebuilt.offMap.length, 1);
+    assert.equal(rebuilt.offMap[0].id, freshEvent.id);
+    assert.deepEqual(rebuilt.offMap[0].sources, freshEvent.sources);
+    assert.equal(active.sourceHealth.Editorial.status, "blocked");
+    assert.equal(
+      active.sourceHealth.Editorial.reasonCode,
+      "source_unavailable",
+    );
+    const publicCatalogue = JSON.parse(
+      readFileSync(join(active.directory, active.activitiesRef), "utf8"),
+    );
+    assert.equal(publicCatalogue.records.length, 1);
+    assert.equal(publicCatalogue.records[0].title, freshEvent.title);
+    assert.equal(
+      publicCatalogue.records.some(
+        ({ activityId }) => activityId === "public-only-anchor",
+      ),
+      false,
+    );
     const nextApproved = loadCurrentApprovedData(temp.root);
     const nextRunDir = join(temp.root, "next-run");
     mkdirSync(join(nextRunDir, "normalized"), { recursive: true });

@@ -125,7 +125,7 @@ if (snapshotGeometry && !deployment) {
       background.objectCount !== releaseDescriptor.objectCount
     )
       throw Error(
-        "Pinned base R2 inventory is incomplete or has an unexpected object count",
+        "Legacy background R2 inventory is incomplete or has an unexpected object count",
       );
   }
   const report = {
@@ -143,8 +143,9 @@ if (snapshotGeometry && !deployment) {
       publicObjectRequests: 0,
     },
     checkedAt: new Date().toISOString(),
-    publicationEvidence:
-      "Immutable content-addressed objects are SHA256 verified by the preceding release hydration; legacy background inventory is retained separately, and pinned building manifests have their own release gate.",
+    publicationEvidence: localOnly
+      ? "Local snapshot bytes match their inventory; remote publication is not established by this local-only check."
+      : "Immutable content-addressed objects are SHA256 verified by the preceding release hydration; legacy background inventory is retained separately, and pinned building manifests have their own release gate.",
   };
   await mkdir(path.dirname(reportPath), { recursive: true });
   await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
