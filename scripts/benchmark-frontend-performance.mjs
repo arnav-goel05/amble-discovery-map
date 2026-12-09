@@ -503,7 +503,21 @@ async function benchmarkRun(browser, runNumber, profile) {
     const navigation = performance.getEntriesByType("navigation")[0];
     const state = window.__frontendBaseline;
     const memory = performance.memory;
+    const gl = window._map?.painter?.context?.gl;
+    const rendererInfo = gl?.getExtension("WEBGL_debug_renderer_info");
     return {
+      renderEnvironment: {
+        hardwareConcurrency: navigator.hardwareConcurrency,
+        devicePixelRatio: window.devicePixelRatio,
+        renderer: gl
+          ? gl.getParameter(
+              rendererInfo?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER,
+            )
+          : null,
+        vendor: gl
+          ? gl.getParameter(rendererInfo?.UNMASKED_VENDOR_WEBGL ?? gl.VENDOR)
+          : null,
+      },
       datasets: { ...document.body.dataset },
       longTasks: state.longTasks,
       milestones: { ...state.milestones, ...state.paints },
@@ -611,6 +625,7 @@ async function benchmarkRun(browser, runNumber, profile) {
       worstDurationMs: round(Math.max(0, ...longTaskDurations)),
     },
     memory: browserMetrics.memory,
+    renderEnvironment: browserMetrics.renderEnvironment,
     motion: Object.fromEntries(
       Object.entries(motion).map(([key, value]) => [key, round(value)]),
     ),
@@ -900,6 +915,7 @@ try {
       process.stdout.write(`${profile.id} run ${run}/${runs}... `);
       const result = await benchmarkRun(browser, run, profile);
       results.push(result);
+      console.log(`renderer=${JSON.stringify(result.renderEnvironment)}`);
       await writeFile(
         path.join(outputDirectory, "completed-runs.json"),
         JSON.stringify(results, null, 2),

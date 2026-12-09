@@ -102,13 +102,16 @@ test("cloud runtime publishes distinct activities and landmark references", asyn
   if (payload.data.counts.mappedActivities > 0) assert.ok(mappedLandmark);
   for (const landmark of landmarks.data) {
     assert.equal("events" in landmark, false);
-    for (const activityId of landmark.activityRefs)
+    for (const reference of landmark.activityRefs) {
+      const activityId =
+        typeof reference === "string" ? reference : reference.activityId;
       assert.ok(
         payload.data.records.some(
           (activity) => activity.activityId === activityId,
         ),
         `Landmark references an unpublished activity: ${activityId}`,
       );
+    }
   }
 });
 

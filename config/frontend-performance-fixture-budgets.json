@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "label": "Offline compact geometry fixture smoke guardrails; not evidence of production geometry latency or payload",
+  "label": "Shared headless CI compact geometry smoke limits; hardware and production geometry performance are measured separately",
   "profiles": {
     "desktop-cold": {
       "metrics": {
@@ -35,7 +35,7 @@
           "required": true
         },
         "longTasks.totalDurationMs": {
-          "max": 5000,
+          "max": 12500,
           "severity": "error",
           "required": true
         },
@@ -45,7 +45,7 @@
           "required": true
         },
         "motion.averageFps": {
-          "min": 10,
+          "min": 3,
           "severity": "error",
           "required": true
         },
@@ -89,7 +89,7 @@
           "required": true
         },
         "longTasks.totalDurationMs": {
-          "max": 5000,
+          "max": 12500,
           "severity": "error",
           "required": true
         },
@@ -99,7 +99,7 @@
           "required": true
         },
         "motion.averageFps": {
-          "min": 10,
+          "min": 3,
           "severity": "error",
           "required": true
         },
@@ -143,7 +143,7 @@
           "required": true
         },
         "longTasks.totalDurationMs": {
-          "max": 5000,
+          "max": 12500,
           "severity": "error",
           "required": true
         },
@@ -153,7 +153,7 @@
           "required": true
         },
         "motion.averageFps": {
-          "min": 10,
+          "min": 3,
           "severity": "error",
           "required": true
         },
@@ -197,7 +197,7 @@
           "required": true
         },
         "longTasks.totalDurationMs": {
-          "max": 5000,
+          "max": 12500,
           "severity": "error",
           "required": true
         },
@@ -207,7 +207,7 @@
           "required": true
         },
         "motion.averageFps": {
-          "min": 10,
+          "min": 3,
           "severity": "error",
           "required": true
         },

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import {
   temporaryState,
@@ -146,6 +147,62 @@ test("ordinary fixture CI selects only the prepared fixture snapshot", () => {
       cloudflareSnapshotSourceRoot(env),
       path.join(projectRoot, "outputs/ci-geometry"),
     );
+});
+
+test("connected main compilation consumes verified JSON without ignored geometry and rejects wrong revisions", async (context) => {
+  const state = fixture(context);
+  execFileSync("git", ["init", "-b", "main"], {
+    cwd: state.root,
+    stdio: "ignore",
+  });
+  execFileSync(
+    "git",
+    [
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.test",
+      "commit",
+      "--allow-empty",
+      "-m",
+      "fixture",
+    ],
+    { cwd: state.root, stdio: "ignore" },
+  );
+  const sha = execFileSync("git", ["rev-parse", "HEAD"], {
+    cwd: state.root,
+    encoding: "utf8",
+  }).trim();
+  const env = {
+    WORKERS_CI: "1",
+    WORKERS_CI_BRANCH: "main",
+    WORKERS_CI_COMMIT_SHA: sha,
+  };
+  fs.unlinkSync(path.join(state.directory, state.reference));
+  fs.unlinkSync(path.join(state.directory, "internal-events.json"));
+  const result = await generateCloudflareSnapshot({ ...state, env });
+  assert.equal(result.geometryObjectCount, 1);
+  assert.equal(result.geometryVerification, "canonical-exact-sha-release-gate");
+  assert.equal(
+    fs.existsSync(
+      path.join(state.root, "outputs/snapshot-geometry-publication"),
+    ),
+    false,
+  );
+  for (const overrides of [
+    { WORKERS_CI_BRANCH: "develop" },
+    { WORKERS_CI_COMMIT_SHA: "0".repeat(40) },
+    { WORKERS_CI_COMMIT_SHA: "" },
+  ])
+    await assert.rejects(
+      generateCloudflareSnapshot({ ...state, env: { ...env, ...overrides } }),
+      /promoted/,
+    );
+  fs.writeFileSync(path.join(state.directory, "pois.json"), "[{}]\n");
+  await assert.rejects(
+    generateCloudflareSnapshot({ ...state, env }),
+    /hash mismatch/,
+  );
 });
 
 test("geometry build inputs remain hash-verified without private reconciliation data", (context) => {

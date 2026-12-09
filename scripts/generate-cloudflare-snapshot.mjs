@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import {
   loadApprovedSnapshotPublic,
@@ -31,7 +32,26 @@ export function cloudflareSnapshotSourceRoot(env = process.env) {
 export async function generateCloudflareSnapshot({
   root = cloudflareSnapshotSourceRoot(),
   output = path.join(projectRoot, "cloudflare/generated-approved-snapshot.mjs"),
+  env = process.env,
 } = {}) {
+  const connectedBuild = env.WORKERS_CI === "1";
+  if (connectedBuild) {
+    if (
+      env.WORKERS_CI_BRANCH !== "main" ||
+      !/^[a-f0-9]{40}$/.test(env.WORKERS_CI_COMMIT_SHA ?? "")
+    )
+      throw Error(
+        "Connected compilation requires the exact promoted main revision",
+      );
+    const checkoutSha = execFileSync("git", ["rev-parse", "HEAD"], {
+      cwd: root,
+      encoding: "utf8",
+    }).trim();
+    if (checkoutSha !== env.WORKERS_CI_COMMIT_SHA)
+      throw Error(
+        "Connected compilation revision differs from the promoted checkout",
+      );
+  }
   const active = loadApprovedSnapshotPublic({ root });
   const pointer = JSON.parse(
     fs.readFileSync(path.join(root, "data/approved-snapshot.json"), "utf8"),
@@ -70,7 +90,10 @@ export async function generateCloudflareSnapshot({
     readAsset,
   });
   const publicationObjects = [];
-  for (const item of geometryObjects) {
+  // The canonical gate hydrates and hashes geometry before promoting this exact
+  // revision. Connected main builds compile checked-in public JSON only: they
+  // must not rehydrate, repeat geometry verification, or require ignored files.
+  for (const item of connectedBuild ? [] : geometryObjects) {
     const localPath = resolveActiveSnapshotAsset({
       root,
       snapshotId: manifest.snapshotId,
@@ -141,7 +164,10 @@ export async function generateCloudflareSnapshot({
   return {
     snapshotId: manifest.snapshotId,
     output,
-    geometryObjectCount: publicationObjects.length,
+    geometryObjectCount: geometryObjects.length,
+    geometryVerification: connectedBuild
+      ? "canonical-exact-sha-release-gate"
+      : "local-content-hashes",
   };
 }
 
