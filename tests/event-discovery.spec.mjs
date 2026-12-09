@@ -549,7 +549,7 @@ test("the map starts directly without a startup surface", async ({ page }) => {
   await expect(page.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Map information and attribution" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await page.evaluate(() => window._map?.remove()).catch(() => {});
 });
 

@@ -26,7 +26,7 @@ import {
   readSourceTileHierarchy,
   sourceHierarchyPath,
 } from "./lib/source-tile-hierarchy.mjs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   closeSync,
   copyFileSync,
@@ -1017,50 +1017,186 @@ function compactWindow(value) {
   return value.replaceAll("-", "").replaceAll(":", "");
 }
 
-function acquireLock(runId) {
-  mkdirSync(OUTPUT_ROOT, { recursive: true });
-  let fd;
-  try {
-    fd = openSync(LOCK_PATH, "wx");
-  } catch (error) {
-    if (error.code === "EEXIST") {
-      let lock;
-      try {
-        lock = readJson(LOCK_PATH);
-      } catch {
-        fail(`Unreadable pipeline lock requires manual review: ${LOCK_PATH}`);
-      }
-      const age = Date.now() - new Date(lock.startedAt).valueOf();
-      let alive = true;
-      if (
-        lock.owner?.host === hostname() &&
-        Number.isInteger(lock.owner?.pid)
-      ) {
-        try {
-          process.kill(lock.owner.pid, 0);
-        } catch (signalError) {
-          if (signalError.code === "ESRCH") alive = false;
-        }
-      }
-      if (!alive && age > 2 * 60 * 60 * 1000) {
-        rmSync(LOCK_PATH);
-        return acquireLock(runId);
-      }
-      fail(
-        `Pipeline lock already exists for run ${lock.runId ?? "unknown"} at ${LOCK_PATH}`,
-      );
+export function createPipelineLock(lockPath) {
+  let ownedBytes = null;
+  const readLock = () => {
+    const bytes = readFileSync(lockPath, "utf8");
+    return { bytes, lock: JSON.parse(bytes) };
+  };
+  const sameHostDeadOwner = (lock) => {
+    if (
+      lock.owner?.host !== hostname() ||
+      !Number.isInteger(lock.owner?.pid) ||
+      lock.owner.pid <= 0
+    )
+      return false;
+    try {
+      process.kill(lock.owner.pid, 0);
+      return false;
+    } catch (error) {
+      return error.code === "ESRCH";
     }
-    throw error;
+  };
+  return {
+    acquire(runId) {
+      mkdirSync(dirname(lockPath), { recursive: true });
+      let fd;
+      try {
+        fd = openSync(lockPath, "wx");
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        let current;
+        try {
+          current = readLock();
+        } catch {
+          fail(`Unreadable pipeline lock requires manual review: ${lockPath}`);
+        }
+        const age = Date.now() - new Date(current.lock.startedAt).valueOf();
+        if (
+          sameHostDeadOwner(current.lock) &&
+          age > 2 * 60 * 60 * 1000 &&
+          readFileSync(lockPath, "utf8") === current.bytes
+        ) {
+          rmSync(lockPath);
+          return this.acquire(runId);
+        }
+        fail(
+          `Pipeline lock already exists for run ${current.lock.runId ?? "unknown"} at ${lockPath}`,
+        );
+      }
+      const bytes = `${JSON.stringify({ runId, startedAt: new Date().toISOString(), owner: { host: hostname(), pid: process.pid } }, null, 2)}\n`;
+      try {
+        writeFileSync(fd, bytes);
+        ownedBytes = bytes;
+      } finally {
+        closeSync(fd);
+      }
+    },
+    release() {
+      if (!ownedBytes) return false;
+      const expected = ownedBytes;
+      ownedBytes = null;
+      if (!existsSync(lockPath) || readFileSync(lockPath, "utf8") !== expected)
+        return false;
+      rmSync(lockPath);
+      return true;
+    },
+    cleanupInterrupted({ runId, ownerPid, startedAt }) {
+      if (
+        typeof runId !== "string" ||
+        !runId ||
+        basename(runId) !== runId ||
+        !Number.isInteger(ownerPid) ||
+        ownerPid <= 0 ||
+        typeof startedAt !== "string" ||
+        !Number.isFinite(Date.parse(startedAt))
+      )
+        fail(
+          "Interrupted lock cleanup requires exact --run, --owner-pid and --started-at values",
+        );
+      const current = readLock();
+      if (
+        current.lock.runId !== runId ||
+        current.lock.owner?.pid !== ownerPid ||
+        current.lock.startedAt !== startedAt ||
+        !sameHostDeadOwner(current.lock)
+      )
+        fail(
+          "Interrupted lock cleanup rejected: owner must match the exact run, PID, timestamp and same-host dead process",
+        );
+      if (readFileSync(lockPath, "utf8") !== current.bytes)
+        fail("Interrupted lock changed during cleanup");
+      rmSync(lockPath);
+      return { released: true, runId, ownerPid, startedAt };
+    },
+  };
+}
+const pipelineLock = createPipelineLock(LOCK_PATH);
+const acquireLock = (runId) => pipelineLock.acquire(runId);
+const releaseLock = () => pipelineLock.release();
+let activePipelineChild = null;
+let pipelineInterruption = null;
+
+export function installPipelineInterruptionHandlers(lock = pipelineLock) {
+  const handlers = new Map();
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    const handler = () => {
+      if (pipelineInterruption) return;
+      pipelineInterruption = signal;
+      const finish = () => {
+        lock.release();
+        process.exit(signal === "SIGINT" ? 130 : 143);
+      };
+      if (activePipelineChild) {
+        // The child owns its stage lock. Wait for its entire command to stop
+        // before exiting; never release another process's live lock here.
+        activePipelineChild.once("close", finish);
+        activePipelineChild.kill(signal);
+      } else finish();
+    };
+    handlers.set(signal, handler);
+    process.on(signal, handler);
   }
-  writeFileSync(
-    fd,
-    `${JSON.stringify({ runId, startedAt: new Date().toISOString(), owner: { host: hostname(), pid: process.pid } }, null, 2)}\n`,
-  );
-  closeSync(fd);
+  return () => {
+    for (const [signal, handler] of handlers) process.off(signal, handler);
+  };
 }
 
-function releaseLock() {
-  rmSync(LOCK_PATH, { force: true });
+export function runPipelineChild(
+  args,
+  { command = process.execPath, cwd = ROOT, maxBuffer = 16 * 1024 * 1024 } = {},
+) {
+  if (pipelineInterruption)
+    throw new Error(`Pipeline interrupted by ${pipelineInterruption}`);
+  return new Promise((resolveChild) => {
+    const child = spawn(command, args, {
+      cwd,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    activePipelineChild = child;
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    let stdout = "",
+      stderr = "",
+      bytes = 0,
+      error = null;
+    const collect = (stream) => (chunk) => {
+      bytes += Buffer.byteLength(chunk);
+      if (bytes > maxBuffer) {
+        error ??= new Error(
+          "Pipeline child output exceeded its bounded buffer",
+        );
+        child.kill("SIGTERM");
+        return;
+      }
+      if (stream === "stdout") stdout += chunk.toString();
+      else stderr += chunk.toString();
+    };
+    child.stdout.on("data", collect("stdout"));
+    child.stderr.on("data", collect("stderr"));
+    child.on("error", (value) => {
+      error = value;
+    });
+    child.on("close", (status, signal) => {
+      if (activePipelineChild === child) activePipelineChild = null;
+      resolveChild({
+        status: error ? null : status,
+        signal,
+        stdout,
+        stderr: error ? `${error.message}\n${stderr}` : stderr,
+        error,
+      });
+    });
+  });
+}
+
+function cleanupInterruptedLock(options) {
+  const result = pipelineLock.cleanupInterrupted({
+    runId: options.run,
+    ownerPid: Number(options["owner-pid"]),
+    startedAt: options["started-at"],
+  });
+  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
 }
 
 function runDirectory(runId) {
@@ -4900,11 +5036,9 @@ async function advance(options) {
       options.run,
     ];
     if (next.source) args.push("--source", next.source);
-    const child = spawnSync(process.execPath, args, {
-      cwd: ROOT,
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    });
+    const child = await runPipelineChild(args);
+    if (pipelineInterruption)
+      fail(`Pipeline interrupted by ${pipelineInterruption}`);
     executed.push({ action: next.action, exitCode: child.status });
     if (![0, CONTINUE_EXIT_CODE].includes(child.status))
       fail(`Autonomous ${next.action} failed: ${child.stderr || child.stdout}`);
@@ -5963,7 +6097,7 @@ function status(options) {
 
 function usage() {
   process.stdout.write(
-    `Usage:\n  npm run event-pipeline -- run [--date YYYY-MM-DD]\n  npm run event-pipeline -- start [--date YYYY-MM-DD] [--rebuild-missing-catalogue]\n  npm run event-pipeline -- resume --run <run-id>\n  npm run event-pipeline -- advance --run <run-id>\n  npm run event-pipeline -- status --run <run-id>\n  npm run event-pipeline -- collect-source --run <run-id> --source <name>\n  npm run event-pipeline -- record-source --run <run-id> --source <name> --result <json>\n  npm run event-pipeline -- recover-missing-venues --run <run-id> [--force]\n  npm run event-pipeline -- normalize --run <run-id>\n  npm run event-pipeline -- record-normalization --run <run-id> --result <json>\n  npm run event-pipeline -- prepare-venues --run <run-id>\n  npm run event-pipeline -- resolve-local --run <run-id>\n  npm run event-pipeline -- finalize-dedup --run <run-id>\n  npm run event-pipeline -- reprocess-unresolved --run <run-id>\n  npm run event-pipeline -- record-venue-recovery --run <run-id> --venue <id> --evidence <json>\n  npm run event-pipeline -- reuse-resolution-cache --run <run-id>\n  npm run event-pipeline -- plan-frontend --run <run-id>\n  npm run event-pipeline -- stage-frontend --run <run-id>\n  npm run event-pipeline -- record-stage --run <run-id> --venue <id> --stage <stage> --result <json>\n  npm run event-pipeline -- verify --run <run-id>\n  npm run event-pipeline -- finalize --run <run-id>\n`,
+    `Usage:\n  npm run event-pipeline -- cleanup-interrupted-lock --run <run-id> --owner-pid <pid> --started-at <ISO-timestamp>\n  npm run event-pipeline -- run [--date YYYY-MM-DD]\n  npm run event-pipeline -- start [--date YYYY-MM-DD] [--rebuild-missing-catalogue]\n  npm run event-pipeline -- resume --run <run-id>\n  npm run event-pipeline -- advance --run <run-id>\n  npm run event-pipeline -- status --run <run-id>\n  npm run event-pipeline -- collect-source --run <run-id> --source <name>\n  npm run event-pipeline -- record-source --run <run-id> --source <name> --result <json>\n  npm run event-pipeline -- recover-missing-venues --run <run-id> [--force]\n  npm run event-pipeline -- normalize --run <run-id>\n  npm run event-pipeline -- record-normalization --run <run-id> --result <json>\n  npm run event-pipeline -- prepare-venues --run <run-id>\n  npm run event-pipeline -- resolve-local --run <run-id>\n  npm run event-pipeline -- finalize-dedup --run <run-id>\n  npm run event-pipeline -- reprocess-unresolved --run <run-id>\n  npm run event-pipeline -- record-venue-recovery --run <run-id> --venue <id> --evidence <json>\n  npm run event-pipeline -- reuse-resolution-cache --run <run-id>\n  npm run event-pipeline -- plan-frontend --run <run-id>\n  npm run event-pipeline -- stage-frontend --run <run-id>\n  npm run event-pipeline -- record-stage --run <run-id> --venue <id> --stage <stage> --result <json>\n  npm run event-pipeline -- verify --run <run-id>\n  npm run event-pipeline -- finalize --run <run-id>\n`,
   );
 }
 
@@ -6006,10 +6140,12 @@ export {
 };
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  installPipelineInterruptionHandlers();
   try {
     const { command, options } = parseArgs(process.argv.slice(2));
     const commands = {
       run: runAll,
+      "cleanup-interrupted-lock": cleanupInterruptedLock,
       start,
       resume,
       advance,
@@ -6034,6 +6170,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!command || command === "help" || !commands[command]) usage();
     else if (
       command === "run" ||
+      command === "cleanup-interrupted-lock" ||
       command === "start" ||
       command === "status" ||
       command === "advance"

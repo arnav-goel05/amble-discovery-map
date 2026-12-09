@@ -11,8 +11,8 @@ This file is the human-readable source schedule. Executable adapter and window c
 
 | Source                         | Enabled | Adapter                              | Date filter   | Last successful use        |
 | ------------------------------ | ------- | ------------------------------------ | ------------- | -------------------------- |
-| Catch.sg                       | yes     | `catch-official-listing-v1`          | shared window | `2026-12-09T16:54:46.803Z` |
-| SISTIC                         | yes     | `sistic-official-listing-v1`         | shared window | `2026-12-09T16:57:11.299Z` |
+| Catch.sg                       | yes     | `catch-official-listing-v1`          | shared window | `2026-12-09T17:13:34.175Z` |
+| SISTIC                         | yes     | `sistic-official-listing-v1`         | shared window | `2026-12-09T17:15:17.722Z` |
 | Fever Singapore                | yes     | `fever-singapore-rendered-v1`        | shared window | `2026-12-09T17:00:17.517Z` |
 | Visit Singapore All Happenings | yes     | `visit-singapore-rendered-v1`        | shared window | `2026-12-09T17:04:01.032Z` |
 | Singapore Film Society         | yes     | `singapore-film-society-rendered-v1` | shared window | `2026-12-09T17:04:31.713Z` |

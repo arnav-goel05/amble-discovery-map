@@ -421,9 +421,7 @@ test("returning consent starts voice directly from the expanding pill", async ({
   await expect(page.locator(selectors.shell)).toHaveClass(
     /frosted-control-bar/,
   );
-  await expect(page.locator("#map-guidance")).toHaveClass(
-    /frosted-control-bar/,
-  );
+  await expect(page.locator("#map-guidance")).toHaveCount(0);
   const shellBounds = await page.locator(selectors.shell).boundingBox();
   const builderBounds = await page
     .locator(".landmark-event-search__builder")

@@ -82,3 +82,24 @@ gates still apply. Publication writes a new immutable snapshot, new private file
 and legitimate hash, with recovery lineage; it never fills or edits the old
 snapshot. Normal runs and strict full-snapshot readers continue rejecting the
 missing file. Follow the CLI's exact returned continuation commands as usual.
+
+## Interrupted command ownership
+
+Graceful SIGINT/SIGTERM stops autonomous progression, signals the current child,
+waits for that child to close, and releases only the exact lock acquired by that
+command. A nested synchronous tool may finish before it processes interruption;
+its lock remains held meanwhile. Do not claim that every subprocess stops instantly.
+
+The ordinary automatic stale-lock rule remains unchanged: same-host owner PID
+confirmed absent and a lock older than two hours. Do not reinterpret any younger
+dead lock as automatically stale. If an operator deliberately interrupted a known
+local run and its exact orphan lock remains, the separate explicit cleanup command
+requires all recorded ownership fields:
+
+`npm run event-pipeline -- cleanup-interrupted-lock --run <run-id> --owner-pid <pid> --started-at <exact-ISO-timestamp>`
+
+It revalidates the exact run, PID, timestamp, same host, confirmed dead owner and
+unchanged lock bytes. Live, foreign, unknown or replaced ownership is rejected.
+Use this only for an identified interruption owned by the current task; it is not
+a force-unlock or a way to resume/rebaseline incompatible captures. Preserve the
+interrupted evidence and start a genuinely fresh run after implementation changes.

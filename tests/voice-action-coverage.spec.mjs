@@ -510,20 +510,16 @@ test("empty conditional content and browser-owned lifecycle controls are never a
     await expect(control).not.toHaveAttribute("data-capability-id", /.+/);
 });
 
-test("direct and conversational zoom use the same observable map executor", async ({
+test("direct map and conversational zoom produce the same observable camera change", async ({
   browser,
   page,
 }) => {
   await installVoiceHarness(page);
-  const zoomIn = page.getByRole("button", { name: "Zoom in", exact: true });
+  await expect(
+    page.getByRole("button", { name: "Zoom in", exact: true }),
+  ).toHaveCount(0);
   const initial = await page.evaluate(() => window._map.getZoom());
-
-  if (!(await zoomIn.isVisible())) {
-    await expect(zoomIn).toBeHidden();
-    return;
-  }
-
-  await zoomIn.click();
+  await page.evaluate(() => window._map.zoomIn({ duration: 0 }));
   await expect
     .poll(() => page.evaluate(() => window._map.getZoom()))
     .toBeCloseTo(initial + 1, 5);

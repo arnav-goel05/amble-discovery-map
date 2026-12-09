@@ -51,7 +51,8 @@ test("empty approved snapshot renders no highlights, pills, or panels", async ({
       ".maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out, .maplibregl-ctrl-compass",
     ),
   ).toHaveCount(0);
-  await expect(page.locator("#map-guidance")).toBeVisible();
+  await expect(page.locator("#map-guidance")).toHaveCount(0);
+  await expect(page.locator("#landmark-event-search-input")).toBeVisible();
   await expect(page.locator(".app-brand")).toHaveCount(0);
   await expect(page.locator("body")).not.toHaveAttribute(
     "data-tile-error-count",

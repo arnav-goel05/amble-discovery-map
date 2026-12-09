@@ -65,6 +65,15 @@ test("ordinary CI rejects production hydration, remote inventory, and deployment
   }
 });
 
+test("ordinary CI requires staged publication checks", () => {
+  const omitted = clone();
+  omitted.ci = omitted.ci.replaceAll(
+    "test:event-pipeline-browser",
+    "removed-stage-gate",
+  );
+  assert.throws(() => validateCiCdPolicy(omitted), /ordinary CI coverage/);
+});
+
 test("CI and release require a full dependency audit without development omissions", () => {
   for (const workflow of ["ci", "release"]) {
     const inputs = clone();

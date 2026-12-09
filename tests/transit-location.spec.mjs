@@ -224,9 +224,14 @@ test("MRT visibility is visual-only until the user explicitly requests a transit
   ])
     expect(serializedInitialContext).not.toContain(`"${exactField}"`);
 
-  await page
-    .locator('[data-capability-id="map.zoomin"]')
-    .dispatchEvent("click");
+  await expect(page.locator('[data-capability-id="map.zoomin"]')).toHaveCount(
+    0,
+  );
+  const directZoom = await page.evaluate(() => window._map.getZoom());
+  await page.evaluate(() => window._map.zoomIn({ duration: 0 }));
+  await expect
+    .poll(() => page.evaluate(() => window._map.getZoom()))
+    .toBeCloseTo(directZoom + 1, 5);
   await expect
     .poll(() => harness.latestContext()?.revision)
     .toBeGreaterThan(initialContext.revision);

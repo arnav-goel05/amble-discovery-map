@@ -64,6 +64,7 @@ export function validateCiCdPolicy({
     "cloudflare:cloud:contracts",
     "build:ci",
     "test:reliability:ci",
+    "test:event-pipeline-browser",
     "benchmark:quality",
   ])
     requireText(ci, command, "ordinary CI coverage");

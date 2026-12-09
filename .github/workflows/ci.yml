@@ -73,6 +73,9 @@ jobs:
       - name: Verify product reliability with offline fixtures
         run: npm run test:reliability:ci
 
+      - name: Verify staged event publication with offline fixtures
+        run: npm run test:event-pipeline-browser
+
       - name: Enforce controlled fixture performance budgets
         run: npm run benchmark:quality
 

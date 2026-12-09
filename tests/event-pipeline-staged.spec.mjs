@@ -175,7 +175,7 @@ test("staged successful snapshot mounts every landmark once and opens the shared
   });
 });
 
-test("staged stale metadata displays an accessible warning without publishing over the previous snapshot", async ({
+test("staged stale metadata retains its state without restoring the removed notice or replacing the previous snapshot", async ({
   page,
   request,
 }) => {
@@ -193,13 +193,11 @@ test("staged stale metadata displays an accessible warning without publishing ov
     "potentially-outdated",
   );
   const warning = page.locator("#snapshot-status");
-  await expect(warning).toBeVisible();
+  await expect(warning).toBeHidden();
   await expect(warning).toHaveAttribute("role", "status");
   await expect(warning).toHaveAttribute("aria-live", "polite");
   await expect(warning).toHaveAttribute("data-state", "stale");
-  await expect(page.locator("#snapshot-freshness")).toHaveText(
-    "Event information may be outdated.",
-  );
+  await expect(page.locator("#snapshot-freshness")).toHaveText("");
   await expect(
     page.locator("#map-notice-stack > #snapshot-status"),
   ).toHaveCount(1);
