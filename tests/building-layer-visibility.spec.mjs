@@ -167,7 +167,7 @@ test("background and highlighted buildings both reach visible pixels", async ({
   ).toEqual([]);
 });
 
-test("background and highlighted buildings hide together during movement", async ({
+test("background and highlighted buildings remain visible during movement", async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -205,16 +205,20 @@ test("background and highlighted buildings hide together during movement", async
       };
     });
 
-  await page.evaluate(() => window._map.fire("movestart"));
+  await page.evaluate(() => {
+    window._map.fire("movestart");
+  });
   await expect.poll(visibility).toEqual({
-    background: false,
-    backgroundMap: "none",
-    highlighted: false,
-    highlightedMap: "none",
-    traversal: "paused",
+    background: true,
+    backgroundMap: "visible",
+    highlighted: true,
+    highlightedMap: "visible",
+    traversal: "active",
   });
 
-  await page.evaluate(() => window._map.fire("moveend"));
+  await page.evaluate(() => {
+    window._map.fire("moveend");
+  });
   await expect.poll(visibility, { timeout: 5_000 }).toMatchObject({
     background: true,
     backgroundMap: "visible",

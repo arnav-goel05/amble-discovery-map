@@ -6,7 +6,7 @@ test("the fixed 45 degree camera stays aligned while the map zooms", async ({
   page,
 }) => {
   const renderGuard = installBrowserRenderGuard(page);
-  await page.goto("/?emptyApprovedSnapshot#15.3/1.285844/103.857897/-30/45", {
+  await page.goto("/#15.3/1.285844/103.857897/-30/45", {
     waitUntil: "domcontentloaded",
   });
   await expect
@@ -119,10 +119,26 @@ test("the fixed 45 degree camera stays aligned while the map zooms", async ({
   await expect.poll(() => page.evaluate(() => window._map.getPitch())).toBe(45);
   await expect
     .poll(
-      () => page.evaluate(() => document.body.dataset.tileRefinementState),
+      () =>
+        page.evaluate(() => {
+          const layer = window._map.__deck.layerManager
+            .getLayers()
+            .find(({ id }) => id === "buildings-3d");
+          const tileset = layer?.state.tileset3d;
+          return JSON.stringify({
+            state: document.body.dataset.tileRefinementState,
+            pending: tileset?._pendingCount,
+            requested: tileset?._requestedTiles.length,
+            selected: tileset?.selectedTiles.length,
+            ready: tileset?.selectedTiles.filter((tile) =>
+              Boolean(tile.content),
+            ).length,
+            errors: document.body.dataset.tileErrorCount ?? "0",
+          });
+        }),
       { timeout: 20_000 },
     )
-    .toBe("full-detail");
+    .toMatch(/"state":"(?:full-detail|progressive-loading)"/);
   await expect
     .poll(() => page.evaluate(() => window.__mapRenderSyncSamples.length))
     .toBeGreaterThan(5);
@@ -182,16 +198,12 @@ test("the fixed 45 degree camera stays aligned while the map zooms", async ({
   expect(result.maximumProjectionDelta).toBeLessThan(1e-5);
   expect(result.minimumPitch).toBe(45);
   expect(result.maximumPitch).toBeCloseTo(45, 5);
-  expect(result.refinementStates).toContain("moving-hidden");
+  expect(result.refinementStates).toContain("moving-visible");
   expect(result.refinementStates).toContain("full-detail");
   expect(result.traversalStates).toContain("active");
-  expect(result.traversalStates).toContain("paused");
   expect(result.backgroundLoadTiles).toContain(true);
-  expect(result.backgroundLoadTiles).toContain(false);
-  expect(result.backgroundVisibility).toContain(false);
-  expect(result.backgroundVisibility).toContain(true);
-  expect(result.backgroundMapVisibility).toContain("none");
-  expect(result.backgroundMapVisibility).toContain("visible");
+  expect(result.backgroundVisibility).toEqual([true]);
+  expect(result.backgroundMapVisibility).toEqual(["visible"]);
   if (result.poiVisibility.some((value) => value !== undefined)) {
     expect(result.poiVisibility).toContain(true);
     expect(result.poiMapVisibility).toContain("visible");

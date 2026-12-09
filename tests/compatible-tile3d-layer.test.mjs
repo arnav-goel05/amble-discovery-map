@@ -67,7 +67,7 @@ async function orderedLoad(update, tilesetOptions = {}) {
     _onTileUnload() {},
     _updateTileset: update,
   };
-  const loading = Tile3DLayer.prototype._loadTileset.call(
+  const loading = CompatibleTile3DLayer.prototype._loadTileset.call(
     layer,
     layer.props.data,
   );

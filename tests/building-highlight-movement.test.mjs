@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   backgroundViewReadiness,
+  buildingFadeProgress,
   buildingMovementReadiness,
   LOCAL_BUILDING_RENDER_POLICY,
   movementRevealDecision,
@@ -15,6 +16,14 @@ const poi = (id, tile = "tiles/1/2/building.b3dm", batchId = 4) => ({
   id,
   label: id,
   tiles: { [tile]: [batchId] },
+});
+
+test("an animation frame timestamp before fade setup cannot produce negative building opacity", () => {
+  assert.equal(buildingFadeProgress(980, 1000, 400), 0);
+  assert.equal(buildingFadeProgress(1000, 1000, 400), 0);
+  assert.equal(buildingFadeProgress(1200, 1000, 400), 0.5);
+  assert.equal(buildingFadeProgress(1600, 1000, 400), 1);
+  assert.equal(buildingFadeProgress(980, 1000, 0), 1);
 });
 
 const manifest = (overrides = {}) => ({
@@ -42,11 +51,11 @@ test("renderer contract fixes background at 30%, overlays at 100%, and gives ove
   assert.deepEqual(LOCAL_BUILDING_RENDER_POLICY.buildingZoomRange, [13, 22.1]);
   assert.equal(LOCAL_BUILDING_RENDER_POLICY.backgroundScreenSpaceError, 8);
   assert.equal(LOCAL_BUILDING_RENDER_POLICY.highlightedScreenSpaceError, 4);
-  assert.equal(LOCAL_BUILDING_RENDER_POLICY.hideBuildingsDuringMovement, true);
+  assert.equal(LOCAL_BUILDING_RENDER_POLICY.hideBuildingsDuringMovement, false);
   assert.equal(LOCAL_BUILDING_RENDER_POLICY.movementRevealStableMs, 300);
   assert.equal(
     LOCAL_BUILDING_RENDER_POLICY.maintainFullDetailDuringMovement,
-    false,
+    true,
   );
   assert.equal(LOCAL_BUILDING_RENDER_POLICY.overlayOpacity, 1);
   assert.deepEqual(LOCAL_BUILDING_RENDER_POLICY.overlayDepthParameters, {

@@ -25,13 +25,18 @@ const MAX_REFINEMENT_WAIT_MS = 8_000;
 const BACKGROUND_FADE_MS = 400;
 const PRELOAD_OPACITY = 0.001;
 export const LOCAL_BUILDING_ASSET_SCHEMA = "local-building-assets-v1";
+export function buildingFadeProgress(now, startedAt, duration) {
+  return duration > 0
+    ? Math.min(1, Math.max(0, (now - startedAt) / duration))
+    : 1;
+}
 export const LOCAL_BUILDING_RENDER_POLICY = Object.freeze({
   backgroundOpacity: BACKGROUND_OPACITY,
   buildingZoomRange: Object.freeze([...BACKGROUND_ZOOM_RANGE]),
   backgroundScreenSpaceError: BACKGROUND_SCREEN_SPACE_ERROR,
   highlightedScreenSpaceError: POI_SCREEN_SPACE_ERROR,
-  hideBuildingsDuringMovement: true,
-  maintainFullDetailDuringMovement: false,
+  hideBuildingsDuringMovement: false,
+  maintainFullDetailDuringMovement: true,
   movementRevealStableMs: MOVEMENT_REVEAL_STABLE_MS,
   overlayOpacity: 1,
   overlayDepthParameters: Object.freeze({
@@ -290,6 +295,10 @@ function createBackgroundLayer({
   return new MapboxLayer({
     id: BACKGROUND_LAYER_ID,
     type: CompatibleTile3DLayer,
+    tileFadeDuration: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+      .matches
+      ? 0
+      : undefined,
     data,
     loader: CompatibleTiles3DLoader,
     // Deck.gl skips viewport activation for a fully transparent composite layer.
@@ -342,6 +351,10 @@ function createPoiLayer({
   return new MapboxLayer({
     id: POI_LAYER_ID,
     type: CompatibleTile3DLayer,
+    tileFadeDuration: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+      .matches
+      ? 0
+      : undefined,
     data,
     loader: CompatibleTiles3DLoader,
     opacity,
@@ -461,36 +474,6 @@ export function createBuildingHighlightLayerManager({
     document.body.dataset.tileTraversalState = loadTiles ? "active" : "paused";
   };
 
-  const setBuildingPresentation = (visible, { renderActive = true } = {}) => {
-    backgroundLayer?.setProps({
-      opacity: visible ? backgroundOpacity : PRELOAD_OPACITY,
-      visible: renderActive,
-    });
-    poiLayer?.setProps({
-      opacity: visible ? poiOpacity : PRELOAD_OPACITY,
-      visible: renderActive,
-    });
-    if (map.getLayer?.(BACKGROUND_LAYER_ID))
-      map.setLayoutProperty?.(
-        BACKGROUND_LAYER_ID,
-        "visibility",
-        renderActive ? "visible" : "none",
-      );
-    if (map.getLayer?.(POI_LAYER_ID))
-      map.setLayoutProperty?.(
-        POI_LAYER_ID,
-        "visibility",
-        renderActive ? "visible" : "none",
-      );
-    document.body.dataset.backgroundInteractionVisibility = visible
-      ? "visible"
-      : "hidden";
-    document.body.dataset.poiInteractionVisibility = visible
-      ? "visible"
-      : "hidden";
-    map.triggerRepaint?.();
-  };
-
   const updateRefinementMetadata = (
     state,
     backgroundScreenSpaceError,
@@ -527,8 +510,7 @@ export function createBuildingHighlightLayerManager({
     const initialPoiOpacity = poiOpacity;
     const startedAt = performance.now();
     const update = (now) => {
-      const progress =
-        duration > 0 ? Math.min(1, (now - startedAt) / duration) : 1;
+      const progress = buildingFadeProgress(now, startedAt, duration);
       const eased = 1 - (1 - progress) ** 3;
       backgroundOpacity =
         initialBackgroundOpacity +
@@ -736,11 +718,10 @@ export function createBuildingHighlightLayerManager({
   const handleMoveStart = () => {
     if (!started) return;
     cancelMovementReveal();
-    setTileTraversal(false);
-    setBuildingPresentation(false, { renderActive: false });
+    setTileTraversal(true);
     document.body.dataset.movementBuildingReadiness = "moving";
     updateRefinementMetadata(
-      "moving-hidden",
+      "moving-visible",
       backgroundScreenSpaceError,
       POI_SCREEN_SPACE_ERROR,
     );
@@ -752,17 +733,13 @@ export function createBuildingHighlightLayerManager({
     if (movementRevealTimer !== null) clearTimeout(movementRevealTimer);
     movementRevealTimer = null;
     setTileTraversal(true);
-    // Reveal the layers immediately after movement. Deck renders each tile only
-    // after its content is ready, so destination buildings can fill in
-    // progressively while traversal continues discovering/refining the view.
-    setBuildingPresentation(true);
+    // Retain the current presentation throughout the gesture. Newly selected
+    // tiles fade independently in CompatibleTile3DLayer.
     setFullDetailState("progressive-loading");
     movementReadinessSignature = "";
     movementReadinessChangedAt = Date.now();
     const generation = movementGeneration;
-    // Traversal was paused during movement, so selectedTiles still describes
-    // the previous camera here. Give Deck a render/update turn before the
-    // destination selection is eligible for the stability gate.
+    // Allow the final camera update before checking destination stability.
     map.triggerRepaint?.();
     movementRevealTimer = window.setTimeout(() => {
       movementRevealTimer = null;
@@ -782,10 +759,12 @@ export function createBuildingHighlightLayerManager({
   const start = () => {
     if (started || map.getLayer(BACKGROUND_LAYER_ID)) return false;
     map.addLayer(backgroundLayer ?? backgroundPlaceholderLayer);
+    map.setLayoutProperty?.(BACKGROUND_LAYER_ID, "visibility", "visible");
     map.setLayerZoomRange(BACKGROUND_LAYER_ID, ...BACKGROUND_ZOOM_RANGE);
     backgroundLayer?.deck.setProps({ effects: [lightingEffect] });
     if (poiLayer) {
       map.addLayer(poiLayer);
+      map.setLayoutProperty?.(POI_LAYER_ID, "visibility", "visible");
       map.setLayerZoomRange(POI_LAYER_ID, ...POI_ZOOM_RANGE);
       poiLayer.deck.setProps({ effects: [lightingEffect] });
     }

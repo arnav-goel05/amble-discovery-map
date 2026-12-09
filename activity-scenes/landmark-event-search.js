@@ -16,6 +16,7 @@ import {
 } from "./events/event-filter-options.js";
 import { classifyEventQuery } from "./events/event-query-classifier.js";
 import { createEventQueryController } from "./events/event-query-controller.js";
+import { createSearchExamples } from "./search-examples.js";
 
 const CATEGORY_ICONS = {
   Exhibitions: "ph-images-square",
@@ -230,6 +231,7 @@ export function createLandmarkEventSearch({
   let selectedEventId = null;
   let revision = 0;
   let destroyed = false;
+  let searchExamples = null;
   const subscribers = new Set();
 
   const root = document.createElement("search");
@@ -395,6 +397,7 @@ export function createLandmarkEventSearch({
   });
   const publish = () => {
     if (destroyed) return;
+    searchExamples?.sync();
     revision += 1;
     const current = snapshot();
     for (const subscriber of subscribers) subscriber(current);
@@ -422,6 +425,7 @@ export function createLandmarkEventSearch({
     dateFilter.panel.hidden = true;
     renderOptionGroups();
     if (wasOpen) publish();
+    searchExamples?.sync();
   };
 
   const renderTokens = () => {
@@ -1278,10 +1282,17 @@ export function createLandmarkEventSearch({
   renderTokens();
   renderOptionGroups();
 
+  searchExamples = createSearchExamples({
+    input,
+    root,
+    isIdle: () => !wantsOpen && !tokens.length && !legacyQuery,
+  });
+
   return {
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
+      searchExamples.destroy();
       subscribers.clear();
       document.removeEventListener("pointerdown", closeWhenClickingAway);
       stopWatchingOverlays();
