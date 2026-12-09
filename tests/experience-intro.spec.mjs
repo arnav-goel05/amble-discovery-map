@@ -50,7 +50,7 @@ test("the intro has no artificial minimum once the scene is ready", async ({
   );
 });
 
-test("the intro waits for initial 3D content and fades away on entry", async ({
+test("the intro waits for usable controls and fades away while 3D refines", async ({
   page,
 }) => {
   await page.goto("/test-harness.html");
@@ -86,9 +86,8 @@ test("the intro waits for initial 3D content and fades away on entry", async ({
   await page.evaluate(() => {
     Object.assign(document.body.dataset, {
       mapLoaded: "true",
-      buildingsLayerStarted: "true",
-      tilesetLoaded: "true",
-      backgroundViewLoaded: "true",
+      landmarkEventPills: "mounted",
+      backgroundViewLoaded: "false",
     });
   });
 
@@ -162,6 +161,26 @@ test("the intro keeps waiting when the initial 3D scene does not become ready", 
   );
 });
 
+test("a stalled usable interface reaches a bounded retry state", async ({
+  page,
+}) => {
+  await page.goto("/test-harness.html");
+  await page.evaluate(async () => {
+    const { createExperienceIntro } =
+      await import("/activity-scenes/experience-intro.js");
+    window.__experienceIntro = createExperienceIntro({
+      sceneReady: () => false,
+      loadingTimeoutMs: 50,
+      pollIntervalMs: 10,
+    });
+  });
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.locator("#experience-intro")).toHaveAttribute(
+    "data-failure-reason",
+    "interface_loading_timeout",
+  );
+});
+
 test("a genuine startup failure offers retry instead of entry", async ({
   page,
 }) => {
@@ -215,4 +234,51 @@ test("internal skip mode can bypass the first-load experience", async ({
   });
   expect(state).toBe("skipped");
   await expect(page.locator("#experience-intro")).toHaveCount(0);
+});
+
+test("a real WebGL2 initialization failure restores a visible recovery surface when intro is skipped", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+      if (kind === "webgl2") return null;
+      return getContext.call(this, kind, ...options);
+    };
+  });
+  await page.route("**/api/**", (route) => route.abort("blockedbyclient"));
+  await page.goto("/?emptyApprovedSnapshot");
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-application-error",
+    "webgl2_unavailable",
+  );
+  await expect(page.locator("#experience-intro")).toBeVisible();
+  await expect(page.locator("#map .maplibregl-canvas")).toHaveCount(0);
+  await expect(page.locator("#map .maplibregl-control-container")).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("alert")).toContainText("WebGL2 graphics");
+  await expect(page.getByRole("alert")).toContainText("hardware acceleration");
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Let's explore" }),
+  ).toBeHidden();
+});
+
+test("network and context loss errors keep the generic recovery message", async ({
+  page,
+}) => {
+  await page.goto("/test-harness.html");
+  const code = await page.evaluate(async () => {
+    const { showMapStartupFailure, mapStartupFailureCode } =
+      await import("/activity-scenes/map-startup-error.js");
+    const error = new Error(
+      "WebGL context lost while a network request failed",
+    );
+    showMapStartupFailure(error, { onRetry: () => {} });
+    return mapStartupFailureCode(error);
+  });
+  expect(code).toBe("application_start_failed");
+  await expect(page.getByRole("alert")).toContainText("Check your connection");
+  await expect(page.getByRole("alert")).not.toContainText("WebGL2");
 });

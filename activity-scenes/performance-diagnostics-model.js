@@ -5,14 +5,29 @@ export const PERFORMANCE_MILESTONE_METRICS = {
   "startup.overlayLayersLoadedMs": ["overlayLayersLoaded", "true"],
   "startup.eventUiMountedMs": ["landmarkEventPills", "mounted"],
   "startup.tilesetLoadedMs": ["tilesetLoaded", "true"],
+  "startup.interfaceUsableMs": ["interfaceUsable", "true"],
 };
 
-export function capturePerformanceMilestones(body, milestones, now) {
+export function capturePerformanceMilestones(
+  body,
+  milestones,
+  now,
+  sources = {},
+) {
   for (const [metric, [key, value]] of Object.entries(
     PERFORMANCE_MILESTONE_METRICS,
-  ))
-    if (milestones[metric] == null && body[key] === value)
+  )) {
+    if (body[key] !== value) continue;
+    const raw = body[`${key}At`];
+    const timestamp = raw == null || raw === "" ? Number.NaN : Number(raw);
+    if (Number.isFinite(timestamp) && timestamp >= 0) {
+      milestones[metric] = timestamp;
+      sources[metric] = "source timestamp";
+    } else if (milestones[metric] == null) {
       milestones[metric] = now();
+      sources[metric] = "sampled; up to 1 second late";
+    }
+  }
 }
 
 export const roundPerformanceValue = (value, digits = 1) =>
@@ -67,8 +82,10 @@ export function summarizePerformanceResources(performance) {
     const bytes =
       Number.isFinite(entry.transferSize) && entry.transferSize > 0
         ? entry.transferSize
-        : Number.isFinite(entry.encodedBodySize) && entry.encodedBodySize > 0
-          ? entry.encodedBodySize
+        : entry.transferSize === 0 &&
+            Number.isFinite(entry.encodedBodySize) &&
+            entry.encodedBodySize > 0
+          ? 0
           : null;
     const group = resourceGroup(entry);
     groups[group] ||= { bytes: 0, requests: 0, unknownByteRequests: 0 };
@@ -93,6 +110,14 @@ export function summarizePerformanceResources(performance) {
   )[0];
   return {
     totalBytes,
+    assetBytes: entries.reduce(
+      (sum, entry) =>
+        sum +
+        (Number.isFinite(entry.encodedBodySize) ? entry.encodedBodySize : 0),
+      0,
+    ),
+    accounting:
+      "Observed browser transfer only; not provider billing or an invoice",
     requests: entries.length,
     knownByteRequests,
     unknownByteRequests: entries.length - knownByteRequests,

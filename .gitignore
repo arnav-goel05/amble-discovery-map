@@ -19,6 +19,8 @@ public/poi-tiles/source/
 # Runtime 3D geometry is published to Cloudflare R2. Keep only the small
 # tileset manifests in Git so clones stay lightweight.
 public/poi-tiles/**/*.b3dm
+public/poi-tiles/releases/
+data/snapshots/**/geometry/*.b3dm
 tiles/
 optimized-tiles/**
 !optimized-tiles/

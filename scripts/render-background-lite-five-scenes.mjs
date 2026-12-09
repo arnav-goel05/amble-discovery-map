@@ -34,7 +34,7 @@ export const validationScenes = Object.freeze([
   {
     category: "landmark",
     fixtureId: "marina-bay-sands-artscience-museum",
-    camera: "#17/1.285844/103.857897/0/60",
+    camera: "#17/1.285844/103.857897/0/45",
     poiIds:
       "tower-3-marina-bay-sands-singapore,marina-bay-sands-artscience-museum,marina-bay-sands-mice",
     fullSnapshot: true,
@@ -42,22 +42,22 @@ export const validationScenes = Object.freeze([
   {
     category: "civic",
     fixtureId: "national-library-building",
-    camera: "#17/1.297750037014743/103.85440629802106/0/60",
+    camera: "#17/1.297750037014743/103.85440629802106/0/45",
   },
   {
     category: "residential",
     fixtureId: "punggol-neighbourhood-police-centre",
-    camera: "#17/1.3941864165028381/103.91687927680823/0/60",
+    camera: "#17/1.3941864165028381/103.91687927680823/0/45",
   },
   {
     category: "heritage",
     fixtureId: "chinatown-heritage-centre",
-    camera: "#17/1.2835648869624805/103.84437146082173/0/60",
+    camera: "#17/1.2835648869624805/103.84437146082173/0/45",
   },
   {
     category: "industrial",
     fixtureId: "63-ubi",
-    camera: "#17/1.3245980419563743/103.89398163920904/0/60",
+    camera: "#17/1.3245980419563743/103.89398163920904/0/45",
   },
 ]);
 

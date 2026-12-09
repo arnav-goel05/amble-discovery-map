@@ -4,6 +4,12 @@ import {
   projectFilterTokens,
   reconcileFilterTokens,
 } from "./event-filter-options.js";
+import {
+  createSessionProjector,
+  isCurrentSession,
+  sessionWindow,
+  summarizeSessions,
+} from "./event-session-projection.js";
 
 const normalize = (value) =>
   String(value ?? "")
@@ -98,6 +104,8 @@ function activityResult(
   matchingOccurrences,
   allOccurrences,
   diagnostics = null,
+  projectSessions = createSessionProjector(),
+  nowMs = Date.now(),
 ) {
   const representative = matchingOccurrences[0] ?? allOccurrences[0];
   const canonicalActivity = representative.sourceEvent;
@@ -106,74 +114,24 @@ function activityResult(
     Array.isArray(canonicalActivity.sessions) &&
     Array.isArray(canonicalActivity.venueGroups)
   ) {
-    if (diagnostics) {
-      diagnostics.activitiesExpanded += 1;
-      diagnostics.sessionsExpanded += canonicalActivity.sessions.length;
-      diagnostics.venueMembershipChecks +=
-        canonicalActivity.sessions.length *
-        canonicalActivity.venueGroups.length;
-    }
-    const groupsById = new Map(
-      canonicalActivity.venueGroups.map((group) => [group.venueGroupId, group]),
+    const cached = projectSessions(canonicalActivity, diagnostics);
+    const sessions = cached.sessions.filter((session) =>
+      isCurrentSession(session, nowMs),
     );
+    const eligibleIds = new Set(sessions.map((session) => session.sessionId));
     const matchingSessionIds = new Set(
       matchingOccurrences.flatMap(
         (occurrence) => occurrence.matchingSessionIds ?? [],
       ),
     );
-    const sessions = canonicalActivity.sessions.map((session) => {
-      const group = groupsById.get(session.venueGroupIds?.[0]);
-      const start = session.schedule?.start ?? null;
-      const end = session.schedule?.end ?? null;
-      return {
-        id: session.sessionId,
-        occurrenceId: session.sessionId,
-        sessionId: session.sessionId,
-        activityId: canonicalActivity.activityId,
-        title: canonicalActivity.title,
-        description: canonicalActivity.description,
-        category: canonicalActivity.category,
-        price: canonicalActivity.price,
-        organizer: canonicalActivity.organizer,
-        availability: session.availability,
-        schedule: session.schedule,
-        startsAt: start,
-        endsAt: end,
-        date: session.schedule?.displayText ?? start,
-        time: start
-          ? new Date(start).toLocaleTimeString([], {
-              hour: "numeric",
-              minute: "2-digit",
-            })
-          : null,
-        venue: group?.label ?? "Location TBA",
-        address: group?.address ?? null,
-        landmarkId: group?.approvedLocationId ?? null,
-        anchor: group?.coordinates ?? null,
-        publicPlacement: group?.publicPlacement ?? "off_map",
-        mappingStatus: group?.mappingStatus ?? "not_required",
-        offMapSubtype: group?.offMapSubtype ?? null,
-        eventUrl: canonicalActivity.sourceOffers?.[0]?.url ?? null,
-        sourceEvent: {
-          ...canonicalActivity,
-          id: session.sessionId,
-          occurrenceId: session.sessionId,
-          schedule: session.schedule,
-          venue: group?.label ?? "Location TBA",
-          address: group?.address ?? null,
-          coordinates: group?.coordinates ?? null,
-          eventUrl: canonicalActivity.sourceOffers?.[0]?.url ?? null,
-        },
-      };
-    });
-    const venueGroups = canonicalActivity.venueGroups.map((group) => ({
-      ...group,
-      landmarkId: group.approvedLocationId ?? null,
-      anchor: group.coordinates ?? null,
-      occurrences: sessions.filter((session) =>
-        group.sessionIds?.includes(session.sessionId),
-      ),
-    }));
+    const venueGroups = cached.groups
+      .map((group) => ({
+        ...group,
+        occurrences: group.occurrences.filter((session) =>
+          eligibleIds.has(session.sessionId),
+        ),
+      }))
+      .filter((group) => group.occurrences.length);
     const matchingSessions =
       matchingSessionIds.size > 0
         ? sessions.filter((session) =>
@@ -195,10 +153,17 @@ function activityResult(
         label: offer.source,
         occurrenceIds: offer.sessionIds,
       })),
-      sessionCount: sessions.length,
-      scheduleSummary:
-        canonicalActivity.scheduleSummary?.label ??
-        `${sessions.length} sessions`,
+      sessionCount: matchingSessions.length,
+      totalSessionCount: sessions.length,
+      date: summarizeSessions(matchingSessions),
+      time: matchingSessions[0]?.time ?? null,
+      scheduleSummary: summarizeSessions(matchingSessions),
+      scheduleValue: matchingSessions.length
+        ? matchingSessions.reduce(
+            (first, session) => Math.min(first, sessionWindow(session).start),
+            Number.POSITIVE_INFINITY,
+          )
+        : representative.scheduleValue,
       searchable: normalize(
         [
           canonicalActivity.title,
@@ -214,9 +179,6 @@ function activityResult(
   const chronological = [...allOccurrences].sort(
     (a, b) =>
       a.scheduleValue - b.scheduleValue || a.identity.localeCompare(b.identity),
-  );
-  const finite = chronological.filter((item) =>
-    Number.isFinite(item.scheduleValue),
   );
   const venueGroups = [
     ...new Map(
@@ -242,17 +204,9 @@ function activityResult(
       }),
     ).values(),
   ];
-  const scheduleSummary =
-    finite.length > 1
-      ? `${chronological.length} upcoming sessions · ${finite[0].date || finite[0].sourceEvent?.schedule?.start} – ${finite.at(-1).date || finite.at(-1).sourceEvent?.schedule?.end || finite.at(-1).sourceEvent?.schedule?.start}`
-      : finite.length === 1
-        ? finite[0].date ||
-          finite[0].sourceEvent?.schedule?.displayText ||
-          "1 upcoming session"
-        : representative.sourceEvent?.schedule?.displayText ||
-          (representative.scheduleKind === "anytime"
-            ? "Anytime"
-            : `${chronological.length} sessions`);
+  const scheduleSummary = summarizeSessions(
+    matchingOccurrences.map(occurrenceSession),
+  );
   return {
     ...representative,
     identity: representative.activityId,
@@ -262,7 +216,8 @@ function activityResult(
     matchingOccurrences: [...matchingOccurrences],
     venueGroups,
     sourceOffers: safeSourceOffers(chronological),
-    sessionCount: chronological.length,
+    sessionCount: matchingOccurrences.length,
+    totalSessionCount: chronological.length,
     scheduleSummary,
     searchable: normalize(
       chronological.map((item) => item.searchable).join(" "),
@@ -274,6 +229,8 @@ function groupActivities(
   occurrences,
   allOccurrences = occurrences,
   diagnostics = null,
+  projectSessions,
+  nowMs,
 ) {
   const allByActivity = new Map();
   for (const occurrence of allOccurrences) {
@@ -289,7 +246,13 @@ function groupActivities(
   }
   return [...matching.entries()]
     .map(([activityId, rows]) =>
-      activityResult(rows, allByActivity.get(activityId) ?? rows, diagnostics),
+      activityResult(
+        rows,
+        allByActivity.get(activityId) ?? rows,
+        diagnostics,
+        projectSessions,
+        nowMs,
+      ),
     )
     .sort(
       (a, b) =>
@@ -410,35 +373,63 @@ function matchesPrice(event, range) {
   return true;
 }
 
-function sessionWindow(session) {
-  const strict =
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
-  const startText = session?.schedule?.start ?? "";
-  const endText = session?.schedule?.end ?? "";
-  const start = strict.test(startText) ? Date.parse(startText) : Number.NaN;
-  const end = strict.test(endText) ? Date.parse(endText) : Number.NaN;
-  return {
-    kind: session?.schedule?.kind ?? "unverified",
-    start: Number.isFinite(start) ? start : Number.POSITIVE_INFINITY,
-    end: Number.isFinite(end)
-      ? end
-      : Number.isFinite(start)
-        ? start
-        : Number.POSITIVE_INFINITY,
+const occurrenceSessions = new WeakMap();
+function occurrenceSession(event) {
+  if (occurrenceSessions.has(event)) return occurrenceSessions.get(event);
+  const source = event.sourceEvent ?? event;
+  const explicitEnd =
+    source.schedule?.end || source.endDateTime || source.endsAt;
+  const session = {
+    lifecycleState: event.lifecycleState,
+    schedule: {
+      kind:
+        source.schedule?.kind ??
+        (Number.isFinite(event.scheduleValue) ? "exact" : "unverified"),
+      start: Number.isFinite(event.scheduleValue)
+        ? new Date(event.scheduleValue).toISOString()
+        : null,
+      end:
+        explicitEnd && Number.isFinite(event.scheduleEndValue)
+          ? new Date(event.scheduleEndValue).toISOString()
+          : null,
+      displayText: source.schedule?.displayText || event.date,
+    },
   };
+  occurrenceSessions.set(event, session);
+  return session;
 }
 
+const projectedSessions = new WeakMap();
 function applicableSessions(event) {
+  if (projectedSessions.has(event)) return projectedSessions.get(event);
   const sessions = event.sessions ?? event.sourceEvent?.sessions ?? [];
   const projectedIds =
     event.projectedSessionIds ?? event.sourceEvent?.projectedSessionIds ?? [];
-  if (!projectedIds.length) return sessions;
   const allowed = new Set(projectedIds);
-  return sessions.filter((session) => allowed.has(session.sessionId));
+  const result = projectedIds.length
+    ? sessions.filter((session) => allowed.has(session.sessionId))
+    : sessions;
+  projectedSessions.set(event, result);
+  return result;
 }
 
-function matchingSessionIds(event, range, window) {
-  const sessions = applicableSessions(event);
+function isCurrentEvent(event, nowMs) {
+  if (["expired", "archived"].includes(event.lifecycleState)) return false;
+  const all = event.sessions ?? event.sourceEvent?.sessions ?? [];
+  return all.length
+    ? applicableSessions(event).some((session) =>
+        isCurrentSession(session, nowMs),
+      )
+    : isCurrentSession(occurrenceSession(event), nowMs);
+}
+
+function matchingSessionIds(event, range, window, nowMs) {
+  const all = event.sessions ?? event.sourceEvent?.sessions ?? [];
+  const sessions = applicableSessions(event).filter((session) =>
+    isCurrentSession(session, nowMs),
+  );
+  if ((all.length && !sessions.length) || !isCurrentEvent(event, nowMs))
+    return null;
   if (!sessions.length)
     return (
       range === "anytime"
@@ -658,7 +649,9 @@ export function createEventDiscoveryModel(
       (left.landmarkId ?? "").localeCompare(right.landmarkId ?? "") ||
       left.eventIndex - right.eventIndex,
   );
-  const activities = groupActivities(events);
+  const projectSessions = createSessionProjector();
+  const currentEvents = (nowMs = Number(now())) =>
+    events.filter((event) => isCurrentEvent(event, nowMs));
 
   const filter = ({
     query = "",
@@ -675,12 +668,15 @@ export function createEventDiscoveryModel(
       : 0;
     const normalizedQuery = normalize(query);
     const selectedCategories = new Set(categories);
-    const window = dateWindow(dateRange, now(), dateStart, dateEnd);
+    const currentTime = now();
+    const nowMs = Number(currentTime);
+    const window = dateWindow(dateRange, currentTime, dateStart, dateEnd);
+    const eligibleEvents = currentEvents(nowMs);
     const scheduleDiagnostics = {
       non_iso_boundary_rejected: 0,
       projected_session_not_applicable: 0,
     };
-    const matchedOccurrences = events.flatMap((event) => {
+    const matchedOccurrences = eligibleEvents.flatMap((event) => {
       if (
         (normalizedQuery && !event.searchable.includes(normalizedQuery)) ||
         (selectedCategories.size > 0 &&
@@ -705,7 +701,7 @@ export function createEventDiscoveryModel(
         )
           scheduleDiagnostics.non_iso_boundary_rejected += 1;
       }
-      const ids = matchingSessionIds(event, dateRange, window);
+      const ids = matchingSessionIds(event, dateRange, window, nowMs);
       return ids === null ? [] : [{ ...event, matchingSessionIds: ids }];
     });
     const groupingStartedAt = performanceDiagnostics
@@ -720,8 +716,10 @@ export function createEventDiscoveryModel(
       : null;
     const matched = groupActivities(
       matchedOccurrences,
-      events,
+      eligibleEvents,
       groupingDiagnostics,
+      projectSessions,
+      nowMs,
     );
     const completedAt = performanceDiagnostics
       ? (globalThis.performance?.now?.() ?? groupingStartedAt)
@@ -777,7 +775,8 @@ export function createEventDiscoveryModel(
   const approvedCandidates = () => {
     if (typeof sourceSnapshotId !== "string" || !sourceSnapshotId.trim())
       return [];
-    return events
+    const nowMs = Number(now());
+    return currentEvents(nowMs)
       .filter(
         (event) =>
           event.candidateAreaId &&
@@ -794,7 +793,13 @@ export function createEventDiscoveryModel(
           name: event.title,
           venue: event.venue,
           category: event.category,
-          date: event.date,
+          date: (event.sessions ?? []).length
+            ? summarizeSessions(
+                applicableSessions(event).filter((session) =>
+                  isCurrentSession(session, nowMs),
+                ),
+              )
+            : event.date,
           time: event.time,
           priceKind: event.priceKind,
           priceValue: event.priceValue,
@@ -836,7 +841,8 @@ export function createEventDiscoveryModel(
       current.activityIds.add(activityId);
       locations.set(id, current);
     };
-    for (const event of events) {
+    const eligibleEvents = currentEvents();
+    for (const event of eligibleEvents) {
       if (event.landmarkId)
         addLocation({
           id: `landmark:${event.landmarkId}`,
@@ -868,7 +874,9 @@ export function createEventDiscoveryModel(
       }
     }
     return {
-      categories: [...new Set(events.map(({ category }) => category))].sort(),
+      categories: [
+        ...new Set(eligibleEvents.map(({ category }) => category)),
+      ].sort(),
       locations: [...locations.values()]
         .map(({ activityIds, ...location }) => ({
           ...location,
@@ -904,8 +912,8 @@ export function createEventDiscoveryModel(
   return {
     approvedCandidates,
     categories: () =>
-      [...new Set(events.map(({ category }) => category))].sort(),
-    events: () => [...activities],
+      [...new Set(currentEvents().map(({ category }) => category))].sort(),
+    events: () => filter().events,
     filter,
     filterOptions,
     queryState,

@@ -42,7 +42,7 @@ export function createPerformanceDiagnosticsView({
       snapshot.samples
         .map(
           (item) =>
-            `<li data-state="${item.state}"><span>${item.metric}</span><strong>${formatPerformanceValue(item)}</strong></li>`,
+            `<li data-state="${item.state}"><span>${item.metric}${item.measurement?.startsWith("sampled") ? " (sampled)" : ""}</span><strong>${formatPerformanceValue(item)}</strong></li>`,
         )
         .join("");
     const first = snapshot.resources.first;

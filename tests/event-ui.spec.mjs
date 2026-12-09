@@ -33,7 +33,7 @@ test("empty approved snapshot renders no highlights, pills, or panels", async ({
       errors.push(error.message);
   });
   await page.goto(
-    "/?emptyApprovedSnapshot&rawTiles#8/1.285844/103.857897/-30/60",
+    "/?emptyApprovedSnapshot&rawTiles#8/1.285844/103.857897/-30/45",
   );
   await expect(page.locator("#warning")).toHaveCount(0);
   await expect
@@ -87,7 +87,9 @@ test("empty approved snapshot renders no highlights, pills, or panels", async ({
   );
   await expect(page.locator("body")).toHaveAttribute(
     "data-background-tileset-url",
-    buildingAssetRelease.background.tilesetUrl,
+    process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1"
+      ? "/optimized-tiles/tileset.json"
+      : buildingAssetRelease.background.tilesetUrl,
   );
   expect(errors).toEqual([]);
 
@@ -99,7 +101,7 @@ test("empty approved snapshot renders no highlights, pills, or panels", async ({
 test("clicking the map dismisses whichever side panel is open", async ({
   page,
 }) => {
-  await page.goto("/?emptyApprovedSnapshot#17/1.285844/103.857897/-30/60");
+  await page.goto("/?emptyApprovedSnapshot#17/1.285844/103.857897/-30/45");
   await expect
     .poll(() => page.locator("body").getAttribute("data-plan-builder"))
     .toBe("mounted");
@@ -125,7 +127,7 @@ test("clicking the map dismisses whichever side panel is open", async ({
 });
 
 test("legacy demo landmarks are not mounted", async ({ page }) => {
-  await page.goto("/?demoLandmarks#17/1.285844/103.857897/-30/60");
+  await page.goto("/?demoLandmarks#17/1.285844/103.857897/-30/45");
   await expect(
     page.getByRole("button", {
       name: /Lau Pa Sat|Fullerton Hotel|National Gallery/i,
@@ -233,7 +235,6 @@ test("search selection centers the event pill without a redundant direction poin
     {
       pois: [sampanPoiFixture],
       landmarks: [sampanLandmarkFixture],
-      backgroundTilesetUrl: "poi-tiles/wisma-geylang-serai/tileset.json",
       poiTilesetUrl: "poi-tiles/event-venues/tileset.json",
     },
   );
@@ -462,7 +463,7 @@ test("selected dimensions stay hidden until removed from their phrase editor", a
   await page.evaluate(() => globalThis.__guidedSearch.destroy());
 });
 
-test("sentence composer renders recognized phrases and ignores unmatched wording", async ({
+test("sentence composer renders recognized phrases and retains typed keywords", async ({
   page,
 }) => {
   await page.goto("/test-harness.html");
@@ -497,9 +498,15 @@ test("sentence composer renders recognized phrases and ignores unmatched wording
     "Find workshops this weekend near Esplanade under $25 romantic",
   );
   await input.press("Enter");
-  await expect(page.locator(".landmark-event-search__token")).toHaveCount(4);
+  await expect(page.locator(".landmark-event-search__token")).toHaveCount(5);
   await expect(page.locator(".landmark-event-search__token strong")).toHaveText(
-    ["Workshops & Classes", "This weekend", "Esplanade", "Under $25"],
+    [
+      "Workshops & Classes",
+      "This weekend",
+      "Esplanade",
+      "Under $25",
+      "romantic",
+    ],
   );
   await expect(page.locator(".landmark-event-search__token i")).toHaveCount(0);
   const state = await page.evaluate(() => {
@@ -523,7 +530,7 @@ test("sentence composer renders recognized phrases and ignores unmatched wording
     categories: ["Workshops & Classes"],
     dateRange: "this-weekend",
     priceRange: "under-25",
-    query: "",
+    query: "romantic",
     where: { kind: "venue", venueKey: "esplanade" },
   });
   expect(state.requests).toBe(0);
@@ -1919,7 +1926,9 @@ test("panel sorts canonically, isolates gestures, and rejects invalid details", 
       await import("/activity-scenes/landmark-event-panel.js");
     const trigger = document.getElementById("map-focus");
     trigger.setAttribute("aria-expanded", "false");
-    const panel = createLandmarkEventPanel();
+    const panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-11T00:00:00+08:00"),
+    });
     panel.open({
       landmark: { id: "test", label: "Verified Landmark" },
       sourceEvents: [
@@ -2240,7 +2249,9 @@ test("event panel exposes canonical source offers and complete sessions from map
         ...document.querySelectorAll(".landmark-event-panel__reference-link"),
       ].map((link) => ({ label: link.textContent, href: link.href }));
 
-    let panel = createLandmarkEventPanel();
+    let panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-25T04:00:00.000Z"),
+    });
     panel.open({ landmark, sourceEvents: [activity], trigger });
     const mapInitial = {
       state: panel.snapshot(),
@@ -2281,7 +2292,9 @@ test("event panel exposes canonical source offers and complete sessions from map
     };
     panel.destroy();
 
-    panel = createLandmarkEventPanel();
+    panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-25T04:00:00.000Z"),
+    });
     panel.open({
       landmark,
       sourceEvents: [activity],
@@ -2323,9 +2336,9 @@ test("event panel exposes canonical source offers and complete sessions from map
   expect(result.mapInitial.standaloneSchedulePresent).toBe(false);
   expect(result.mapInitial.dateChoiceRowPresent).toBe(true);
   expect(result.mapInitial.timeChoiceRowPresent).toBe(true);
-  expect(result.mapInitial.dateChoices).toEqual(["2026-07-26", "2026-07-27"]);
+  expect(result.mapInitial.dateChoices).toEqual(["26 Jul 2026", "27 Jul 2026"]);
   expect(result.mapInitial.timeChoices).toEqual(["12:00 AM"]);
-  expect(result.mapInitial.fields.Date).toBe("2026-07-262026-07-27");
+  expect(result.mapInitial.fields.Date).toBe("26 Jul 202627 Jul 2026");
   expect(result.mapInitial.fields.Time).toBe("12:00 AM");
   expect(result.mapInitial.state.referenceIds).toEqual(["offer:fever"]);
   expect(result.mapInitial.links).toEqual([
@@ -2342,8 +2355,8 @@ test("event panel exposes canonical source offers and complete sessions from map
   expect(result.mapInitial.fields).not.toHaveProperty("Organizer");
   expect(result.mapEvening.state.selectedOccurrenceId).toBe("session:evening");
   expect(result.mapEvening.selectedDates).toEqual([
-    { label: "2026-07-26", selected: "false" },
-    { label: "2026-07-27", selected: "true" },
+    { label: "26 Jul 2026", selected: "false" },
+    { label: "27 Jul 2026", selected: "true" },
   ]);
   expect(result.mapEvening.timeChoices).toEqual(["6:30 PM"]);
   expect(result.mapEvening.state.referenceIds).toEqual([
@@ -2441,7 +2454,9 @@ test("single-session schedule is omitted while same-date multiple timings remain
       ].map((button) => button.textContent),
     });
 
-    let panel = createLandmarkEventPanel();
+    let panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-25T04:00:00.000Z"),
+    });
     const singleton = makeActivity("activity:singleton", [
       "2026-07-31T00:00:00+08:00",
     ]);
@@ -2456,7 +2471,9 @@ test("single-session schedule is omitted while same-date multiple timings remain
     };
     panel.destroy();
 
-    panel = createLandmarkEventPanel();
+    panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-25T04:00:00.000Z"),
+    });
     const multiple = makeActivity("activity:multiple", [
       "2026-07-31T10:00:00+08:00",
       "2026-07-31T14:00:00+08:00",
@@ -2473,7 +2490,9 @@ test("single-session schedule is omitted while same-date multiple timings remain
     };
     panel.destroy();
 
-    panel = createLandmarkEventPanel();
+    panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-25T04:00:00.000Z"),
+    });
     panel.open({
       landmark,
       sourceEvents: [
@@ -2525,21 +2544,21 @@ test("single-session schedule is omitted while same-date multiple timings remain
       timeChoices: [],
     },
     fields: expect.objectContaining({
-      Date: "2026-07-31",
+      Date: "31 Jul 2026",
       Time: "12:00 AM",
     }),
     selectionAccepted: false,
   });
   expect(result.multipleBefore).toEqual({
     standalonePresent: false,
-    dateChoices: ["2026-07-31"],
+    dateChoices: ["31 Jul 2026"],
     timeChoices: ["10:00 AM", "2:00 PM"],
   });
   expect(result.selectionAccepted).toBe(true);
   expect(result.multipleAfter.selectedOccurrenceId).toBe(
     "session:activity:multiple:2",
   );
-  expect(result.multipleAfter.fields.Date).toBe("2026-07-31");
+  expect(result.multipleAfter.fields.Date).toBe("31 Jul 2026");
   expect(result.multipleAfter.fields.Time).toBe("10:00 AM2:00 PM");
   expect(result.multipleAfter.fields).not.toHaveProperty("Venue");
   expect(result.multipleAfter.fields).not.toHaveProperty("Address");
@@ -2558,7 +2577,9 @@ test("event panel combines sibling occurrences and keeps exact session planning 
     const { createLandmarkEventPanel } =
       await import("/activity-scenes/landmark-event-panel.js");
     const trigger = document.getElementById("map-focus");
-    const panel = createLandmarkEventPanel();
+    const panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-31T04:00:00Z"),
+    });
     let planned = null;
     window.addEventListener(
       "whats-here:add-to-plan",
@@ -2630,7 +2651,9 @@ test("event panel reveals large session lists without hiding exact identities", 
   const result = await page.evaluate(async () => {
     const { createLandmarkEventPanel } =
       await import("/activity-scenes/landmark-event-panel.js");
-    const panel = createLandmarkEventPanel();
+    const panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-31T04:00:00Z"),
+    });
     panel.open({
       landmark: { id: "hall", label: "Hall", anchor: { lat: 1.3, lng: 103.8 } },
       sourceEvents: Array.from({ length: 9 }, (_, index) => ({

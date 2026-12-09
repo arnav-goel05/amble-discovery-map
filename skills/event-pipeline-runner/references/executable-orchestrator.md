@@ -24,18 +24,36 @@ Use `npm run event-pipeline -- <command>` as the authoritative state machine. Th
 
 `advance --run <run-id>` follows executable actions autonomously until finalization or a structured intervention is emitted. Normal progression never asks an agent to choose or manufacture the next checkpoint.
 
+Geometry extraction requires the original, unpruned source hierarchy at
+`public/poi-tiles/source/tileset.json`, separately from the pinned display-release
+cache. The display manifest is not an extraction source. Explicit isolated
+fixtures may provide `EVENT_PIPELINE_SOURCE_TILESET` and
+`EVENT_PIPELINE_RENDER_RELEASE`; they must not alias fixture bytes under a real
+immutable release identity. Source and render input hashes belong to the stage
+checkpoint.
+
+New snapshots bind background and overlay manifests to a hash-bound geometry
+inventory. Dependency extraction includes unchanged POIs sharing affected source
+tiles; effective-graph verification must account for every rendered selection.
+Normal snapshot API delivery must select both manifests from the same active
+snapshot, not rely on staged browser injection. Local activation does not upload
+these immutable geometry objects to R2. The Cloudflare generator prepares a local
+`outputs/snapshot-geometry-publication/<snapshot-id>/plan.json` with
+`uploaded: false`; this is not production publication evidence. A later explicitly
+authorized release must publish and verify the referenced objects before
+deployment. Existing release gates must not be bypassed for a local refresh.
+
 After every command, follow the returned `next.action` immediately while `mustContinue` is `true`. Do not pause, ask whether to continue, offer the next checkpoint as optional work, or treat successful initialization/checkpoint recording as a stopping point. Do not write or manually edit `orchestrator-state.json`, `run.json`, or `status.md`.
 
-Before each frontend stage, compare the incoming canonical content with the current approved artifact. Record `create`, `update`, or `noop`. For `noop`, reuse geometry, tiles, and component data without extraction, generated-data writes, or landmark-specific browser checks. Run integrated verification once after assembling the complete snapshot.
+Before each frontend stage, compare the incoming canonical content with the current approved artifact. Record `create`, `update`, or `noop`. Reuse unchanged component/event data and skip redundant landmark-specific checks. Geometry can be reused only after the effective-background audit and shared-source dependency closure establish that it is already valid; a semantic noop may still require geometry-only extraction or restoration. Preserve its approved identity and event semantics while recording the repair dependency. Run integrated verification once after assembling the complete snapshot.
 
-Immediately after normalization and before the first resolve checkpoint:
+After normalization, the executable owns index preparation, enrichment and local resolution before accepting resolve checkpoints. The following describes internal behavior, not additional commands for the agent to choose:
 
-1. Confirm the local venue index exists and contains OneMap rows; run `npm run venue-index:build` when it does not.
-2. Run `npm run venue-index:enrich -- --run <run-id>` while branches are pending.
-3. Run `npm run venue-index:resolve -- --run <run-id>`.
-4. Submit approved local matches. For each remaining `not_found` or ambiguous row, execute the resolver's authoritative web/address recovery.
-5. Treat the emitted intervention as self-contained: use its inline context or branch-scoped evidence bundle and pre-created schema-version `1.0` recovery template. Only the files in `allowedLocalReads` may be opened; never search `outputs/event-pipeline`, inspect implementation code, or read older runs. Open the two required authoritative pages, edit only the template, then run the exact `record-venue-recovery` command emitted by `advance`.
-6. Let `record-venue-recovery` submit `needs_review` when that focused local rerun still cannot approve one building. Do not construct a second handoff manually. Never bulk-convert local misses to `not_mappable`.
+1. `prepare-venues` verifies/builds the index, enriches pending branches and records the local candidate set.
+2. `resolve-local` submits unambiguous approved matches. Exact approved-only bindings may resolve, while missing coverage can receive the documented engine-owned `index_coverage_unavailable` hold; this is not a request for fabricated web research or a forced `not_mappable` result.
+3. For ordinary ambiguity that still requires adjudication, the CLI emits a structured intervention. Follow only its returned command and named recovery schema, rather than running build/enrich/resolve operations independently.
+4. Treat that intervention as self-contained: first open its two `allowedLocalReads` paths, inspect the supplied authority/operator pages, edit only the pre-created recovery template and execute its exact recovery command. Do not search other runs or output directories.
+5. The recovery command performs the focused local rerun and owns canonical stage/`needs_review` recording. Do not manufacture a second handoff or bulk-convert misses into unsupported classifications.
 
 Enrichment must consume saved official-provider coordinates before web recovery. When newly recovered address or coordinate evidence changes an unresolved branch's evidence hash, reopen only that branch and its downstream stages; retain every unchanged terminal branch.
 

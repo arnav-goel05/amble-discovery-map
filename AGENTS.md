@@ -26,9 +26,15 @@ Builds may attach nested Wrangler uploads to the connected application service.
 
 ## Event pipeline command
 
+For every event refresh or pipeline debugging request, use
+[the event-pipeline-runner skill](skills/event-pipeline-runner/SKILL.md), including
+[its preflight and recovery checklist](skills/event-pipeline-runner/references/preflight-and-recovery.md).
+Apply its routine-versus-recovery distinction; do not repeat a multi-GB replay for
+a documentation-only change or treat loaded manifests as positive rendering.
+
 When the task is `npm run event-pipeline -- start`, this command means run the complete event pipeline, not merely initialize it.
 
-For `npm run event-pipeline -- start` or `advance`, do not begin by inventorying the repository, running `rg --files`, or listing/searching `outputs`. Read only `skills/event-pipeline-runner/SKILL.md` plus these exact files: `skills/event-pipeline-runner/references/pipeline-contract.md`, `skills/event-pipeline-runner/references/stage-handoffs.md`, `skills/event-pipeline-runner/references/source-adapters.md`, and `skills/event-pipeline-runner/references/executable-orchestrator.md`; then execute the command. Do not guess reference filenames or probe with `ls`. After an ambiguous-venue intervention, open only its `allowedLocalReads` files and authoritative web pages; never search output directories or older runs.
+For `npm run event-pipeline -- start` or `advance`, do not begin by inventorying the repository, running `rg --files`, or listing/searching `outputs`. Read only `skills/event-pipeline-runner/SKILL.md` plus these exact files: `skills/event-pipeline-runner/references/pipeline-contract.md`, `skills/event-pipeline-runner/references/stage-handoffs.md`, `skills/event-pipeline-runner/references/source-adapters.md`, `skills/event-pipeline-runner/references/executable-orchestrator.md`, and `skills/event-pipeline-runner/references/preflight-and-recovery.md`; then execute the command. Do not guess reference filenames or probe with `ls`. After an ambiguous-venue intervention, open only its `allowedLocalReads` files and authoritative web pages; never search output directories or older runs.
 
 1. Read `skills/event-pipeline-runner/SKILL.md` and all references it requires.
 2. Execute `npm run event-pipeline -- start`.
@@ -40,7 +46,7 @@ Never offer continuation as optional. Never reuse or copy artifacts from an olde
 
 Process every eligible physical venue; do not limit the run to existing highlights. Reuse approved venue evidence before research and cache `needs_review` or `not_mappable` outcomes by evidence hash. Merge venue aliases only after they resolve to the same approved OneMap POI.
 
-Classify frontend work as `create`, `update`, or `noop`. Reuse unchanged highlights, replace changed events by stable source-event identity, and skip extraction and generated-data writes for no-op landmarks.
+Classify frontend work as `create`, `update`, or `noop`. Reuse unchanged event/component data and replace changed events by stable source-event identity. Skip geometry work for semantic noops only when the effective geometry is already valid: a background-separation mismatch or shared-source dependency must still regenerate the complete affected geometry without changing approved identities or unrelated event data.
 
 Keep source occurrence identity separate from parent-listing and merged-event identities. A sibling performance is replaced only by its own occurrence identity; changing merged membership must not collapse or duplicate siblings.
 

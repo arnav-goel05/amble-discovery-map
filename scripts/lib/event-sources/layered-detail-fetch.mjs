@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { extractEventPageEvidence } from "./event-field-extraction.mjs";
+import { canonicalRenderedUrl } from "./tinyfish-fetch.mjs";
 
 const sha = (value) => createHash("sha256").update(value).digest("hex");
 const DIRECT_STAGES = new Set([
@@ -61,7 +62,18 @@ export function createLayeredDetailFetchClient({
         .map((item) => item.url ?? item.final_url)
         .filter(Boolean),
     );
-    const failedUrls = urls.filter((url) => !completed.has(url));
+    const policyBlocked = new Set(
+      direct.errors
+        .filter((error) =>
+          ["robots_disallowed", "robots_unavailable"].includes(error.code),
+        )
+        .map((error) => canonicalRenderedUrl(error.url)),
+    );
+    const failedUrls = urls.filter(
+      (url) =>
+        !completed.has(url) &&
+        (!policyBlocked.size || !policyBlocked.has(canonicalRenderedUrl(url))),
+    );
     if (!failedUrls.length) return direct;
     logger({
       action: "detail_retrieval_fallback",

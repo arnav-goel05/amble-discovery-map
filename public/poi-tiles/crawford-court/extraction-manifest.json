@@ -2,148 +2,99 @@
   "schemaVersion": "1.0",
   "poiId": "crawford-court",
   "extractionPoiIds": [
-    "tower-3-marina-bay-sands-singapore",
-    "national-museum-of-singapore",
-    "national-gallery-singapore",
     "lion-building-c",
     "claymore-plaza",
-    "rumah-bebe",
-    "perfect-one",
     "textile-centre",
-    "song-lin-building",
     "inter-continental-singapore",
     "roxy-square",
     "blk-e-e2i",
     "capitol-theatre",
-    "scape",
     "tampines-plaza",
-    "thian-hock-keng",
     "singapore-chinese-cultural-centre",
     "wisma-geylang-serai",
-    "marina-bay-sands-artscience-museum",
-    "the-commerze-irving",
-    "raffles-marina",
-    "gateway-theatre",
-    "orchard-central",
     "safra-clubhouse-punggol",
     "singapore-philatelic-museum",
     "shell-dunman",
     "63-ubi",
-    "changi-chapel-and-museum",
-    "reflection-at-bukit-chandu-opium-hill",
     "victoria-theatre-and-concert-hall-u-c",
     "marina-bay-sands-mice",
     "chinatown-heritage-centre",
     "south-beach",
     "velocity-novena-square",
     "esplanade-theatres-on-the-bay",
-    "katong-square",
     "one-commonwealth",
     "woods-square",
-    "punggol-neighbourhood-police-centre",
     "sentosa-development-corporation",
-    "siloso-beach-resort",
     "bishan-green",
     "sembawang-park",
-    "lee-kong-chian-natural-history-museum",
-    "singapore-conference-hall",
-    "action-theatre",
     "the-star",
     "national-library-building",
-    "cathay-cineleisure-orchard",
-    "yong-siew-toh-conservatory-of-music",
     "national-university-of-singapore-university-cultural-centre",
-    "tannery-house",
     "funan",
-    "kampong-glam-conservation-area",
-    "the-centrepoint",
-    "skyline",
     "mediacorp-campus",
-    "little-india-conservation-area",
-    "elections-department",
     "tanjong-pagar-distripark",
     "arts-house-at-the-old-parliament",
-    "the-cannery",
-    "suntec-singapore-international-convention-and-exhibition-centre",
-    "school-of-the-arts-sota",
-    "singapore-polo-club",
     "singapore-indoor-stadium",
-    "gillman-barracks",
-    "downtown-east",
-    "foochow-building",
-    "tanglin-police-divisional-headquarters",
     "pho-leng-building",
-    "sculpture-square",
-    "kreta-ayer-people-s-theatre",
-    "ocbc-arena",
     "hall-7-singapore-expo",
-    "hpl-house",
-    "chijmes",
     "kampong-ubi-industrial-estate",
     "chinatown-complex",
     "havelock2",
     "kembangan-estate",
-    "uob-plaza",
     "old-hill-street-police-station",
     "empress-place-building",
     "international-plaza",
     "tpi-building",
-    "gardens-by-the-bay",
-    "peranakan-museum",
-    "maritime-xperiential-museum",
-    "jewel-changi-airport",
-    "shangri-la-hotel",
-    "singapore-tyler-print-institute",
-    "telok-ayer-conservation-area",
-    "golden-mile-tower",
-    "science-centre-singapore",
-    "marina-bay-sands-theatre",
-    "national-archives-of-singapore",
-    "our-tampines-hub",
     "national-stadium",
-    "wave-house",
-    "crawford-court",
-    "paya-lebar-mrt-station",
-    "little-india-mrt-station",
-    "chinatown-point",
     "masjid-sultan",
     "pgp-building",
     "changi-point-ferry-terminal",
-    "chip-bee-gardens",
     "national-community-leadership-institute",
-    "goodman-arts-centre",
-    "singapore-management-university",
     "parkway-parade",
     "fort-canning-centre",
-    "313-somerset",
-    "b-central",
     "waterloo-centre",
-    "buddhist-tzu-chi-foundation",
-    "zhonghua-primary-school",
-    "the-foundry",
-    "singapore-general-hospital",
-    "parc-point",
-    "swissotel-merchant-court-singapore",
-    "aliwal-arts-centre",
-    "heartbeat-bedok",
-    "anchorpoint-shopping-centre",
-    "marina-square",
     "arena-country-club",
-    "sharely-warehouse-building",
-    "raffles-hotel-1886",
-    "carlton-hotel",
-    "esplanade-mall",
-    "far-east-shopping-centre",
+    "national-gallery-singapore",
+    "lee-kong-chian-natural-history-museum",
+    "scape",
+    "the-centrepoint",
+    "siloso-beach-resort",
+    "reflection-at-bukit-chandu-opium-hill",
+    "changi-chapel-and-museum",
+    "singapore-tyler-print-institute",
+    "wave-house",
+    "crawford-court",
+    "marina-square",
+    "paya-lebar-mrt-station",
+    "chinatown-point",
+    "gillman-barracks",
+    "mint-museum-of-toys",
+    "song-lin-building",
+    "gateway-theatre",
+    "kreta-ayer-people-s-theatre",
+    "raffles-marina",
+    "sculpture-square",
+    "jtc-launchpad-one-north",
+    "school-of-the-arts-sota",
+    "national-museum-of-singapore",
+    "heartbeat-bedok",
+    "tanglin-police-divisional-headquarters",
+    "perfect-one",
+    "rumah-bebe",
     "temasek-shophouse",
-    "paya-lebar-kovan-community-club",
-    "one-holland-village",
-    "ct-hub-2"
+    "tower-3-marina-bay-sands-singapore",
+    "goodman-arts-centre",
+    "hpl-house",
+    "singapore-conference-hall",
+    "foochow-building",
+    "esplanade-mall",
+    "jewel-changi-airport"
   ],
-  "generatedAt": "2026-07-26T13:46:21.528Z",
+  "generatedAt": "2026-11-15T17:52:23.482Z",
   "tiles": [
     {
-      "sourceTile": "tiles/6/39/10_3.b3dm",
-      "sourceSha256": "df87e92e63c6c42c65a081d126dfb8a9a41c61bb25945106a0648998b0188ff3",
+      "sourceTile": "tiles/6/39/10_0.b3dm",
+      "sourceSha256": "5ea7a126c33c33a5a74d0c6d0f7625dae2e7e3198ad5300f677bdd3873be62ff",
       "originalBatchIds": [
         55
       ],
@@ -153,37 +104,16 @@
       "gmlNames": [
         "CRAWFORD COURT"
       ],
-      "poiFile": "10_3-8c127167aae8.b3dm",
-      "poiSha256": "772cb7d44151cb06c0271e55ac10a197b6689b1912d1d4b6a29e72f225f2663a",
+      "poiFile": "10_0-c9413c333f93.b3dm",
+      "poiSha256": "bd3320fd487de5d1671a47574fdf7066b643efeea0b5843bc2ab0ebd4f7287d2",
       "poiTriangles": 3472,
-      "backgroundFile": "optimized-tiles/6/39/10_3.b3dm",
+      "backgroundFile": "optimized-tiles/6/39/10_0.b3dm",
       "backgroundRemovedGmlIds": [
         "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
       ],
-      "backgroundSha256": "10833831bb83d82edef2dee1e07ddf500d58b92f6b5d18bf8b7085b242f34ae2",
-      "backgroundTriangles": 12444
-    },
-    {
-      "sourceTile": "tiles/6/39/10_2.b3dm",
-      "sourceSha256": "3ee966a9f8030e7deb3bccb27e4bcab59b747eb89fdc826d633286321e05fab5",
-      "originalBatchIds": [
-        55
-      ],
-      "gmlIds": [
-        "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
-      ],
-      "gmlNames": [
-        "CRAWFORD COURT"
-      ],
-      "poiFile": "10_2-cbce15ea861b.b3dm",
-      "poiSha256": "7ef6d3ee11eac695ef695878c7d6ee23967c79a1ba540d20f10ec80d1f192a71",
-      "poiTriangles": 3472,
-      "backgroundFile": "optimized-tiles/6/39/10_2.b3dm",
-      "backgroundRemovedGmlIds": [
-        "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
-      ],
-      "backgroundSha256": "3b8fa89c3e4dea50da6a2ee733c95335411deb269ed78c6c6d3fbad9c65fb002",
-      "backgroundTriangles": 12444
+      "backgroundSha256": "500a942f08885611f70c1f7ea816946fcc0d00968ab8793a87ca72929cb371de",
+      "backgroundTriangles": 12444,
+      "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
       "sourceTile": "tiles/6/39/10_1.b3dm",
@@ -204,12 +134,13 @@
       "backgroundRemovedGmlIds": [
         "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
       ],
-      "backgroundSha256": "355a06c696be658a4cf0221c9a5859173c9e2f74cb5b8bb0611d6fc34228c759",
-      "backgroundTriangles": 12444
+      "backgroundSha256": "2f6ff842d45ddb17234bc5b0df13680e28a2bd6cd752daf4743aed966831afb0",
+      "backgroundTriangles": 12444,
+      "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
-      "sourceTile": "tiles/6/39/10_0.b3dm",
-      "sourceSha256": "5ea7a126c33c33a5a74d0c6d0f7625dae2e7e3198ad5300f677bdd3873be62ff",
+      "sourceTile": "tiles/6/39/10_2.b3dm",
+      "sourceSha256": "3ee966a9f8030e7deb3bccb27e4bcab59b747eb89fdc826d633286321e05fab5",
       "originalBatchIds": [
         55
       ],
@@ -219,15 +150,39 @@
       "gmlNames": [
         "CRAWFORD COURT"
       ],
-      "poiFile": "10_0-c9413c333f93.b3dm",
-      "poiSha256": "bd3320fd487de5d1671a47574fdf7066b643efeea0b5843bc2ab0ebd4f7287d2",
+      "poiFile": "10_2-cbce15ea861b.b3dm",
+      "poiSha256": "7ef6d3ee11eac695ef695878c7d6ee23967c79a1ba540d20f10ec80d1f192a71",
       "poiTriangles": 3472,
-      "backgroundFile": "optimized-tiles/6/39/10_0.b3dm",
+      "backgroundFile": "optimized-tiles/6/39/10_2.b3dm",
       "backgroundRemovedGmlIds": [
         "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
       ],
-      "backgroundSha256": "a234e89ffafd7b897d7ed46e4cf2707c011db321d62206df658c16fcd032d27f",
-      "backgroundTriangles": 12444
+      "backgroundSha256": "82c53d4fdfcb4a390a2fe9afd7a45aa69772528ca5f99b58a1038778950090dc",
+      "backgroundTriangles": 12444,
+      "backgroundPolicyId": "dcd5d769566da97b"
+    },
+    {
+      "sourceTile": "tiles/6/39/10_3.b3dm",
+      "sourceSha256": "df87e92e63c6c42c65a081d126dfb8a9a41c61bb25945106a0648998b0188ff3",
+      "originalBatchIds": [
+        55
+      ],
+      "gmlIds": [
+        "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
+      ],
+      "gmlNames": [
+        "CRAWFORD COURT"
+      ],
+      "poiFile": "10_3-8c127167aae8.b3dm",
+      "poiSha256": "772cb7d44151cb06c0271e55ac10a197b6689b1912d1d4b6a29e72f225f2663a",
+      "poiTriangles": 3472,
+      "backgroundFile": "optimized-tiles/6/39/10_3.b3dm",
+      "backgroundRemovedGmlIds": [
+        "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
+      ],
+      "backgroundSha256": "7f08f377c605e31405b2cf8e8bd37e6aa932ef9fae47c79560dcc1abd68f925a",
+      "backgroundTriangles": 12444,
+      "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
       "sourceTile": "tiles/6/39/10_4.b3dm",
@@ -248,8 +203,9 @@
       "backgroundRemovedGmlIds": [
         "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
       ],
-      "backgroundSha256": "ecae11ddd3951942fe6f8ca3c90022a63498c9f1387ba30368f961ee02c02533",
-      "backgroundTriangles": 12444
+      "backgroundSha256": "7e53d11854e8259c5154e92645b028eede3255d826d3274ee0f9c34e46bca6fe",
+      "backgroundTriangles": 12444,
+      "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
       "sourceTile": "tiles/6/39/10_5.b3dm",
@@ -270,8 +226,9 @@
       "backgroundRemovedGmlIds": [
         "SLA_BLDG2_13a138b2-9f11-47e6-b254-cde4410f8ace"
       ],
-      "backgroundSha256": "a2c7c07369f7ccb961e39f5fb6dd009531337d1168a4a0c3dfd3ad8ef221a746",
-      "backgroundTriangles": 12444
+      "backgroundSha256": "c478ee6d7c6575bc52f973fa44c11f802d3a72a5a4172a1697dcb91fe22a23d9",
+      "backgroundTriangles": 12444,
+      "backgroundPolicyId": "dcd5d769566da97b"
     }
   ]
 }

@@ -69,6 +69,25 @@ await writeFile(
   `${JSON.stringify(background)}\n`,
 );
 
+// Retain the complete fixture source hierarchy independently of rendering data.
+const pristineRoot = path.join(outputRoot, "public/poi-tiles/source");
+await mkdir(pristineRoot, { recursive: true });
+await writeFile(
+  path.join(pristineRoot, "tileset.json"),
+  `${JSON.stringify(background)}\n`,
+);
+for (const [role, sourceTile] of Object.entries(sourceTiles)) {
+  const object = manifest.objects.find(({ role: objectRole }) =>
+    role === "root" ? objectRole === "background" : objectRole === "nested",
+  );
+  const destination = path.join(
+    pristineRoot,
+    sourceTile.replace(/^tiles\//, ""),
+  );
+  await mkdir(path.dirname(destination), { recursive: true });
+  await writeFile(destination, Buffer.from(object.base64, "base64"));
+}
+
 const highlight = {
   asset: { version: "1.0", generator: "amble-ci-geometry-fixture" },
   geometricError: 0,

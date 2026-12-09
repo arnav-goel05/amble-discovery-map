@@ -165,16 +165,16 @@
       "collectionOrder": 90,
       "precedence": null,
       "adapterId": "time-out-singapore-discovery-v1",
-      "version": "1.3",
+      "version": "1.4",
       "providerId": "time-out-singapore",
       "owner": "Time Out England Limited",
-      "officialDomains": ["timeout.com"],
+      "officialDomains": ["timeout.com", "www.timeout.sg"],
       "costClass": "free",
-      "directHtml": { "enabled": true, "respectRobots": true, "timeoutMs": 20000, "maximumRedirects": 5, "maximumResponseBytes": 5242880 },
+      "directHtml": { "enabled": true, "respectRobots": true, "strictRobots": true, "timeoutMs": 20000, "maximumRedirects": 5, "maximumResponseBytes": 5242880 },
       "listing": {
         "url": "https://www.timeout.com/singapore/things-to-do/the-time-out-singapore-hotlist",
         "urls": [
-          "https://www.timeout.com/singapore",
+          "https://www.timeout.sg/",
           "https://www.timeout.com/singapore/things-to-do/things-to-do-in-singapore-this-weekend",
           "https://www.timeout.com/singapore/art/the-best-art-exhibitions-in-singapore",
           "https://www.timeout.com/singapore/music/upcoming-concerts-in-singapore"

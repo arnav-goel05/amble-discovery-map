@@ -1,13 +1,13 @@
 ---
 name: event-pipeline-runner
-description: Handle structured intervention requests emitted by the executable event pipeline. Use only when code reports an external provider-contract change, ambiguous venue evidence, inconclusive visual verification, or an exceptional external-state action requiring authority.
+description: Run and recover the Amble Finds event pipeline, including refresh preflight, structured interventions, geometry verification and final local freshness checks. Use for event-pipeline start, advance or debugging requests.
 ---
 
-# Event Pipeline Intervention Runner
+# Event Pipeline Runner
 
 The executable pipeline owns configuration, source collection, pagination, raw capture, normalization, local resolution, extraction, reconciliation, browser tests, reporting, resume, and finalization. Do not manually perform or emulate those operations and do not manufacture result files.
 
-Read `skills/event-pipeline-runner/references/pipeline-contract.md`, `skills/event-pipeline-runner/references/stage-handoffs.md`, `skills/event-pipeline-runner/references/source-adapters.md`, and `skills/event-pipeline-runner/references/executable-orchestrator.md` completely before handling an intervention. These are repository-root-relative paths.
+Read `skills/event-pipeline-runner/references/pipeline-contract.md`, `skills/event-pipeline-runner/references/stage-handoffs.md`, `skills/event-pipeline-runner/references/source-adapters.md`, `skills/event-pipeline-runner/references/executable-orchestrator.md`, and [the preflight and recovery checklist](references/preflight-and-recovery.md) completely before a refresh or intervention. These are repository-root-relative paths. The checklist records the non-obvious recovery and completion requirements; it does not replace the CLI with manual stages or require duplicate expensive checks during a routine command.
 
 Run `next.command` exactly while `mustContinue` is true. `next.action` is always `run-command`; internal stages are intentionally hidden and owned by the executable orchestrator. Never infer another action, inspect stage files, or search for a handoff. Stop normal execution only when the CLI emits a structured `intervention` object.
 
@@ -21,7 +21,9 @@ Inspect the official configured endpoint and current response. Determine whether
 
 Use `onemap-venue-resolver` only for the unresolved branch named by the intervention. Return structured authoritative evidence. Never force a match.
 
-An evidence-backed unresolved venue is terminal for that branch, but `needs_review` blocks publication of the candidate snapshot. Continue processing and verifying every other branch so the report and review queue are complete, while preserving the previous active snapshot. Only an affirmatively evidenced `not_mappable` outcome is safely accounted without a highlight.
+An evidence-backed unresolved venue is terminal for that branch. Isolate `needs_review` to affected identities: preserve existing held identities, carry forward still-valid approved identities with stale status, and allow source-backed Singapore activities with reliable general location evidence to remain explicitly off-map/pending-review under the existing v3 contract. Never infer `not_mappable` from missing index coverage. Continue every other branch and require all release-wide verification gates before publication; preserve the previous active snapshot if the assembled candidate is unsafe or unverifiable.
+
+The executable may automatically account for `index_coverage_unavailable` when an index explicitly covers only hash-verified approved source objects. This is an engine-owned coverage hold, not ambiguous-venue web adjudication. It requires a pinned, fully validated index/capture and exact current local row; do not submit one manually, fabricate research attempts, force a new match, or treat the scoped index as globally complete. Only exact existing approved GML/tile/batch bindings may resolve in that scope. Ordinary ambiguous-venue recovery still requires the authoritative research below.
 
 Handle one emitted branch at a time. Never generate unresolved results in a batch, reuse templated research claims, or describe a search that was not actually performed. Search-result pages are discovery tools, not evidence URLs. When the local result contains alternatives, carry those candidates into the review record and assess them explicitly before returning `needs_review`.
 
@@ -57,4 +59,4 @@ Ask for authority only when required for an external-state mutation, such as rem
 
 ## Completion
 
-Submit the structured intervention result through the CLI and wait for that command to exit with its complete result. Only then resume executable progression. Never launch `record-venue-recovery` and `advance` concurrently. Completion exists only when the CLI returns `complete: true`.
+Submit the structured intervention result through the CLI and wait for that command to exit with its complete result. Only then resume executable progression. Never launch `record-venue-recovery` and `advance` concurrently. The CLI must return `complete: true` to finalize, but finalized failure is not a successful refresh. Verify status, publication decision, expected active snapshot and local UI freshness using the checklist before reporting updated data.

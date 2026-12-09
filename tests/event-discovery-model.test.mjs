@@ -2,10 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  createEventDiscoveryModel,
+  createEventDiscoveryModel as createModel,
   eventCandidateIdentity,
   reconcileEventSelection,
 } from "../activity-scenes/events/event-discovery-model.js";
+
+// Historical catalogue fixtures use a fixed clock; runtime expiry is tested
+// separately with explicit mutable clocks below.
+const createEventDiscoveryModel = (landmarks, options = {}) =>
+  createModel(landmarks, {
+    now: () => new Date("2026-07-14T00:00:00+08:00"),
+    ...options,
+  });
 
 const landmarks = [
   {
@@ -690,4 +698,214 @@ test("candidate exposure fails closed while literal event filtering remains avai
   assert.deepEqual(model.approvedCandidates(), []);
   assert.equal(model.selectionForCandidate("event:library:late"), null);
   assert.equal(model.filter({ query: "journey" }).events[0].eventId, "late");
+});
+
+function sessionActivity(sessions, overrides = {}) {
+  return {
+    id: "activity:current",
+    activityId: "activity:current",
+    title: "Current programme",
+    category: "Exhibitions",
+    sessions: sessions.map((schedule, index) => ({
+      sessionId: `session:${index}`,
+      schedule,
+      venueGroupIds: ["group:hall"],
+    })),
+    venueGroups: [
+      {
+        venueGroupId: "group:hall",
+        label: "Hall",
+        approvedLocationId: "hall",
+        publicPlacement: "mapped",
+        mappingStatus: "approved",
+        sessionIds: sessions.map((_, index) => `session:${index}`),
+      },
+    ],
+    sourceOffers: [],
+    ...overrides,
+  };
+}
+
+const atHall = (activity) => [
+  {
+    id: "hall",
+    label: "Hall",
+    areaId: "ura-subzone:hall",
+    anchor: { lng: 103.85, lat: 1.29 },
+    events: [activity],
+  },
+];
+
+test("canonical projections reuse immutable sessions across repeated filters", () => {
+  const activity = sessionActivity(
+    Array.from({ length: 1200 }, (_, index) => ({
+      kind: "exact",
+      start: new Date(Date.UTC(2026, 10, 15 + index, 0)).toISOString(),
+    })),
+  );
+  const input = JSON.stringify(activity);
+  const diagnostics = { body: { dataset: {} } };
+  const previousDocument = globalThis.document;
+  globalThis.document = diagnostics;
+  try {
+    const model = createModel(atHall(activity), {
+      now: () => new Date("2026-11-14T12:00:00+08:00"),
+      performanceDiagnostics: true,
+    });
+    const first = model.filter().events[0];
+    assert.equal(
+      diagnostics.body.dataset.eventDiscoveryExpandedSessionCount,
+      "1200",
+    );
+    const second = model.filter().events[0];
+    assert.equal(
+      diagnostics.body.dataset.eventDiscoveryExpandedSessionCount,
+      "0",
+    );
+    assert.strictEqual(first.sessions[100], second.sessions[100]);
+    assert.ok(Object.isFrozen(second.sessions[100]));
+    assert.equal(JSON.stringify(activity), input);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test("current canonical sessions drive default results, matching summaries and expiry", () => {
+  let current = new Date("2026-11-14T12:00:00+08:00");
+  const activity = sessionActivity(
+    [
+      {
+        kind: "exact",
+        start: "2026-07-26T19:00:00+08:00",
+        end: "2026-07-26T21:00:00+08:00",
+      },
+      {
+        kind: "range",
+        start: "2026-07-26T10:00:00+08:00",
+        end: "2027-01-22T19:00:00+08:00",
+      },
+      {
+        kind: "exact",
+        start: "2026-11-15T19:00:00+08:00",
+        end: "2026-11-15T21:00:00+08:00",
+      },
+    ],
+    { sources: [{ sourceId: "programme", recordRef: "approved:programme" }] },
+  );
+  const model = createModel(atHall(activity), {
+    now: () => current,
+    sourceSnapshotId: "approved-snapshot",
+  });
+  const all = model.events()[0];
+  assert.deepEqual(
+    all.sessions.map(({ sessionId }) => sessionId),
+    ["session:1", "session:2"],
+  );
+  assert.equal(all.sessionCount, 2);
+  const today = model.filter({ dateRange: "today" }).events[0];
+  assert.deepEqual(
+    today.matchingSessions.map(({ sessionId }) => sessionId),
+    ["session:1"],
+  );
+  assert.equal(today.sessionCount, 1);
+  assert.match(today.scheduleSummary, /26 Jul 2026.*22 Jan 2027/);
+  assert.doesNotMatch(today.scheduleSummary, /T\d\d:|\+08:00/);
+  assert.equal(model.approvedCandidates().length, 1);
+  current = new Date("2027-01-23T00:00:00+08:00");
+  assert.deepEqual(model.events(), []);
+  assert.deepEqual(model.approvedCandidates(), []);
+  assert.deepEqual(model.filterOptions().locations, []);
+  assert.deepEqual(model.categories(), []);
+});
+
+test("archived canonical sessions stay excluded from a mixed activity", () => {
+  const activity = sessionActivity([{ kind: "anytime" }, { kind: "anytime" }]);
+  activity.sessions[0].lifecycleState = "archived";
+  const model = createModel(atHall(activity), {
+    now: () => new Date("2026-11-14T12:00:00+08:00"),
+  });
+  assert.deepEqual(
+    model.events()[0].sessions.map(({ sessionId }) => sessionId),
+    ["session:1"],
+  );
+});
+
+test("unknown schedules survive while known expired legacy dates do not", () => {
+  const model = createModel(
+    atHall({
+      id: "old",
+      title: "Old show",
+      startDateTime: "2026-11-13T19:00:00+08:00",
+    }).map((landmark) => ({
+      ...landmark,
+      events: [
+        ...landmark.events,
+        {
+          id: "today",
+          title: "Start only today",
+          startDateTime: "2026-11-14T09:00:00+08:00",
+        },
+        {
+          id: "unverified",
+          title: "To be confirmed",
+          schedule: { kind: "unverified" },
+        },
+        {
+          id: "anytime",
+          title: "Available anytime",
+          schedule: { kind: "anytime" },
+        },
+        {
+          id: "selectable",
+          title: "Choose a date",
+          schedule: { kind: "selectable" },
+        },
+      ],
+    })),
+    { now: () => new Date("2026-11-14T23:30:00+08:00") },
+  );
+  assert.deepEqual(
+    new Set(model.events().map(({ eventId }) => eventId)),
+    new Set(["today", "unverified", "anytime", "selectable"]),
+  );
+  assert.deepEqual(
+    model.filter({ dateRange: "anytime" }).events.map(({ eventId }) => eventId),
+    ["anytime"],
+  );
+});
+
+test("session time labels use Singapore time rather than the viewer timezone", () => {
+  const model = createModel(
+    atHall(sessionActivity([{ kind: "exact", start: "2026-11-14T23:00:00Z" }])),
+    { now: () => new Date("2026-11-14T00:00:00Z") },
+  );
+  const session = model.events()[0].sessions[0];
+  assert.match(session.time, /7:00\s*am/i);
+  assert.equal(session.date, "15 Nov 2026");
+});
+
+test("projected venues cannot borrow a different venue's unexpired session", () => {
+  const activity = sessionActivity(
+    [
+      { kind: "exact", start: "2026-11-13T10:00:00+08:00" },
+      { kind: "exact", start: "2026-11-15T10:00:00+08:00" },
+    ],
+    { projectedVenueGroupId: "group:hall", projectedSessionIds: ["session:0"] },
+  );
+  activity.sessions[1].venueGroupIds = ["group:elsewhere"];
+  activity.venueGroups[0].sessionIds = ["session:0"];
+  activity.venueGroups.push({
+    venueGroupId: "group:elsewhere",
+    label: "Elsewhere",
+    sessionIds: ["session:1"],
+  });
+  const model = createModel(atHall(activity), {
+    now: () => new Date("2026-11-14T00:00:00+08:00"),
+  });
+  assert.deepEqual(model.events(), []);
+  assert.deepEqual(
+    model.filter({ dateStart: "2026-11-15", dateEnd: "2026-11-15" }).events,
+    [],
+  );
 });

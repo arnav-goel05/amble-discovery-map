@@ -4,9 +4,19 @@ import { createRequire } from "node:module";
 import path from "node:path";
 
 import { validateApprovedSnapshot } from "./contracts/baseline-contracts.mjs";
+import {
+  snapshotGeometryFile,
+  verifySnapshotGeometryFiles,
+  assertSnapshotGeometryUnchanged,
+} from "./snapshot-geometry-files.mjs";
+import { createSnapshotMetadataCache } from "./snapshot-metadata-cache.mjs";
 import { isStructuralVenueLabel } from "./event-pipeline/venue-values.mjs";
 
 const require = createRequire(import.meta.url);
+const geometryContract = require("./snapshot-geometry-contract.cjs");
+const baseBuildingRelease = require("../../data/building-asset-release.json");
+const approvedHandles = new WeakMap();
+const stagedGeometryProofs = new WeakMap();
 const {
   validatePublicActivityCatalogue,
   validatePublicLandmarks,
@@ -233,10 +243,12 @@ export function writeActiveSnapshotPointer({
   return pointer;
 }
 
-export function loadApprovedSnapshot({
+function readApprovedSnapshot({
   root,
   pointerPath = path.join(root, "data/approved-snapshot.json"),
   now = new Date(),
+  geometryOnly = false,
+  publicOnly = false,
 } = {}) {
   if (!root) fail("snapshot_root_missing", "Snapshot root is required");
   if (!fs.existsSync(pointerPath))
@@ -284,14 +296,24 @@ export function loadApprovedSnapshot({
       "snapshot_artifact_hashes_missing",
       "Snapshot artifact hashes are required",
     );
-  for (const reference of [
-    manifest.landmarksRef,
-    manifest.poisRef,
+  const geometryRefs = [
     manifest.tilesetRef,
-    manifest.activitiesRef,
-    manifest.eventsRef,
-    manifest.internalEventsRef,
-  ].filter(Boolean)) {
+    manifest.backgroundTilesetRef,
+    manifest.geometryAssetsRef,
+  ].filter(Boolean);
+  const checkedRefs = geometryOnly
+    ? geometryRefs
+    : [
+        manifest.landmarksRef,
+        manifest.poisRef,
+        manifest.tilesetRef,
+        manifest.activitiesRef,
+        manifest.eventsRef,
+        ...(!publicOnly ? [manifest.internalEventsRef] : []),
+        manifest.backgroundTilesetRef,
+        manifest.geometryAssetsRef,
+      ].filter(Boolean);
+  for (const reference of checkedRefs) {
     const file = resolveInside(snapshotDirectory, reference);
     const expectedHash = manifest.artifactHashes[reference];
     if (!fs.existsSync(file))
@@ -308,10 +330,31 @@ export function loadApprovedSnapshot({
         `Snapshot artifact hash mismatch: ${reference}`,
       );
   }
+  const geometryInventory = manifest.geometryAssetsRef
+    ? geometryContract.validateSnapshotGeometryInventory(
+        readJson(
+          resolveInside(snapshotDirectory, manifest.geometryAssetsRef),
+          "snapshot_geometry_invalid",
+        ),
+        { snapshotId },
+      )
+    : null;
+  if (geometryInventory)
+    geometryContract.validateSnapshotGeometryTilesets(
+      geometryInventory,
+      [manifest.tilesetRef, manifest.backgroundTilesetRef].map((reference) =>
+        readJson(
+          resolveInside(snapshotDirectory, reference),
+          "snapshot_geometry_invalid",
+        ),
+      ),
+      { baseReleaseId: baseBuildingRelease.releaseId },
+    );
   const stale = new Date(now) > new Date(manifest.staleAfter);
   const publicBase = `/api/snapshot/assets/${encodeURIComponent(snapshotId)}/`;
-  return {
+  const active = {
     ...manifest,
+    ...(geometryInventory ? { geometryInventory } : {}),
     freshness: stale ? "potentially_outdated" : manifest.freshness,
     stale,
     warning: stale
@@ -321,6 +364,11 @@ export function loadApprovedSnapshot({
       landmarks: `${publicBase}${manifest.landmarksRef.split("/").map(encodeURIComponent).join("/")}`,
       pois: `${publicBase}${manifest.poisRef.split("/").map(encodeURIComponent).join("/")}`,
       tileset: `${publicBase}${manifest.tilesetRef.split("/").map(encodeURIComponent).join("/")}`,
+      ...(manifest.backgroundTilesetRef
+        ? {
+            backgroundTileset: `${publicBase}${manifest.backgroundTilesetRef.split("/").map(encodeURIComponent).join("/")}`,
+          }
+        : {}),
       ...(manifest.eventsRef
         ? {
             events: `${publicBase}${manifest.eventsRef.split("/").map(encodeURIComponent).join("/")}`,
@@ -335,10 +383,95 @@ export function loadApprovedSnapshot({
     directory: snapshotDirectory,
     manifestHash: pointer.manifestHash,
   };
+  approvedHandles.set(active, {
+    root: path.resolve(root),
+    pointerPath,
+    geometryOnly,
+    publicOnly,
+    manifestFreshness: manifest.freshness,
+  });
+  return active;
 }
 
-export function resolveActiveSnapshotAsset({ root, snapshotId, reference }) {
-  const active = loadApprovedSnapshot({ root });
+const cachedSnapshot = createSnapshotMetadataCache({
+  readSnapshot: readApprovedSnapshot,
+  contextFor: (active) => approvedHandles.get(active),
+  registerHandle: (active, context) => approvedHandles.set(active, context),
+  fail,
+  filesFor: ({ root, pointerPath, geometryOnly, publicOnly }) => {
+    const pointer = readJson(pointerPath, "snapshot_pointer_invalid");
+    const directory = path.join(
+      root,
+      "data/snapshots",
+      safeSnapshotId(pointer.snapshotId),
+    );
+    const manifestPath = path.join(directory, "manifest.json");
+    const manifest = validateApprovedSnapshot(
+      readJson(manifestPath, "snapshot_manifest_invalid"),
+    );
+    const references = geometryOnly
+      ? [
+          manifest.tilesetRef,
+          manifest.backgroundTilesetRef,
+          manifest.geometryAssetsRef,
+        ]
+      : [
+          manifest.landmarksRef,
+          manifest.poisRef,
+          manifest.tilesetRef,
+          manifest.eventsRef,
+          manifest.activitiesRef,
+          ...(!publicOnly ? [manifest.internalEventsRef] : []),
+          manifest.backgroundTilesetRef,
+          manifest.geometryAssetsRef,
+        ];
+    return [
+      pointerPath,
+      manifestPath,
+      ...references.filter(Boolean).map((ref) => resolveInside(directory, ref)),
+    ];
+  },
+});
+
+export function loadApprovedSnapshot(options = {}) {
+  return cachedSnapshot(options, false);
+}
+
+// Public delivery verifies its complete public contract independently from the
+// private occurrence catalogue. Pipeline and publication retain full admission.
+export function loadApprovedSnapshotPublic(options = {}) {
+  return cachedSnapshot(options, false, true);
+}
+
+export function loadApprovedSnapshotGeometry(options = {}) {
+  return cachedSnapshot(options, true);
+}
+
+export function resolveActiveSnapshotAsset({
+  root,
+  snapshotId,
+  reference,
+  active: suppliedActive,
+}) {
+  if (suppliedActive && !approvedHandles.has(suppliedActive))
+    fail(
+      "snapshot_asset_handle_invalid",
+      "Snapshot handle was not verified by the loader",
+    );
+  if (suppliedActive) {
+    const context = approvedHandles.get(suppliedActive);
+    const pointer = readJson(context.pointerPath, "snapshot_pointer_invalid");
+    if (
+      context.root !== path.resolve(root) ||
+      pointer.snapshotId !== suppliedActive.snapshotId ||
+      pointer.manifestHash !== suppliedActive.manifestHash
+    )
+      fail(
+        "snapshot_asset_not_active",
+        "Snapshot handle no longer selects the active pointer",
+      );
+  }
+  const active = suppliedActive ?? loadApprovedSnapshotPublic({ root });
   if (active.snapshotId !== snapshotId)
     fail("snapshot_asset_not_active", "Only active snapshot assets are public");
   const allowed = new Set(
@@ -348,12 +481,28 @@ export function resolveActiveSnapshotAsset({ root, snapshotId, reference }) {
       active.tilesetRef,
       active.activitiesRef,
       active.eventsRef,
+      active.backgroundTilesetRef,
     ].filter(Boolean),
   );
+  const geometryAsset = geometryContract.geometryAssetForReference(
+    active.geometryInventory,
+    reference,
+  );
+  if (geometryAsset)
+    return snapshotGeometryFile(active.directory, geometryAsset);
   if (!allowed.has(reference))
     fail(
       "snapshot_asset_unapproved",
       "Snapshot asset is not part of the public contract",
+    );
+  const context = approvedHandles.get(active);
+  if (
+    context.geometryOnly &&
+    ![active.tilesetRef, active.backgroundTilesetRef].includes(reference)
+  )
+    fail(
+      "snapshot_asset_scope_invalid",
+      "Geometry verification cannot serve catalogue artifacts",
     );
   return resolveInside(active.directory, reference);
 }
@@ -363,6 +512,7 @@ export function stageImmutableSnapshot({
   snapshot,
   artifacts,
   commitEligibility,
+  geometryAssets = [],
 }) {
   if (commitEligibility?.eligible !== true)
     fail(
@@ -381,7 +531,47 @@ export function stageImmutableSnapshot({
       "snapshot_immutable_exists",
       `Immutable snapshot ${snapshotId} already exists`,
     );
-  const entries = Object.entries(artifacts);
+  geometryContract.validateSnapshotGeometryReferences(snapshot);
+  if (!Array.isArray(geometryAssets))
+    fail("snapshot_geometry_invalid", "Geometry source files must be an array");
+  if (geometryAssets.length && !snapshot.geometryAssetsRef)
+    fail(
+      "snapshot_geometry_invalid",
+      "Geometry files require a declared inventory",
+    );
+  const inventory = snapshot.geometryAssetsRef
+    ? geometryContract.validateSnapshotGeometryInventory(
+        {
+          schemaVersion: "snapshot-geometry-assets-v1",
+          snapshotId,
+          assets: geometryAssets.map(({ path, sha256, bytes }) => ({
+            path,
+            sha256,
+            bytes,
+          })),
+        },
+        { snapshotId },
+      )
+    : null;
+  const stageArtifacts = { ...artifacts };
+  if (inventory) {
+    if (
+      stageArtifacts[snapshot.geometryAssetsRef] !== undefined &&
+      JSON.stringify(
+        geometryContract.validateSnapshotGeometryInventory(
+          JSON.parse(String(stageArtifacts[snapshot.geometryAssetsRef])),
+          { snapshotId },
+        ),
+      ) !== JSON.stringify(inventory)
+    )
+      fail(
+        "snapshot_geometry_invalid",
+        "Provided geometry inventory does not match source files",
+      );
+    stageArtifacts[snapshot.geometryAssetsRef] =
+      `${JSON.stringify(inventory)}\n`;
+  }
+  const entries = Object.entries(stageArtifacts);
   if (!entries.length)
     fail("snapshot_stage_invalid", "Snapshot artifacts are empty");
   fs.mkdirSync(snapshotDirectory, { recursive: true });
@@ -391,7 +581,50 @@ export function stageImmutableSnapshot({
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, contents);
     }
+    for (const asset of geometryAssets) {
+      if (stageArtifacts[asset.path] !== undefined)
+        fail(
+          "snapshot_geometry_invalid",
+          "Geometry cannot also be a metadata artifact",
+        );
+      const source = fs.lstatSync(asset.sourcePath);
+      if (
+        !source.isFile() ||
+        source.isSymbolicLink() ||
+        source.size !== asset.bytes
+      )
+        fail(
+          "snapshot_geometry_invalid",
+          "Geometry source is missing, nonregular or has changed length",
+        );
+      const destination = resolveInside(snapshotDirectory, asset.path);
+      fs.mkdirSync(path.dirname(destination), { recursive: true });
+      fs.copyFileSync(asset.sourcePath, destination);
+    }
+    if (inventory)
+      geometryContract.validateSnapshotGeometryTilesets(
+        inventory,
+        [snapshot.tilesetRef, snapshot.backgroundTilesetRef].map((reference) =>
+          readJson(
+            resolveInside(snapshotDirectory, reference),
+            "snapshot_geometry_invalid",
+          ),
+        ),
+        { baseReleaseId: baseBuildingRelease.releaseId },
+      );
+    const geometryProof = inventory
+      ? verifySnapshotGeometryFiles(snapshotDirectory, inventory)
+      : null;
     const references = entries.map(([reference]) => reference);
+    for (const reference of [
+      snapshot.backgroundTilesetRef,
+      snapshot.geometryAssetsRef,
+    ].filter(Boolean))
+      if (!references.includes(reference))
+        fail(
+          "snapshot_geometry_invalid",
+          "Snapshot geometry metadata artifact is missing",
+        );
     const landmarksRef =
       snapshot.landmarksRef && references.includes(snapshot.landmarksRef)
         ? snapshot.landmarksRef
@@ -461,13 +694,15 @@ export function stageImmutableSnapshot({
     });
     const manifestPath = path.join(snapshotDirectory, "manifest.json");
     fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-    return {
+    const staged = {
       snapshotId,
       snapshotDirectory,
       manifestPath,
       manifestHash: hashFile(manifestPath),
       commitEligibility,
     };
+    if (geometryProof) stagedGeometryProofs.set(staged, geometryProof);
+    return staged;
   } catch (error) {
     fs.rmSync(snapshotDirectory, { recursive: true, force: true });
     throw error;
@@ -482,6 +717,19 @@ export function activateStagedSnapshot({ root, staged }) {
       "snapshot_stage_changed",
       "Staged snapshot changed after verification",
     );
+  const stagedManifest = readJson(
+    staged.manifestPath,
+    "snapshot_manifest_invalid",
+  );
+  if (stagedManifest.geometryAssetsRef) {
+    const proof = stagedGeometryProofs.get(staged);
+    if (!proof)
+      fail(
+        "snapshot_geometry_invalid",
+        "Snapshot geometry lacks publication verification",
+      );
+    assertSnapshotGeometryUnchanged(staged.snapshotDirectory, proof);
+  }
   const pointerPath = path.join(root, "data/approved-snapshot.json");
   const previousPointer = fs.existsSync(pointerPath)
     ? fs.readFileSync(pointerPath)

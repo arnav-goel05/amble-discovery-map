@@ -4,7 +4,7 @@ import { expect, test } from "playwright/test";
 
 import { installBrowserRenderGuard } from "./helpers/browser-render-guard.mjs";
 
-const CAMERA = "#17/1.2858/103.8579/0/60";
+const CAMERA = "#17/1.2858/103.8579/0/45";
 // GPU rasterization varies across hosted and local Chromium implementations.
 // Require a real multi-pixel layer-removal signal without coupling the gate to
 // one renderer's antialiasing footprint.

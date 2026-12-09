@@ -57,11 +57,14 @@ export function validateCiCdPolicy({
   for (const command of [
     "geometry:fixture:verify",
     "test:unit",
+    "security:audit",
     "test:event-sources",
     "verify:voice-actions",
     "verify:voice-capabilities",
     "cloudflare:cloud:contracts",
     "build:ci",
+    "test:reliability:ci",
+    "benchmark:quality",
   ])
     requireText(ci, command, "ordinary CI coverage");
 
@@ -90,6 +93,7 @@ export function validateCiCdPolicy({
   );
   for (const command of [
     "verify-release-candidate.mjs prepare",
+    "security:audit",
     "test:unit",
     "test:event-sources",
     "test:poi-separation",
@@ -97,6 +101,8 @@ export function validateCiCdPolicy({
     "cloudflare:r2:verify -- --pre-deploy",
     "cloudflare:prepare",
     "cloudflare:cloud:contracts",
+    "test:reliability:ci",
+    "benchmark:quality",
     "verify-release-candidate.mjs revalidate",
     'git push origin "$RELEASE_CANDIDATE_SHA:refs/heads/main"',
   ])
@@ -119,6 +125,23 @@ export function validateCiCdPolicy({
   forbidText(release, "--force", "release branch safety");
 
   if (packageJson) {
+    const securityAudit = packageJson.scripts?.["security:audit"] ?? "";
+    for (const flag of [
+      "security:dependencies",
+      "npm audit",
+      "--include=dev",
+      "--include=optional",
+      "--include=peer",
+      "--audit-level=low",
+    ])
+      requireText(securityAudit, flag, "complete dependency security gate");
+    for (const flag of ["--omit", "--production", "--force", "||"])
+      forbidText(securityAudit, flag, "dependency security suppression");
+    requireText(
+      packageJson.scripts?.["test:reliability:ci"] ?? "",
+      "tests/development-tool-security.spec.mjs",
+      "critical dependency browser regressions",
+    );
     const deploy = packageJson.scripts?.["cloudflare:cloud:deploy"] ?? "";
     const build = packageJson.scripts?.["cloudflare:cloud:build"] ?? "";
     const prepare = packageJson.scripts?.["cloudflare:prepare"] ?? "";
@@ -202,12 +225,30 @@ export function validateCiCdPolicy({
       "test:ui:ci",
       "test:ui:mobile",
       "test:ui:voice-ci",
+      "test:reliability:ci",
+      "benchmark:quality",
     ])
       requireText(
         packageJson.scripts?.[scriptName] ?? "",
         "geometry:fixture:prepare",
         `${scriptName} fixture materialization`,
       );
+    for (const scriptName of ["test:reliability:ci", "benchmark:quality"])
+      requireText(
+        packageJson.scripts?.[scriptName] ?? "",
+        "PLAYWRIGHT_GEOMETRY_FIXTURE=1",
+        `${scriptName} offline isolation`,
+      );
+    requireText(
+      packageJson.scripts?.["benchmark:quality"] ?? "",
+      "--budget-mode enforce",
+      "quality performance enforcement",
+    );
+    forbidText(
+      packageJson.scripts?.["benchmark:quality"] ?? "",
+      "--url",
+      "quality benchmark local-only target",
+    );
   }
 
   if (cloudflareBuildPhase) {

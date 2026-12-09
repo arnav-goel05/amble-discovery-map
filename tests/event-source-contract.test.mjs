@@ -2217,6 +2217,7 @@ test("Time Out carries bounded listing evidence into discovery confirmation", as
       },
     };
     const result = await collectRenderedSource({
+      listingAdmission: { validate: async () => ({ allowed: true }) },
       runDir: state.root,
       run: { runId: "run-a", window: singaporeWindow("2026-07-20") },
       source,
@@ -2291,7 +2292,9 @@ test("Time Out extracts each approved roundup surface only inside its bounded nu
       url,
       text: `<h2 data-testid="zone-title_testID">${heading}</h2>${card(1, href, `${surface} event`, "Until 31 Jul 2026")}<h2 data-testid="zone-title_testID">${trailingHeading}</h2>${card(1, "/singapore/things-to-do/evergreen", "Evergreen guide")}`,
     };
-    const parsed = adapter.listing(result, source, url);
+    const parsed = adapter.listing(result, source, url, {
+      runWindow: singaporeWindow("2026-07-20"),
+    });
     assert.equal(parsed.evidence, `bounded_numbered_${surface}_cards`);
     assert.deepEqual(
       parsed.detailItems.map(({ url: detailUrl, record }) => [
@@ -2312,7 +2315,9 @@ test("Time Out homepage discovers only the current approved monthly roundup rout
   );
   const adapter = renderedAdapterFor(source.adapterId);
   const homepage = source.listing.urls.find(
-    (url) => new URL(url).pathname === "/singapore",
+    (url) =>
+      new URL(url).pathname === "/singapore" ||
+      url === "https://www.timeout.sg/",
   );
   const parsed = adapter.listing(
     {
@@ -2320,25 +2325,26 @@ test("Time Out homepage discovers only the current approved monthly roundup rout
       text: "## Things to do in Singapore",
       links: [
         {
-          url: "/singapore/things-to-do/things-to-do-in-singapore-today",
+          url: "/things-to-do/things-to-do-in-singapore-today",
           text: "TODAY",
         },
         {
-          url: "/singapore/things-to-do/the-best-things-to-do-in-singapore-in-august",
+          url: "/things-to-do/the-best-things-to-do-in-singapore-in-august",
           text: "THIS MONTH",
         },
         {
           url: "https://example.com/singapore/things-to-do/the-best-things-to-do-in-singapore-in-september",
           text: "THIS MONTH",
         },
-        { url: "/singapore/restaurants/best-restaurants", text: "THIS MONTH" },
+        { url: "/restaurants/best-restaurants", text: "THIS MONTH" },
       ],
     },
     source,
     homepage,
+    { runWindow: singaporeWindow("2026-08-01") },
   );
   assert.deepEqual(parsed.listingUrls, [
-    "https://www.timeout.com/singapore/things-to-do/the-best-things-to-do-in-singapore-in-august",
+    "https://www.timeout.sg/things-to-do/the-best-things-to-do-in-singapore-in-august",
   ]);
   assert.equal(parsed.evidence, "current_month_route_discovered");
   assert.equal(parsed.detailItems.length, 0);
@@ -2347,15 +2353,14 @@ test("Time Out homepage discovers only the current approved monthly roundup rout
     {
       url: homepage,
       text: "## Things to do in Singapore",
-      links: [
-        "/singapore/things-to-do/the-best-things-to-do-in-singapore-in-july",
-      ],
+      links: ["/things-to-do/the-best-things-to-do-in-singapore-in-august"],
     },
     source,
     homepage,
+    { runWindow: singaporeWindow("2026-08-01") },
   );
   assert.deepEqual(unlabelled.listingUrls, [
-    "https://www.timeout.com/singapore/things-to-do/the-best-things-to-do-in-singapore-in-july",
+    "https://www.timeout.sg/things-to-do/the-best-things-to-do-in-singapore-in-august",
   ]);
 
   const ambiguous = adapter.listing(
@@ -2363,12 +2368,13 @@ test("Time Out homepage discovers only the current approved monthly roundup rout
       url: homepage,
       text: "## Things to do in Singapore",
       links: [
-        "/singapore/things-to-do/the-best-things-to-do-in-singapore-in-july",
-        "/singapore/things-to-do/the-best-things-to-do-in-singapore-in-august",
+        "/things-to-do/the-best-things-to-do-in-singapore-in-august?variant=1",
+        "/things-to-do/the-best-things-to-do-in-singapore-in-august",
       ],
     },
     source,
     homepage,
+    { runWindow: singaporeWindow("2026-08-01") },
   );
   assert.deepEqual(ambiguous.listingUrls, []);
   assert.equal(ambiguous.evidence, "current_month_route_missing");
@@ -2413,13 +2419,15 @@ test("rendered collection traverses bounded Time Out surfaces and fetches overla
       ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
     );
     const homepage = configured.listing.urls.find(
-      (url) => new URL(url).pathname === "/singapore",
+      (url) =>
+        new URL(url).pathname === "/singapore" ||
+        url === "https://www.timeout.sg/",
     );
     const weekend = configured.listing.urls.find((url) =>
       url.includes("this-weekend"),
     );
     const month =
-      "https://www.timeout.com/singapore/things-to-do/the-best-things-to-do-in-singapore-in-august";
+      "https://www.timeout.com/singapore/things-to-do/the-best-things-to-do-in-singapore-in-july";
     const source = {
       ...configured,
       listing: {
@@ -2458,7 +2466,7 @@ test("rendered collection traverses bounded Time Out surfaces and fetches overla
         else if (url === month)
           result = {
             url,
-            text: `<h2>August's best activities</h2>${card(monthly, "Monthly event")}<h2>More things to do</h2>`,
+            text: `<h2>July's best activities</h2>${card(monthly, "Monthly event")}<h2>More things to do</h2>`,
           };
         else
           result = {
@@ -2470,6 +2478,7 @@ test("rendered collection traverses bounded Time Out surfaces and fetches overla
       },
     };
     const collected = await collectRenderedSource({
+      listingAdmission: { validate: async () => ({ allowed: true }) },
       runDir: state.root,
       run: { runId: "timeout-surfaces", window: singaporeWindow("2026-07-20") },
       source,
@@ -2544,6 +2553,7 @@ test("rendered collection accounts for every surface and blocks partial Time Out
       },
     };
     const result = await collectRenderedSource({
+      listingAdmission: { validate: async () => ({ allowed: true }) },
       runDir: state.root,
       run: { runId: "timeout-partial", window: singaporeWindow("2026-07-20") },
       source,
@@ -2610,6 +2620,7 @@ test("editorial collection isolates one failed detail and retains healthy discov
       },
     };
     const result = await collectRenderedSource({
+      listingAdmission: { validate: async () => ({ allowed: true }) },
       runDir: state.root,
       run: {
         runId: "partial-timeout",

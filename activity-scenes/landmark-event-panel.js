@@ -1,5 +1,6 @@
 import "@phosphor-icons/web/bold";
 import { projectEventDetails } from "./event-detail-projection.js";
+import { resolveEventDetailSelection } from "./events/event-detail-selection.js";
 import {
   announceOverlayClosed,
   announceOverlayOpen,
@@ -72,7 +73,7 @@ function appendIcon(element, name) {
   return element;
 }
 
-export function createLandmarkEventPanel({ onClose } = {}) {
+export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
   if (activePanelInstance) return activePanelInstance;
 
   const panel = makeElement("aside", "landmark-event-panel");
@@ -646,7 +647,7 @@ export function createLandmarkEventPanel({ onClose } = {}) {
   const close = (options) => executeAction("event.closedetail", options ?? {});
 
   const normalizeEvents = (landmark, sourceEvents, activity = null) =>
-    projectEventDetails({ landmark, sourceEvents, activity });
+    projectEventDetails({ landmark, sourceEvents, activity, now });
 
   const open = ({
     landmark,
@@ -663,10 +664,16 @@ export function createLandmarkEventPanel({ onClose } = {}) {
     )
       return;
     const selectedSource = sourceEvents[selectedEventIndex];
-    const selectedId =
-      selectedSource?.id || `${landmark.id}-event-${selectedEventIndex + 1}`;
     const normalizedEvents = normalizeEvents(landmark, sourceEvents, activity);
     if (!normalizedEvents.length) return;
+    const selection = resolveEventDetailSelection({
+      events: normalizedEvents,
+      selectedSource,
+      activity,
+      landmarkId: landmark.id,
+      selectedEventIndex,
+    });
+    if (!selection) return false;
     announceOverlayOpen("event-details");
     if (activeTrigger && activeTrigger !== trigger)
       activeTrigger.setAttribute("aria-expanded", "false");
@@ -680,14 +687,8 @@ export function createLandmarkEventPanel({ onClose } = {}) {
       for (const candidate of events)
         if (candidate.activityId === selectedActivityId)
           candidate.assistantEventId = selectedTargetId;
-    const sortedSelectedIndex = events.findIndex(
-      (event) =>
-        event.activityId === activity?.activityId ||
-        event.occurrences?.some((occurrence) => occurrence.id === selectedId),
-    );
-    selectedIndex = sortedSelectedIndex >= 0 ? sortedSelectedIndex : 0;
-    selectedOccurrenceId =
-      activity?.matchingOccurrences?.[0]?.occurrenceId ?? selectedId;
+    selectedIndex = selection.index;
+    selectedOccurrenceId = selection.occurrenceId;
     heading.textContent = landmark.label;
     renderDetails();
     panel.hidden = false;

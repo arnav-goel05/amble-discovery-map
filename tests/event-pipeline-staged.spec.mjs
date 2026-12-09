@@ -69,6 +69,17 @@ const stagedCombinedPois =
         ),
       )
     : new URL("/poi-tiles/event-venues/tileset.json", verificationOrigin).href;
+const snapshotGeometryInputs =
+  runDir &&
+  fs.existsSync(path.join(runDir, "frontend/snapshot-geometry-inputs.json"));
+const immutableGeometryUrl = (reference) => {
+  const file = path.join(runDir, "frontend/snapshot-geometry", reference);
+  if (!fs.statSync(file).isFile())
+    throw new Error(
+      `Missing staged immutable geometry descriptor: ${reference}`,
+    );
+  return viteFsUrl(file);
+};
 if (runDir)
   fs.mkdirSync(path.join(runDir, "frontend/evidence"), { recursive: true });
 const pill = (page, landmark) =>
@@ -84,8 +95,12 @@ test.beforeEach(async ({ page }) => {
       pois: stagedPois,
       landmarks,
       activities,
-      backgroundTilesetUrl: stagedBackground,
-      poiTilesetUrl: stagedCombinedPois,
+      backgroundTilesetUrl: snapshotGeometryInputs
+        ? immutableGeometryUrl("background-tileset.json")
+        : stagedBackground,
+      poiTilesetUrl: snapshotGeometryInputs
+        ? immutableGeometryUrl("tileset.json")
+        : stagedCombinedPois,
     },
   );
 });
@@ -105,7 +120,7 @@ test("staged successful snapshot mounts every landmark once and opens the shared
     )
       htmlAssetFallbacks.push(response.url());
   });
-  await page.goto("/#17/1.285844/103.857897/-30/60");
+  await page.goto("/#17/1.285844/103.857897/-30/45");
   await expect
     .poll(
       () => page.locator("body").getAttribute("data-poi-highlight-manager"),
@@ -160,7 +175,7 @@ test("staged successful snapshot mounts every landmark once and opens the shared
   });
 });
 
-test("staged stale metadata stays unobtrusive without publishing the candidate over the previous snapshot", async ({
+test("staged stale metadata displays an accessible warning without publishing over the previous snapshot", async ({
   page,
   request,
 }) => {
@@ -172,13 +187,22 @@ test("staged stale metadata stays unobtrusive without publishing the candidate o
   await page.addInitScript(() => {
     globalThis.__EVENT_PIPELINE_SNAPSHOT__.stale = true;
   });
-  await page.goto("/#17/1.285844/103.857897/-30/60");
+  await page.goto("/#17/1.285844/103.857897/-30/45");
   await expect(page.locator("body")).toHaveAttribute(
     "data-snapshot-state",
     "potentially-outdated",
   );
-  await expect(page.locator("#snapshot-status")).toBeHidden();
-  await expect(page.locator("#snapshot-freshness")).toBeEmpty();
+  const warning = page.locator("#snapshot-status");
+  await expect(warning).toBeVisible();
+  await expect(warning).toHaveAttribute("role", "status");
+  await expect(warning).toHaveAttribute("aria-live", "polite");
+  await expect(warning).toHaveAttribute("data-state", "stale");
+  await expect(page.locator("#snapshot-freshness")).toHaveText(
+    "Event information may be outdated.",
+  );
+  await expect(
+    page.locator("#map-notice-stack > #snapshot-status"),
+  ).toHaveCount(1);
 
   const after = await request.get("/api/snapshot");
   expect((await after.json()).data.snapshotId).toBe(activeBefore);
@@ -186,7 +210,7 @@ test("staged stale metadata stays unobtrusive without publishing the candidate o
 
 test("staged panel remains usable at a narrow viewport", async ({ page }) => {
   test.skip(!landmarks.length, "No staged landmarks");
-  await page.goto("/#17/1.285844/103.857897/-30/60");
+  await page.goto("/#17/1.285844/103.857897/-30/45");
   await expect(page.locator(".landmark-event-pill")).toHaveCount(
     landmarks.length,
     { timeout: 45_000 },

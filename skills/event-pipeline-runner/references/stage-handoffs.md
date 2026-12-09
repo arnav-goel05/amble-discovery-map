@@ -20,7 +20,7 @@ Every stage file uses this envelope:
 
 Domain values belong in `result`; for example, resolver `approved` is `result.resolutionStatus`, while the stage status is `success`.
 
-Every successful highlight, pill, and panel result includes `changeAction: "create" | "update" | "noop"`. Use `noop` only when the existing artifact's canonical content hash matches the complete incoming content.
+Every successful highlight, pill, and panel result includes `changeAction: "create" | "update" | "noop"`. Use `noop` only when the existing artifact's canonical content hash matches the complete incoming content. Semantic noop does not certify background separation: the executable records any geometry repair/shared-source dependency separately and must still verify the effective graph.
 
 The complete snapshot also records `expiredEventIds` and `removedLandmarkIds`. Expiry removals are successful reconciliation changes, not failed venue stages.
 
@@ -109,3 +109,9 @@ Never create a downstream handoff when the upstream stage status is not `success
 ## Post-resolution deduplication checkpoint
 
 After every resolve branch is terminal, run `finalize-dedup`. It consumes normalized parent/session/venue-occurrence records and resolution outcomes, writes candidate and final-decision artifacts, applies prior published anchors, remaps venue branch event IDs, and records every source/editorial contribution. Confirmed merges retain all children. Uncertain or prior-anchor-conflicting candidates stay distinct as scoped held reviews. Frontend staging is forbidden until this checkpoint is terminal. Evidence-backed `needs_review` and `not_mappable` outcomes are accounted without unsafe highlights.
+
+## Engine-owned index coverage holds
+
+When a fully hash-verified index explicitly covers only approved source objects, the executable may record `needs_review` with reason `index_coverage_unavailable`. Its internal admission validates the pinned current index/capture/source evidence, all branch event IDs and the exact current local result. This deterministic dependency hold has no fabricated `webResearch` or recovery attempts and cannot be submitted through an ordinary manual stage handoff. Only existing approved aliases with complete exact GML/tile/batch/coordinate bindings may map in this scope; names, addresses, new pins and admin candidates cannot establish new approvals.
+
+Scope fingerprints invalidate cached coverage holds when coverage changes. Full source proofs and geometry/build/UI/staged-browser gates remain mandatory before activation. Existing held identities remain held; reliable source-backed Singapore activities may remain explicitly active off-map/pending-review without canonical coordinates or a highlight, consistent with the existing v3 lifecycle contract. Unavailable coverage is never affirmative `not_mappable` evidence. Normal ambiguous-venue handoffs retain every research/evidence requirement above.

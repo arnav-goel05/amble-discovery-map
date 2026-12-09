@@ -7,6 +7,7 @@ import {
 import { eventLocationLabel } from "./events/event-location-label.js";
 import { createLandmarkEventClusterLayer } from "./landmark-event-clusters.js";
 import { LANDMARK_PILL_MIN_ZOOM } from "./map-location-focus.js";
+import { projectPillEvent } from "./events/event-pill-projection.js";
 
 const DEFAULT_ROTATION_MS = 3000;
 const VIEWPORT_MARGIN = 0;
@@ -198,6 +199,7 @@ export function createLandmarkEventPillLayer({
   panelId,
   minZoom = LANDMARK_PILL_MIN_ZOOM,
   rotationMs = DEFAULT_ROTATION_MS,
+  now = Date.now,
 }) {
   const states = [];
   const clusterLayer = createLandmarkEventClusterLayer({ map, minZoom });
@@ -339,11 +341,38 @@ export function createLandmarkEventPillLayer({
 
   const normalizedInput = (landmark, sourceEvents) =>
     (Array.isArray(sourceEvents) ? sourceEvents : [])
-      .map((sourceEvent, index) => ({
-        normalized: normalizeEvent(sourceEvent, landmark.id, index),
-        sourceEvent,
-      }))
+      .map((sourceEvent, index) => {
+        const projected = projectPillEvent(sourceEvent, Number(now()));
+        const normalized = normalizeEvent(
+          projected.date
+            ? {
+                ...sourceEvent,
+                dateText: projected.date,
+                timeText: projected.time,
+                timeRange: "",
+                time: "",
+              }
+            : sourceEvent,
+          landmark.id,
+          index,
+        );
+        if (normalized) normalized.current = projected.current;
+        return { normalized, sourceEvent };
+      })
       .filter(({ normalized }) => normalized);
+
+  const visibleInputIndices = (input) =>
+    input.flatMap(({ normalized }, index) =>
+      normalized.current ? [index] : [],
+    );
+  const projectionIdentity = (input) =>
+    JSON.stringify(
+      input.map(({ normalized }) => [
+        normalized.id,
+        normalized.current,
+        normalized.temporalText,
+      ]),
+    );
 
   const findState = (landmarkId) =>
     states.find((state) => state.landmark.id === landmarkId);
@@ -387,11 +416,12 @@ export function createLandmarkEventPillLayer({
       return null;
     }
     const input = normalizedInput(landmark, sourceEvents);
-    if (!input.length) return null;
+    const visibleEventIndices = visibleInputIndices(input);
+    if (!visibleEventIndices.length) return null;
 
     const { card, root } = createPillDom(landmark, panelId);
     const state = {
-      activeIndex: 0,
+      activeIndex: visibleEventIndices[0],
       card,
       events: input.map(({ normalized }) => normalized),
       landmark,
@@ -400,8 +430,9 @@ export function createLandmarkEventPillLayer({
       lastRotationAt: performance.now(),
       root,
       sourceEvents: input.map(({ sourceEvent }) => sourceEvent),
-      visibleEventIndices: input.map((_, index) => index),
+      visibleEventIndices,
       contentIdentity: landmarkInputIdentity(landmark, sourceEvents),
+      projectionIdentity: projectionIdentity(input),
     };
     root.dataset.landmark = landmark.id;
     root.dataset.minVisibleZoom = String(minZoom);
@@ -442,9 +473,15 @@ export function createLandmarkEventPillLayer({
     const existing = findState(landmark.id);
     if (!existing) return add({ landmark, sourceEvents });
     const nextContentIdentity = landmarkInputIdentity(landmark, sourceEvents);
-    if (existing.contentIdentity === nextContentIdentity) return existing.root;
     const input = normalizedInput(landmark, sourceEvents);
-    if (!input.length) {
+    const nextProjectionIdentity = projectionIdentity(input);
+    if (
+      existing.contentIdentity === nextContentIdentity &&
+      existing.projectionIdentity === nextProjectionIdentity
+    )
+      return existing.root;
+    const visibleEventIndices = visibleInputIndices(input);
+    if (!visibleEventIndices.length) {
       remove(landmark.id);
       return null;
     }
@@ -452,13 +489,16 @@ export function createLandmarkEventPillLayer({
     existing.landmark = landmark;
     existing.events = input.map(({ normalized }) => normalized);
     existing.sourceEvents = input.map(({ sourceEvent }) => sourceEvent);
-    existing.visibleEventIndices = input.map((_, index) => index);
+    existing.visibleEventIndices = visibleEventIndices;
     const selectedIndex = existing.events.findIndex(
       (event) => event.id === selectedId,
     );
-    existing.activeIndex = selectedIndex >= 0 ? selectedIndex : 0;
+    existing.activeIndex = visibleEventIndices.includes(selectedIndex)
+      ? selectedIndex
+      : visibleEventIndices[0];
     existing.lastRotationAt = performance.now();
     existing.contentIdentity = nextContentIdentity;
+    existing.projectionIdentity = nextProjectionIdentity;
     existing.root.dataset.contentIdentity = nextContentIdentity;
     existing.root.setAttribute(
       "aria-label",
@@ -538,7 +578,10 @@ export function createLandmarkEventPillLayer({
       results.push({
         ...event,
         category: state.events[event.eventIndex].category,
-        date: state.events[event.eventIndex].temporalText,
+        date:
+          event.scheduleSummary ||
+          event.date ||
+          state.events[event.eventIndex].temporalText,
         distanceFromCenter: distanceFromMapCenter(map, state.landmark),
         eventIndex: event.eventIndex,
         landmarkId: state.landmark.id,
@@ -565,7 +608,7 @@ export function createLandmarkEventPillLayer({
         ...state.landmark,
         events: state.sourceEvents,
       })),
-      { categoryOf: eventCategory },
+      { categoryOf: eventCategory, now },
     );
     return applyDiscoveryResult(model.filter({ query: value, categories }));
   };

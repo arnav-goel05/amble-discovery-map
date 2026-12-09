@@ -2,7 +2,7 @@ import { expect, test } from "playwright/test";
 
 const cameras = [
   { category: "landmark-glass", hash: "#17.2/1.2863/103.8593/18/58" },
-  { category: "civic", hash: "#17.1/1.2903/103.8515/0/60" },
+  { category: "civic", hash: "#17.1/1.2903/103.8515/0/45" },
   { category: "heritage", hash: "#17.3/1.2826/103.8444/-12/55" },
   { category: "residential", hash: "#16.9/1.3146/103.7652/24/52" },
   { category: "industrial", hash: "#16.7/1.3271/103.6784/-20/48" },
@@ -63,11 +63,13 @@ test("each local before/after scene requires matched renderable counts and both 
   expect(results.every(({ matched }) => matched)).toBe(true);
 });
 
-test("normal local startup loads assets on desktop and mobile", async ({
+test("normal local startup uses approved hosted assets without local opt-in", async ({
   page,
 }) => {
-  await page.route("**/__local-building-assets/manifest.json", (route) =>
-    route.fulfill({
+  let manifestRequests = 0;
+  await page.route("**/__local-building-assets/manifest.json", (route) => {
+    manifestRequests += 1;
+    return route.fulfill({
       contentType: "application/json",
       json: {
         schemaVersion: "local-building-assets-v1",
@@ -86,17 +88,14 @@ test("normal local startup loads assets on desktop and mobile", async ({
           url: "/poi-tiles/event-venues/tileset.json",
         },
       },
-    }),
-  );
+    });
+  });
   await page.goto("/?skipIntro=1", { waitUntil: "domcontentloaded" });
   await expect(page.locator("body")).toHaveAttribute(
     "data-local-building-asset-state",
-    "active-local",
+    "disabled",
   );
-  await expect(page.locator("body")).toHaveAttribute(
-    "data-building-asset-manifest-id",
-    "browser-fixture",
-  );
+  expect(manifestRequests).toBe(0);
   await expect(page.locator("body")).toHaveAttribute(
     "data-background-tileset-url",
     "/optimized-tiles/tileset.json",

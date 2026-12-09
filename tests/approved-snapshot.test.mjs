@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
@@ -15,6 +16,7 @@ import {
   computeSnapshotContentHash,
   hashFile,
   loadApprovedSnapshot,
+  loadApprovedSnapshotPublic,
   resolveActiveSnapshotAsset,
   stageImmutableSnapshot,
   writeActiveSnapshotPointer,
@@ -29,6 +31,7 @@ const {
   validatePublicActivityCatalogue,
 } = require("../scripts/lib/public-event-catalogue.cjs");
 const {
+  approvedSnapshotApiPlugin,
   publicMetadata,
   publicTileset,
 } = require("../scripts/approved-snapshot-api-plugin.cjs");
@@ -303,6 +306,149 @@ test("private occurrence reconciliation assets are never publicly addressable", 
         error.code === "snapshot_asset_unapproved",
     );
   } finally {
+    state.cleanup();
+  }
+});
+
+test("public admission survives absent or corrupt private catalogues without promoting full validation", () => {
+  for (const failure of ["missing", "corrupt"]) {
+    const state = temporaryState();
+    try {
+      const { snapshotDir } = createSnapshot(state.root, {
+        internalEventsRef: "internal-events.json",
+      });
+      // Seed both scopes before losing private data: neither cache may mask drift.
+      loadApprovedSnapshot({ root: state.root });
+      loadApprovedSnapshotPublic({ root: state.root });
+      const file = path.join(snapshotDir, "internal-events.json");
+      if (failure === "missing") fs.unlinkSync(file);
+      else fs.appendFileSync(file, "corrupt");
+      const active = loadApprovedSnapshotPublic({
+        root: state.root,
+        now: new Date("2030-01-01T00:00:00Z"),
+      });
+      assert.equal(active.snapshotId, "snapshot-fixture");
+      assert.equal(active.stale, true);
+      assert.equal("internalEventsRef" in publicMetadata(active), false);
+      assert.throws(
+        () => loadApprovedSnapshot({ root: state.root, publicOnly: true }),
+        (error) =>
+          error.code ===
+          (failure === "missing"
+            ? "snapshot_artifact_missing"
+            : "snapshot_artifact_hash_mismatch"),
+      );
+      assert.throws(
+        () =>
+          resolveActiveSnapshotAsset({
+            root: state.root,
+            snapshotId: active.snapshotId,
+            reference: "internal-events.json",
+            active,
+          }),
+        (error) => error.code === "snapshot_asset_unapproved",
+      );
+    } finally {
+      state.cleanup();
+    }
+  }
+});
+
+test("public cache rejects missing or changed public artifacts and pointer tampering", () => {
+  for (const reference of [
+    "landmarks.json",
+    "pois.json",
+    "activities.json",
+    "tileset.json",
+  ]) {
+    const state = temporaryState();
+    try {
+      const { snapshotDir } = createSnapshot(state.root);
+      loadApprovedSnapshotPublic({ root: state.root });
+      const file = path.join(snapshotDir, reference);
+      const bytes = fs.readFileSync(file);
+      fs.unlinkSync(file);
+      assert.throws(
+        () => loadApprovedSnapshotPublic({ root: state.root }),
+        (error) => error.code === "snapshot_artifact_missing",
+      );
+      fs.writeFileSync(file, bytes);
+      loadApprovedSnapshotPublic({ root: state.root });
+      fs.appendFileSync(file, " ");
+      assert.throws(
+        () => loadApprovedSnapshotPublic({ root: state.root }),
+        (error) => error.code === "snapshot_artifact_hash_mismatch",
+      );
+    } finally {
+      state.cleanup();
+    }
+  }
+  const state = temporaryState();
+  try {
+    createSnapshot(state.root);
+    loadApprovedSnapshotPublic({ root: state.root });
+    fs.writeFileSync(
+      path.join(state.root, "data/approved-snapshot.json"),
+      JSON.stringify({
+        schemaVersion: "1.0",
+        snapshotId: "snapshot-fixture",
+        manifestHash: "0".repeat(64),
+      }),
+    );
+    assert.throws(
+      () => loadApprovedSnapshotPublic({ root: state.root }),
+      (error) => error.code === "snapshot_manifest_hash_mismatch",
+    );
+  } finally {
+    state.cleanup();
+  }
+});
+
+test("public HTTP delivery remains available without private data and still fails closed for public loss", async () => {
+  const state = temporaryState();
+  const { snapshotDir } = createSnapshot(state.root, {
+    internalEventsRef: "internal-events.json",
+  });
+  fs.unlinkSync(path.join(snapshotDir, "internal-events.json"));
+  const plugin = approvedSnapshotApiPlugin({ root: state.root });
+  const server = http.createServer((request, response) =>
+    plugin.middleware(request, response, () => {
+      response.statusCode = 404;
+      response.end();
+    }),
+  );
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const response = await fetch(`${origin}/api/snapshot`);
+    assert.equal(response.status, 200);
+    const metadata = (await response.json()).data;
+    assert.equal("internalEventsRef" in metadata, false);
+    const catalogue = await fetch(origin + metadata.activitiesRef);
+    assert.equal(catalogue.status, 200);
+    assert.deepEqual((await catalogue.json()).data.records, []);
+    for (const reference of [
+      "internal-events.json",
+      "geometry-assets.json",
+      "run.json",
+    ])
+      assert.equal(
+        (
+          await fetch(
+            `${origin}/api/snapshot/assets/snapshot-fixture/${reference}`,
+          )
+        ).status,
+        404,
+      );
+    fs.unlinkSync(path.join(snapshotDir, "activities.json"));
+    const failed = await fetch(`${origin}/api/snapshot`);
+    assert.equal(failed.status, 500);
+    assert.equal((await failed.json()).error.code, "snapshot_artifact_missing");
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
     state.cleanup();
   }
 });

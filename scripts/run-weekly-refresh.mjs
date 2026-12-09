@@ -1,13 +1,25 @@
 #!/usr/bin/env node
-
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  configIdentity,
+  defaultRunCommand,
+  exactEventContinuation,
+  executionLimits,
+  runEventCommands,
+  runRestaurantCommand,
+  safeRunId,
+} from "./lib/weekly-refresh-control.mjs";
+import { createWeeklyReleaseHandoff } from "./lib/weekly-refresh-handoff.mjs";
+import { validateWeeklyConfig } from "./lib/weekly-refresh-config.mjs";
+import { buildOperationsCostReport } from "./lib/operation-cost-report.mjs";
+export { validateWeeklyConfig } from "./lib/weekly-refresh-config.mjs";
+export { parseLastJson } from "./lib/weekly-refresh-control.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-
 const atomicJson = (file, value) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.tmp-${process.pid}`;
@@ -15,192 +27,60 @@ const atomicJson = (file, value) => {
   fs.renameSync(temporary, file);
 };
 
-export function parseLastJson(value) {
-  const text = String(value || "").trim();
-  for (
-    let index = text.lastIndexOf("{");
-    index >= 0;
-    index = text.lastIndexOf("{", index - 1)
-  ) {
-    try {
-      return JSON.parse(text.slice(index));
-    } catch {}
+function persistCostReport({
+  collectCostReport,
+  root,
+  env,
+  now,
+  runDirectory,
+  runId,
+}) {
+  try {
+    const report = collectCostReport({ root, env, now: now().getTime() });
+    if (report?.mode !== "read-only-local-report")
+      return { status: "unavailable" };
+    atomicJson(path.join(runDirectory, "cost-report.json"), report);
+    return { status: "available", reportRef: `runs/${runId}/cost-report.json` };
+  } catch {
+    return { status: "unavailable" };
   }
-  return null;
 }
 
-export function validateWeeklyConfig(config) {
-  if (config?.schemaVersion !== "1.0" || config.timezone !== "Asia/Singapore")
+function loadResume(outputRoot, resumeRunId, config) {
+  if (!safeRunId(resumeRunId))
+    throw new Error("Invalid weekly resume identity");
+  const status = JSON.parse(
+    fs.readFileSync(
+      path.join(outputRoot, "runs", resumeRunId, "status.json"),
+      "utf8",
+    ),
+  );
+  if (
+    status.runId !== resumeRunId ||
+    status.status !== "blocked" ||
+    status.configIdentity !== configIdentity(config) ||
+    !status.resume
+  )
     throw new Error(
-      "weekly refresh config must use schemaVersion 1.0 and Asia/Singapore",
+      "Only a blocked run with unchanged configuration can be explicitly resumed",
     );
-  if (config.enabled !== undefined && typeof config.enabled !== "boolean")
-    throw new Error("weekly refresh enabled flag must be boolean");
-  if (!Array.isArray(config.event?.command) || config.event.command.length < 2)
-    throw new Error("weekly event command is missing");
-  if (
-    !Number.isInteger(config.event.maximumContinuations) ||
-    config.event.maximumContinuations < 1
-  )
-    throw new Error("weekly event continuation bound is invalid");
-  if (
-    !Array.isArray(config.restaurants?.coverage) ||
-    !config.restaurants.coverage.length
-  )
-    throw new Error("restaurant refresh coverage is empty");
-  const ids = new Set();
-  for (const item of config.restaurants.coverage) {
-    if (!item?.id || ids.has(item.id))
-      throw new Error("restaurant coverage IDs must be unique");
-    ids.add(item.id);
-    const coordinates = String(item.bbox).split(",").map(Number);
-    if (
-      coordinates.length !== 4 ||
-      coordinates.some((value) => !Number.isFinite(value))
+  if (!safeRunId(status.resume.runId))
+    throw new Error("Invalid saved pipeline run identity");
+  if (status.resume.domain === "events") {
+    status.resume.command = exactEventContinuation({
+      runId: status.resume.runId,
+      next: {
+        command: `npm run event-pipeline -- advance --run ${status.resume.runId}`,
+      },
+    });
+  } else if (
+    status.resume.domain !== "restaurants" ||
+    !config.restaurants.coverage.some(
+      ({ id }) => id === status.resume.coverageId,
     )
-      throw new Error(`restaurant coverage ${item.id} has an invalid bbox`);
-    const [south, west, north, east] = coordinates;
-    if (
-      north <= south ||
-      east <= west ||
-      north - south > 0.120001 ||
-      east - west > 0.120001
-    )
-      throw new Error(
-        `restaurant coverage ${item.id} exceeds the bounded viewport contract`,
-      );
-  }
-  return config;
-}
-
-function defaultRunCommand({ command, args, cwd, env }) {
-  const result = spawnSync(command, args, {
-    cwd,
-    env,
-    encoding: "utf8",
-    shell: false,
-  });
-  return {
-    status: Number.isInteger(result.status) ? result.status : 1,
-    stdout: result.stdout || "",
-    stderr: result.stderr || "",
-    signal: result.signal || null,
-  };
-}
-
-function exactEventContinuation(payload) {
-  const command = payload?.next?.command;
-  const match =
-    typeof command === "string" &&
-    command.match(
-      /^npm run event-pipeline -- advance --run ([A-Za-z0-9._+:\-]+)$/,
-    );
-  if (!match)
-    throw new Error("event pipeline returned an invalid continuation command");
-  return {
-    command: "npm",
-    args: ["run", "event-pipeline", "--", "advance", "--run", match[1]],
-  };
-}
-
-function summarizeCommand(result) {
-  const payload = parseLastJson(result.stdout);
-  return {
-    exitCode: result.status,
-    runId: payload?.runId || null,
-    complete: payload?.complete === true,
-    status: payload?.status || (result.status === 0 ? "success" : "failed"),
-    error:
-      result.status > 0 && result.status !== 3
-        ? String(result.stderr || "command failed")
-            .trim()
-            .slice(0, 500)
-        : null,
-    payload,
-  };
-}
-
-function runCompleteEvent({ config, invoke, root, env }) {
-  let command = {
-    command: config.event.command[0],
-    args: config.event.command.slice(1),
-  };
-  const attempts = [];
-  for (let count = 0; count <= config.event.maximumContinuations; count += 1) {
-    const result = invoke({ ...command, cwd: root, env, domain: "events" });
-    const summary = summarizeCommand(result);
-    attempts.push({
-      exitCode: summary.exitCode,
-      runId: summary.runId,
-      status: summary.status,
-    });
-    if (summary.complete) return { ...summary, attempts };
-    if (result.status !== 3) return { ...summary, complete: false, attempts };
-    command = exactEventContinuation(summary.payload);
-  }
-  return {
-    complete: false,
-    status: "failed",
-    error: "event_continuation_limit_exceeded",
-    attempts,
-  };
-}
-
-function runRestaurantCoverage({ config, coverage, invoke, root, env }) {
-  let command = {
-    command: config.restaurants.command[0],
-    args: [...config.restaurants.command.slice(1), "--bbox", coverage.bbox],
-  };
-  const attempts = [];
-  for (
-    let count = 0;
-    count <= config.restaurants.maximumContinuationsPerCoverage;
-    count += 1
-  ) {
-    const result = invoke({
-      ...command,
-      cwd: root,
-      env,
-      domain: "restaurants",
-      coverageId: coverage.id,
-    });
-    const summary = summarizeCommand(result);
-    attempts.push({
-      exitCode: summary.exitCode,
-      runId: summary.runId,
-      status: summary.status,
-    });
-    if (summary.complete)
-      return { id: coverage.id, bbox: coverage.bbox, ...summary, attempts };
-    if (result.status !== 3 || !summary.runId)
-      return {
-        id: coverage.id,
-        bbox: coverage.bbox,
-        ...summary,
-        complete: false,
-        attempts,
-      };
-    command = {
-      command: "npm",
-      args: [
-        "run",
-        "restaurant-pipeline",
-        "--",
-        "resume",
-        "--run",
-        summary.runId,
-        "--retry-unavailable",
-      ],
-    };
-  }
-  return {
-    id: coverage.id,
-    bbox: coverage.bbox,
-    complete: false,
-    status: "failed",
-    error: "restaurant_continuation_limit_exceeded",
-    attempts,
-  };
+  )
+    throw new Error("Invalid saved resume domain or restaurant coverage");
+  return status;
 }
 
 export function runWeeklyRefresh({
@@ -210,22 +90,52 @@ export function runWeeklyRefresh({
   ),
   invoke = defaultRunCommand,
   now = () => new Date(),
+  clock = Date.now,
   env = process.env,
+  resumeRunId = null,
+  retryUnavailable = false,
+  scheduled = false,
+  createHandoff = createWeeklyReleaseHandoff,
+  collectCostReport = buildOperationsCostReport,
 } = {}) {
   validateWeeklyConfig(config);
-  if (config.enabled === false) {
+  if (retryUnavailable && !resumeRunId)
+    throw new Error(
+      "--retry-unavailable requires an explicit blocked-run resume",
+    );
+  if (config.enabled === false)
     return {
       schemaVersion: "1.0",
       complete: true,
+      terminal: true,
       status: "disabled",
       reasonCode: "weekly_refresh_disabled",
       events: { status: "skipped" },
       restaurants: { status: "skipped", coverage: [] },
     };
-  }
   const outputRoot = path.resolve(
     env.WEEKLY_REFRESH_OUTPUT_ROOT || path.join(root, "outputs/weekly-refresh"),
   );
+  if (scheduled && (resumeRunId || retryUnavailable))
+    throw new Error(
+      "Scheduled runs cannot automatically resume a blocked pipeline",
+    );
+  const latestPath = path.join(outputRoot, "latest.json");
+  if (scheduled && fs.existsSync(latestPath)) {
+    const latest = JSON.parse(fs.readFileSync(latestPath, "utf8"));
+    if (["blocked", "release_failed", "partial"].includes(latest.status))
+      return {
+        schemaVersion: "1.0",
+        complete: false,
+        terminal: true,
+        status: "blocked",
+        reasonCode: "previous_run_requires_attention",
+        previousRunId: latest.runId,
+      };
+  }
+  const previous = resumeRunId
+    ? loadResume(outputRoot, resumeRunId, config)
+    : null;
   const lockPath = path.join(outputRoot, ".lock");
   fs.mkdirSync(outputRoot, { recursive: true });
   let lock;
@@ -236,82 +146,48 @@ export function runWeeklyRefresh({
     return {
       schemaVersion: "1.0",
       complete: false,
+      terminal: true,
       status: "overlap_rejected",
       reasonCode: "weekly_refresh_locked",
-      lockPath,
     };
   }
   const startedAt = now().toISOString();
-  const runId = startedAt.replace(/[-:.]/g, "");
+  const runId =
+    previous?.runId ??
+    `${startedAt.replace(/[-:.]/g, "")}-${randomUUID().slice(0, 8)}`;
   const runDirectory = path.join(outputRoot, "runs", runId);
-  fs.writeFileSync(
-    lock,
-    `${JSON.stringify({ schemaVersion: "1.0", runId, startedAt, owner: { host: os.hostname(), pid: process.pid } })}\n`,
-  );
-  fs.closeSync(lock);
-  let status = {
+  const limits = executionLimits(config);
+  const deadline = clock() + limits.workflowTimeoutMs;
+  const status = {
     schemaVersion: "1.0",
     runId,
-    startedAt,
+    startedAt: previous?.startedAt ?? startedAt,
+    resumedAt: previous ? startedAt : null,
+    resumeCount: (previous?.resumeCount ?? 0) + (previous ? 1 : 0),
     completedAt: null,
     complete: false,
+    terminal: false,
     status: "running",
-    events: { status: "pending" },
-    restaurants: { status: "pending", coverage: [] },
+    configIdentity: configIdentity(config),
+    events:
+      previous?.resume.domain === "restaurants"
+        ? previous.events
+        : { status: "pending" },
+    restaurants: {
+      status: "pending",
+      coverageTotal: config.restaurants.coverage.length,
+      coverage:
+        previous?.resume.domain === "restaurants"
+          ? previous.restaurants.coverage.filter(
+              (item) =>
+                item.complete && ["success", "complete"].includes(item.status),
+            )
+          : [],
+    },
+    publication: { status: "not_released" },
+    resume: null,
   };
-  try {
-    atomicJson(path.join(runDirectory, "status.json"), status);
-    status.events = runCompleteEvent({ config, invoke, root, env });
-    const eventStale =
-      status.events.complete === true && status.events.status === "partial";
-    const eventReleaseFailed =
-      !status.events.complete ||
-      ["failed", "release_failed"].includes(status.events.status);
-    if (eventStale || eventReleaseFailed) {
-      status.events.publicationStatus = eventStale ? "stale" : "release_failed";
-      status.restaurants = {
-        status: "skipped",
-        coverage: [],
-        reasonCode: eventStale
-          ? "event_snapshot_stale"
-          : "event_release_failed",
-      };
-    } else {
-      for (const coverage of config.restaurants.coverage) {
-        const result = runRestaurantCoverage({
-          config,
-          coverage,
-          invoke,
-          root,
-          env,
-        });
-        status.restaurants.coverage.push(result);
-        if (
-          !result.complete ||
-          !["complete", "success"].includes(result.status)
-        )
-          break;
-      }
-      status.restaurants.status =
-        status.restaurants.coverage.length ===
-          config.restaurants.coverage.length &&
-        status.restaurants.coverage.every((item) => item.complete)
-          ? "success"
-          : "partial";
-    }
-    status.complete =
-      eventStale ||
-      (status.events.complete === true &&
-        status.events.status === "success" &&
-        status.restaurants.status === "success");
-    status.status = eventStale
-      ? "stale"
-      : eventReleaseFailed
-        ? "release_failed"
-        : status.complete
-          ? "success"
-          : "partial";
-    status.completedAt = now().toISOString();
+  const persist = () => {
     atomicJson(path.join(runDirectory, "status.json"), status);
     atomicJson(path.join(outputRoot, "latest.json"), {
       schemaVersion: "1.0",
@@ -320,24 +196,190 @@ export function runWeeklyRefresh({
       complete: status.complete,
       statusRef: `runs/${runId}/status.json`,
     });
-    return status;
+  };
+  const run = (command) => {
+    const remaining = deadline - clock();
+    if (remaining <= 0) {
+      const error = new Error("Weekly workflow deadline exceeded");
+      error.code = "weekly_deadline_exceeded";
+      throw error;
+    }
+    return invoke({
+      ...command,
+      cwd: root,
+      env,
+      timeoutMs: Math.min(limits.commandTimeoutMs, remaining),
+      maxOutputBytes: limits.maxOutputBytes,
+    });
+  };
+  try {
+    fs.writeFileSync(
+      lock,
+      `${JSON.stringify({ schemaVersion: "1.0", runId, startedAt, owner: { host: os.hostname(), pid: process.pid } })}\n`,
+    );
+    fs.closeSync(lock);
+    lock = null;
+    persist();
+    if (previous?.resume.domain !== "restaurants")
+      status.events = runEventCommands({
+        config,
+        run,
+        initialCommand:
+          previous?.resume.domain === "events" ? previous.resume.command : null,
+      });
+    if (status.events.status === "blocked") {
+      status.status = "blocked";
+      status.reasonCode = status.events.reasonCode;
+      status.resume = status.events.resume;
+      status.restaurants.status = "skipped";
+    } else if (status.events.complete && status.events.status === "partial") {
+      status.status = "stale";
+      status.complete = true;
+      status.events.publicationStatus = "stale";
+      status.restaurants = {
+        status: "skipped",
+        coverageTotal: config.restaurants.coverage.length,
+        coverage: [],
+        reasonCode: "event_snapshot_stale",
+      };
+    } else if (!status.events.complete || status.events.status !== "success") {
+      status.status = "release_failed";
+      status.reasonCode = status.events.reasonCode;
+      status.events.publicationStatus = "release_failed";
+      status.restaurants = {
+        status: "skipped",
+        coverageTotal: config.restaurants.coverage.length,
+        coverage: [],
+        reasonCode: "event_release_failed",
+      };
+    } else {
+      for (const coverage of config.restaurants.coverage) {
+        if (status.restaurants.coverage.some((item) => item.id === coverage.id))
+          continue;
+        const result = runRestaurantCommand({
+          config,
+          coverage,
+          run,
+          resume:
+            previous?.resume.domain === "restaurants" &&
+            previous.resume.coverageId === coverage.id
+              ? previous.resume
+              : null,
+          retryUnavailable,
+        });
+        status.restaurants.coverage.push(result);
+        if (
+          !result.complete ||
+          !["success", "complete"].includes(result.status)
+        ) {
+          status.status = result.status === "blocked" ? "blocked" : "partial";
+          status.reasonCode = result.reasonCode;
+          status.resume = result.resume ?? null;
+          break;
+        }
+      }
+      status.restaurants.status =
+        status.restaurants.coverage.length ===
+          config.restaurants.coverage.length &&
+        status.restaurants.coverage.every(
+          (item) =>
+            item.complete && ["success", "complete"].includes(item.status),
+        )
+          ? "success"
+          : "partial";
+      if (status.restaurants.status === "success") {
+        const handoff = createHandoff({
+          root,
+          env,
+          events: status.events,
+          now,
+        });
+        atomicJson(path.join(runDirectory, "release-handoff.json"), handoff);
+        status.publication = {
+          status: "awaiting_explicit_release",
+          snapshotId: handoff.snapshotId,
+          handoffRef: `runs/${runId}/release-handoff.json`,
+        };
+        status.complete = true;
+        status.status = "success";
+      }
+    }
+  } catch (error) {
+    status.status = "release_failed";
+    status.reasonCode = /^[A-Za-z0-9_]+$/.test(error.code || "")
+      ? error.code
+      : "weekly_refresh_failed";
+    status.error = {
+      code: status.reasonCode,
+      message:
+        "Weekly refresh stopped; inspect the private stage evidence before starting again.",
+    };
+    if (status.events.status === "pending")
+      status.events = {
+        status: "failed",
+        complete: false,
+        reasonCode: status.reasonCode,
+      };
+    if (status.restaurants.status === "pending")
+      status.restaurants.status = "skipped";
   } finally {
-    fs.rmSync(lockPath, { force: true });
+    status.terminal = true;
+    status.completedAt = now().toISOString();
+    // Monitoring is advisory: it cannot admit, stop, or change provider work.
+    status.monitoring = persistCostReport({
+      collectCostReport,
+      root,
+      env,
+      now,
+      runDirectory,
+      runId,
+    });
+    if (status.resume)
+      status.resumeCommand = `npm run weekly:refresh -- --resume ${runId}`;
+    try {
+      persist();
+    } finally {
+      if (lock !== null) fs.closeSync(lock);
+      fs.rmSync(lockPath, { force: true });
+    }
   }
+  return status;
+}
+
+export function parseWeeklyArgs(argv) {
+  const options = {};
+  for (let index = 0; index < argv.length; index += 1) {
+    if (argv[index] === "--resume" && safeRunId(argv[index + 1]))
+      options.resumeRunId = argv[++index];
+    else if (argv[index] === "--retry-unavailable")
+      options.retryUnavailable = true;
+    else if (argv[index] === "--scheduled") options.scheduled = true;
+    else
+      throw new Error(
+        "Usage: npm run weekly:refresh [-- --scheduled | --resume <weekly-run-id> [--retry-unavailable]]",
+      );
+  }
+  if (options.retryUnavailable && !options.resumeRunId)
+    throw new Error("--retry-unavailable requires --resume");
+  if (options.scheduled && options.resumeRunId)
+    throw new Error("Scheduled runs cannot resume automatically");
+  return options;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) {
   try {
-    const result = runWeeklyRefresh();
+    const result = runWeeklyRefresh(parseWeeklyArgs(process.argv.slice(2)));
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
     process.exitCode = result.complete
       ? 0
       : result.status === "overlap_rejected"
         ? 4
-        : 1;
-  } catch (error) {
+        : result.status === "blocked"
+          ? 5
+          : 1;
+  } catch {
     process.stderr.write(
-      `${JSON.stringify({ schemaVersion: "1.0", error: { code: "weekly_refresh_failed", message: error.message } }, null, 2)}\n`,
+      "Weekly refresh could not start; check the configuration and explicit resume identity.\n",
     );
     process.exitCode = 1;
   }

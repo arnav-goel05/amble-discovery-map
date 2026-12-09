@@ -53,6 +53,7 @@ export function createEventQueryController({
   contextRevision = 0,
   initialState = {},
   countResults = () => 0,
+  allowImplicitKeywords = false,
 } = {}) {
   if (!catalog?.all) throw new TypeError("catalog is required");
   if (typeof catalogRevision !== "string" || !catalogRevision)
@@ -128,6 +129,7 @@ export function createEventQueryController({
       catalogRevision: proposedCatalogRevision,
       facetProposal,
       currentFilterTokens: state.filterTokens,
+      allowImplicitKeywords,
     });
     if (interpretation.outcome === "clarification_required")
       return result("clarification_required", {
@@ -143,7 +145,9 @@ export function createEventQueryController({
           mode,
           currentFilterTokens: state.filterTokens,
         })
-      : classifyEventQuery(interpretation.normalizedUtterance, currentCatalog);
+      : classifyEventQuery(interpretation.normalizedUtterance, currentCatalog, {
+          allowImplicitKeywords,
+        });
     const optionsById = new Map(
       currentCatalog.all.map((option) => [option.id, option]),
     );
@@ -242,6 +246,7 @@ export function createEventQueryController({
       interpretEventQuery({
         text,
         mode,
+        allowImplicitKeywords,
         catalog: currentCatalog,
         baseContextRevision: currentContextRevision,
         catalogRevision: currentCatalogRevision,

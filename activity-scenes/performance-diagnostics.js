@@ -28,10 +28,12 @@ export function createPerformanceDiagnostics(options = {}) {
   const now = options.now ?? (() => new Date());
   const autoMount = options.autoMount !== false;
   const observers = [];
-  const longTasks = [];
+  let longTaskCount = 0;
+  let longTaskTotal = 0;
   const paints = {};
   const webVitals = { cls: 0, inpMs: null, lcpMs: null };
   const milestones = {};
+  const milestoneSources = {};
   const motionIntervals = [];
   let map = null;
   let started = false;
@@ -41,6 +43,10 @@ export function createPerformanceDiagnostics(options = {}) {
   let motionActive = false;
   let lastFrameTime = null;
   let longTaskSupported = false;
+  const resourceEntries = [];
+  const resourceKeys = new Set();
+  let resourceEntriesDropped = 0;
+  let shiftSession = { start: 0, last: 0, value: 0 };
 
   const observe = (type, receive) => {
     if (typeof Observer !== "function") return false;
@@ -100,7 +106,15 @@ export function createPerformanceDiagnostics(options = {}) {
 
   const snapshot = () => {
     const capturedAt = now().toISOString();
-    const resources = summarizePerformanceResources(performanceRef);
+    const resources = summarizePerformanceResources(
+      resourceEntries.length
+        ? {
+            getEntriesByType: () => resourceEntries,
+          }
+        : performanceRef,
+    );
+    resources.retentionLimit = 5000;
+    resources.droppedEntries = resourceEntriesDropped;
     const navigation = performanceRef?.getEntriesByType?.("navigation")?.[0];
     const usedHeap = performanceRef?.memory?.usedJSHeapSize;
     const frameElapsed = motionIntervals.reduce((sum, value) => sum + value, 0);
@@ -112,8 +126,8 @@ export function createPerformanceDiagnostics(options = {}) {
       body,
       milestones,
       () => performanceRef?.now?.() ?? null,
+      milestoneSources,
     );
-    const longTaskTotal = longTasks.reduce((sum, value) => sum + value, 0);
     const samples = [
       sample(
         "startup.loadEventMs",
@@ -127,8 +141,8 @@ export function createPerformanceDiagnostics(options = {}) {
           : "pending",
         capturedAt,
       ),
-      ...Object.keys(PERFORMANCE_MILESTONE_METRICS).map((metric) =>
-        sample(
+      ...Object.keys(PERFORMANCE_MILESTONE_METRICS).map((metric) => ({
+        ...sample(
           metric,
           milestones[metric] ?? null,
           "ms",
@@ -140,7 +154,8 @@ export function createPerformanceDiagnostics(options = {}) {
               }),
           capturedAt,
         ),
-      ),
+        measurement: milestoneSources[metric] ?? "pending",
+      })),
       sample(
         "paint.firstContentfulPaintMs",
         paints["first-contentful-paint"] ?? null,
@@ -175,9 +190,9 @@ export function createPerformanceDiagnostics(options = {}) {
       ),
       sample(
         "responsiveness.longTaskCount",
-        longTasks.length,
+        longTaskCount,
         "count",
-        performanceMetricState(longTasks.length, { warnMax: 5, max: 15 }),
+        performanceMetricState(longTaskCount, { warnMax: 5, max: 15 }),
         capturedAt,
       ),
       sample(
@@ -213,7 +228,7 @@ export function createPerformanceDiagnostics(options = {}) {
         capturedAt,
       ),
       sample(
-        "webVitals.inpMs",
+        "responsiveness.maxEventDurationMs",
         webVitals.inpMs,
         "ms",
         webVitals.inpMs == null
@@ -341,7 +356,11 @@ export function createPerformanceDiagnostics(options = {}) {
     if (started || destroyed) return;
     started = true;
     longTaskSupported = observe("longtask", (entries) => {
-      longTasks.push(...entries.map(({ duration }) => duration));
+      for (const { duration } of entries) {
+        if (!Number.isFinite(duration) || duration < 0) continue;
+        longTaskCount += 1;
+        longTaskTotal += duration;
+      }
     });
     observe("paint", (entries) => {
       for (const entry of entries) paints[entry.name] = entry.startTime;
@@ -351,12 +370,38 @@ export function createPerformanceDiagnostics(options = {}) {
       if (entry) webVitals.lcpMs = entry.startTime;
     });
     observe("layout-shift", (entries) => {
-      for (const entry of entries)
-        if (!entry.hadRecentInput) webVitals.cls += entry.value;
+      for (const entry of entries) {
+        if (entry.hadRecentInput) continue;
+        const time = entry.startTime;
+        if (time - shiftSession.last > 1000 || time - shiftSession.start > 5000)
+          shiftSession = { start: time, last: time, value: 0 };
+        shiftSession.last = time;
+        shiftSession.value += entry.value;
+        webVitals.cls = Math.max(webVitals.cls, shiftSession.value);
+      }
     });
     observe("event", (entries) => {
       for (const entry of entries)
         webVitals.inpMs = Math.max(webVitals.inpMs ?? 0, entry.duration);
+    });
+    observe("resource", (entries) => {
+      for (const entry of entries) {
+        const path = sanitizePerformanceResourcePath(entry.name);
+        const key = `${path}:${entry.startTime}`;
+        if (resourceKeys.has(key)) continue;
+        if (resourceEntries.length >= 5000) {
+          resourceEntriesDropped += 1;
+          continue;
+        }
+        resourceKeys.add(key);
+        resourceEntries.push({
+          name: path,
+          startTime: entry.startTime,
+          initiatorType: entry.initiatorType,
+          transferSize: entry.transferSize,
+          encodedBodySize: entry.encodedBodySize,
+        });
+      }
     });
     documentRef?.addEventListener?.("visibilitychange", onVisibilityChange);
     windowRef?.addEventListener?.("pagehide", onPageHide);

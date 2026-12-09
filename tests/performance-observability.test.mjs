@@ -5,6 +5,10 @@ import {
   createPerformanceDiagnostics,
   sanitizePerformanceResourcePath,
 } from "../activity-scenes/performance-diagnostics.js";
+import {
+  capturePerformanceMilestones,
+  summarizePerformanceResources,
+} from "../activity-scenes/performance-diagnostics-model.js";
 
 function diagnosticsFixture({ heap = true, hidden = false } = {}) {
   const observers = [];
@@ -288,5 +292,106 @@ test("resource paths remove origin, query, fragment, and credentials", () => {
       "https://example.com/poi-tiles/private-venue-name/6_1-secret123.b3dm",
     ),
     "/poi-tiles/:poi/6_1-:hash.b3dm",
+  );
+});
+
+test("cached asset bytes and unavailable cross-origin timings are not network billing", () => {
+  const result = summarizePerformanceResources({
+    getEntriesByType: () => [
+      { name: "/cached.js", transferSize: 0, encodedBodySize: 1000 },
+      {
+        name: "https://external.example/tile.png",
+        transferSize: 0,
+        encodedBodySize: 0,
+      },
+      { name: "/network.js", transferSize: 500, encodedBodySize: 300 },
+    ],
+  });
+  assert.equal(result.totalBytes, 500);
+  assert.equal(result.assetBytes, 1300);
+  assert.equal(result.knownByteRequests, 2);
+  assert.equal(result.unknownByteRequests, 1);
+  assert.match(result.accounting, /not provider billing/);
+});
+
+test("resource observer collects beyond the browser default buffer and strips keys", () => {
+  const fixture = diagnosticsFixture();
+  fixture.diagnostics.start();
+  fixture.observers.at(-1).callback({
+    getEntries: () =>
+      Array.from({ length: 300 }, (_, index) => ({
+        name: `https://example.com/tile-${index}.png?key=secret`,
+        startTime: index,
+        transferSize: 10,
+        encodedBodySize: 9,
+        initiatorType: "fetch",
+      })),
+  });
+  const snapshot = fixture.diagnostics.snapshot();
+  assert.equal(snapshot.resources.requests, 300);
+  assert.equal(snapshot.resources.totalBytes, 3000);
+  assert.equal(JSON.stringify(snapshot).includes("key=secret"), false);
+});
+
+test("layout shift uses session windows and maximum event duration is not labelled INP", () => {
+  const fixture = diagnosticsFixture();
+  fixture.diagnostics.start();
+  fixture.observers[3].callback({
+    getEntries: () => [
+      { startTime: 10, value: 0.1, hadRecentInput: false },
+      { startTime: 110, value: 0.2, hadRecentInput: false },
+      { startTime: 4000, value: 0.15, hadRecentInput: false },
+      { startTime: 4500, value: 0.9, hadRecentInput: true },
+    ],
+  });
+  fixture.observers[4].callback({ getEntries: () => [{ duration: 304 }] });
+  const samples = fixture.diagnostics.snapshot().samples;
+  assert.ok(
+    Math.abs(samples.find((x) => x.metric === "webVitals.cls").value - 0.3) <
+      1e-6,
+  );
+  assert.equal(
+    samples.find((x) => x.metric === "responsiveness.maxEventDurationMs").value,
+    304,
+  );
+  assert.equal(
+    samples.some((x) => x.metric === "webVitals.inpMs"),
+    false,
+  );
+});
+
+test("source milestone timestamps replace sampled fallback and retain zero", () => {
+  const milestones = {};
+  const sources = {};
+  const body = { mapInitialized: "true" };
+  capturePerformanceMilestones(body, milestones, () => 999, sources);
+  assert.equal(milestones["startup.mapInitializedMs"], 999);
+  assert.match(sources["startup.mapInitializedMs"], /sampled/);
+  body.mapInitializedAt = "0";
+  capturePerformanceMilestones(body, milestones, () => 2000, sources);
+  assert.equal(milestones["startup.mapInitializedMs"], 0);
+  assert.equal(sources["startup.mapInitializedMs"], "source timestamp");
+  body.interfaceUsable = "true";
+  body.interfaceUsableAt = "-5";
+  capturePerformanceMilestones(body, milestones, () => 2000, sources);
+  assert.equal(milestones["startup.interfaceUsableMs"], 2000);
+});
+
+test("long-task totals remain lifetime aggregates without retaining every entry", () => {
+  const fixture = diagnosticsFixture();
+  fixture.diagnostics.start();
+  fixture.observers[0].callback({
+    getEntries: () => Array.from({ length: 5001 }, () => ({ duration: 60 })),
+  });
+  const samples = fixture.diagnostics.snapshot().samples;
+  assert.equal(
+    samples.find(({ metric }) => metric === "responsiveness.longTaskCount")
+      .value,
+    5001,
+  );
+  assert.equal(
+    samples.find(({ metric }) => metric === "responsiveness.longTaskTotalMs")
+      .value,
+    300060,
   );
 });

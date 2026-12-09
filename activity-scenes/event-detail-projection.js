@@ -1,7 +1,17 @@
 import { eventLocationLabel } from "./events/event-location-label.js";
 import { plainText } from "./plain-text.js";
+import {
+  isCurrentSession,
+  sessionDateLabel,
+  summarizeSessions,
+} from "./events/event-session-projection.js";
 
 const SINGAPORE_TIME_ZONE = "Asia/Singapore";
+const timeFormatter = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: SINGAPORE_TIME_ZONE,
+});
 
 const optionalText = (value) => plainText(value) || null;
 
@@ -94,11 +104,7 @@ function eventReferences(event, eventUrl) {
 function scheduleTime(schedule, fallbackStart) {
   const timestamp = Date.parse(schedule?.start ?? fallbackStart ?? "");
   if (!Number.isFinite(timestamp)) return null;
-  return new Date(timestamp).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: SINGAPORE_TIME_ZONE,
-  });
+  return timeFormatter.format(timestamp);
 }
 
 function scheduleDate(schedule) {
@@ -135,38 +141,40 @@ function venueForSession(activity, session) {
   );
 }
 
-function expandCanonicalActivity(activity) {
+function expandCanonicalActivity(activity, nowMs) {
   if (activity.sessions.length === 0) return [activity];
-  return activity.sessions.map((session) => {
-    const venueGroup = venueForSession(activity, session);
-    return {
-      ...activity,
-      id: session.sessionId,
-      occurrenceId: session.sessionId,
-      sessionId: session.sessionId,
-      schedule: session.schedule,
-      startsAt: session.schedule?.start ?? null,
-      endsAt: session.schedule?.end ?? null,
-      dateText: session.schedule?.displayText ?? null,
-      timeText: null,
-      availability: session.availability,
-      venue: venueGroup?.label ?? null,
-      address: venueGroup?.address ?? null,
-      coordinates: venueGroup?.coordinates ?? null,
-      approvedLocationId: venueGroup?.approvedLocationId ?? null,
-      publicPlacement: venueGroup?.publicPlacement ?? "off_map",
-      mappingStatus: venueGroup?.mappingStatus ?? "not_required",
-      offMapSubtype: venueGroup?.offMapSubtype ?? null,
-      projectedVenueGroupId: venueGroup?.venueGroupId ?? null,
-      projectedSessionIds: [session.sessionId],
-      venueOccurrences: activity.venueGroups.map((group) => ({
-        venueOccurrenceId: group.venueGroupId,
-        approvedLocationId: group.approvedLocationId,
-        publishedVenueName: group.label,
-        offMapSubtype: group.offMapSubtype ?? null,
-      })),
-    };
-  });
+  return activity.sessions
+    .filter((session) => isCurrentSession(session, nowMs))
+    .map((session) => {
+      const venueGroup = venueForSession(activity, session);
+      return {
+        ...activity,
+        id: session.sessionId,
+        occurrenceId: session.sessionId,
+        sessionId: session.sessionId,
+        schedule: session.schedule,
+        startsAt: session.schedule?.start ?? null,
+        endsAt: session.schedule?.end ?? null,
+        dateText: sessionDateLabel(session),
+        timeText: null,
+        availability: session.availability,
+        venue: venueGroup?.label ?? null,
+        address: venueGroup?.address ?? null,
+        coordinates: venueGroup?.coordinates ?? null,
+        approvedLocationId: venueGroup?.approvedLocationId ?? null,
+        publicPlacement: venueGroup?.publicPlacement ?? "off_map",
+        mappingStatus: venueGroup?.mappingStatus ?? "not_required",
+        offMapSubtype: venueGroup?.offMapSubtype ?? null,
+        projectedVenueGroupId: venueGroup?.venueGroupId ?? null,
+        projectedSessionIds: [session.sessionId],
+        venueOccurrences: activity.venueGroups.map((group) => ({
+          venueOccurrenceId: group.venueGroupId,
+          approvedLocationId: group.approvedLocationId,
+          publishedVenueName: group.label,
+          offMapSubtype: group.offMapSubtype ?? null,
+        })),
+      };
+    });
 }
 
 function normalizeEvent(event, landmark, index) {
@@ -193,6 +201,7 @@ function normalizeEvent(event, landmark, index) {
     sortTimestamp: Number.isFinite(startTimestamp)
       ? startTimestamp
       : Number.POSITIVE_INFINITY,
+    schedule: event.schedule,
     title,
     date:
       optionalText(event.dateText || event.dateRange || event.date) ??
@@ -293,8 +302,9 @@ function groupNormalizedActivities(occurrences) {
         references,
         sourceOffers,
         sessionCount: rows.length,
-        scheduleSummary:
-          rows.length > 1
+        scheduleSummary: rows.every((row) => row.schedule)
+          ? summarizeSessions(rows)
+          : rows.length > 1
             ? `${rows.length} upcoming sessions${finite.length ? ` · ${finite[0].date || ""}${finite.length > 1 ? ` – ${finite.at(-1).date || ""}` : ""}` : ""}`
             : primary.date ||
               primary.sourceEvent?.schedule?.displayText ||
@@ -311,9 +321,12 @@ function groupNormalizedActivities(occurrences) {
 function selectedInputs(sourceEvents, activity) {
   if (canonicalActivity(activity)) return [activity];
   if (activity?.occurrences?.length)
-    return activity.occurrences.map(
-      (occurrence) => occurrence.sourceEvent ?? occurrence,
-    );
+    return activity.occurrences.map((occurrence) => {
+      const source = occurrence.sourceEvent ?? occurrence;
+      return source.id
+        ? source
+        : { ...source, id: occurrence.occurrenceId ?? occurrence.eventId };
+    });
   return sourceEvents;
 }
 
@@ -321,17 +334,46 @@ export function projectEventDetails({
   landmark,
   sourceEvents = [],
   activity = null,
+  now = Date.now,
 }) {
   if (!landmark || !Array.isArray(sourceEvents)) return [];
-  let sourceIndex = 0;
+  const nowMs = Number(typeof now === "function" ? now() : now);
+  if (!Number.isFinite(nowMs))
+    throw new TypeError("A valid event-detail clock is required");
   const occurrences = [];
-  for (const event of selectedInputs(sourceEvents, activity)) {
+  for (const [sourceIndex, event] of selectedInputs(
+    sourceEvents,
+    activity,
+  ).entries()) {
+    if (["expired", "archived"].includes(event.lifecycleState)) continue;
     const expanded = canonicalActivity(event)
-      ? expandCanonicalActivity(event)
+      ? expandCanonicalActivity(event, nowMs)
       : [event];
     for (const candidate of expanded) {
+      const start =
+        candidate.schedule?.start ??
+        candidate.startDateTime ??
+        candidate.startsAt;
+      if (
+        !isCurrentSession(
+          {
+            lifecycleState: candidate.lifecycleState,
+            schedule: {
+              ...candidate.schedule,
+              kind:
+                candidate.schedule?.kind ?? (start ? "exact" : "unverified"),
+              start,
+              end:
+                candidate.schedule?.end ??
+                candidate.endDateTime ??
+                candidate.endsAt,
+            },
+          },
+          nowMs,
+        )
+      )
+        continue;
       const normalized = normalizeEvent(candidate, landmark, sourceIndex);
-      sourceIndex += 1;
       if (normalized) occurrences.push(normalized);
     }
   }

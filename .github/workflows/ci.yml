@@ -38,6 +38,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify all dependency security including development tools
+        run: npm run security:audit
+
       - name: Verify zero-external CI policy
         run: npm run ci:policy
 
@@ -63,6 +66,15 @@ jobs:
 
       - name: Verify Cloudflare worker contracts without credentials
         run: npm run cloudflare:cloud:contracts
+
+      - name: Install Chromium for isolated interaction verification
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify product reliability with offline fixtures
+        run: npm run test:reliability:ci
+
+      - name: Enforce controlled fixture performance budgets
+        run: npm run benchmark:quality
 
       - name: Build production-equivalent frontend without geometry hydration
         run: npm run build:ci

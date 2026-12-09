@@ -14,7 +14,10 @@ import { renderedAdapterFor } from "./lib/event-sources/index.mjs";
 import { createAuthorityCaptureIndex } from "./lib/event-sources/authority-capture.mjs";
 import { confirmDiscoveryRecord } from "./lib/event-sources/authority-confirmation.mjs";
 import { parseAuthorityDetail } from "./lib/event-sources/rendered-adapter-utils.mjs";
-import { createDirectHtmlFetchClient } from "./lib/event-sources/direct-html-fetch.mjs";
+import {
+  createDirectHtmlFetchClient,
+  createTimeOutListingAdmission,
+} from "./lib/event-sources/direct-html-fetch.mjs";
 import { createLayeredDetailFetchClient } from "./lib/event-sources/layered-detail-fetch.mjs";
 import { applyEventFieldCompleteness } from "./lib/event-sources/event-field-extraction.mjs";
 import {
@@ -1146,6 +1149,7 @@ const RENDERED_BLOCKER_CODES = new Set([
 ]);
 
 function renderedBlockerReason(value, fallback = "source_unavailable") {
+  if (value?.code === "robots_disallowed") return "provider_policy_invalid";
   if (RENDERED_BLOCKER_CODES.has(value?.code)) return value.code;
   const status = httpStatusOfProviderError(value);
   return status ? externalBlockerCodeForStatus(status) : fallback;
@@ -1627,6 +1631,7 @@ export async function collectRenderedSource({
   run,
   source,
   renderedClient = null,
+  listingAdmission = null,
   listingCapture = null,
   detailCaptures = null,
   now = () => new Date().toISOString(),
@@ -1641,7 +1646,16 @@ export async function collectRenderedSource({
       error: `No rendered adapter for ${source.adapterId}`,
     };
   let client = renderedClient;
+  let admission = null;
   try {
+    if (source.adapterId === "time-out-singapore-discovery-v1")
+      admission =
+        listingAdmission ??
+        createTimeOutListingAdmission({
+          ...source.directHtml,
+          officialDomains: source.officialDomains,
+          logger,
+        });
     if (!client) {
       const fallbackClient = createTinyfishFetchClient({
         ...source.retrieval,
@@ -1724,7 +1738,9 @@ export async function collectRenderedSource({
       remainingSurfaces: listingQueue.length,
     });
     let batch;
+    let admittedListing = null;
     try {
+      if (admission) admittedListing = await admission.validate(pageUrl);
       if (pageIndex === 1 && listingCapture?.result) {
         batch = {
           results: [listingCapture.result],
@@ -1764,7 +1780,15 @@ export async function collectRenderedSource({
       continue;
     }
     try {
-      validateRenderedResult(source, pageUrl, result);
+      const reference = validateRenderedResult(source, pageUrl, result);
+      if (
+        admittedListing?.finalUrl &&
+        canonicalRenderedUrl(reference.finalUrl) !==
+          canonicalRenderedUrl(admittedListing.finalUrl)
+      )
+        throw new Error(
+          "Time Out rendered destination differs from its admitted redirect target",
+        );
     } catch (validationError) {
       recordSurfaceFailure(
         pageUrl,
@@ -1781,7 +1805,9 @@ export async function collectRenderedSource({
       result,
     });
     artifactRefs.push(pageRef);
-    const parsed = adapter.listing(result, source, pageUrl);
+    const parsed = adapter.listing(result, source, pageUrl, {
+      runWindow: run.window,
+    });
     const uniqueBefore = detailUrls.size + listingRecords.length;
     for (const detailUrl of parsed.detailUrls) detailUrls.add(detailUrl);
     for (const item of asArray(parsed.detailItems)) {

@@ -1,0 +1,240 @@
+{
+  "schemaVersion": "1.0",
+  "poiId": "mint-museum-of-toys",
+  "extractionPoiIds": [
+    "lion-building-c",
+    "claymore-plaza",
+    "textile-centre",
+    "inter-continental-singapore",
+    "roxy-square",
+    "blk-e-e2i",
+    "capitol-theatre",
+    "tampines-plaza",
+    "singapore-chinese-cultural-centre",
+    "wisma-geylang-serai",
+    "safra-clubhouse-punggol",
+    "singapore-philatelic-museum",
+    "shell-dunman",
+    "63-ubi",
+    "victoria-theatre-and-concert-hall-u-c",
+    "marina-bay-sands-mice",
+    "chinatown-heritage-centre",
+    "south-beach",
+    "velocity-novena-square",
+    "esplanade-theatres-on-the-bay",
+    "one-commonwealth",
+    "woods-square",
+    "sentosa-development-corporation",
+    "bishan-green",
+    "sembawang-park",
+    "the-star",
+    "national-library-building",
+    "national-university-of-singapore-university-cultural-centre",
+    "funan",
+    "mediacorp-campus",
+    "tanjong-pagar-distripark",
+    "arts-house-at-the-old-parliament",
+    "singapore-indoor-stadium",
+    "pho-leng-building",
+    "hall-7-singapore-expo",
+    "kampong-ubi-industrial-estate",
+    "chinatown-complex",
+    "havelock2",
+    "kembangan-estate",
+    "old-hill-street-police-station",
+    "empress-place-building",
+    "international-plaza",
+    "tpi-building",
+    "national-stadium",
+    "masjid-sultan",
+    "pgp-building",
+    "changi-point-ferry-terminal",
+    "national-community-leadership-institute",
+    "parkway-parade",
+    "fort-canning-centre",
+    "waterloo-centre",
+    "arena-country-club",
+    "national-gallery-singapore",
+    "lee-kong-chian-natural-history-museum",
+    "scape",
+    "the-centrepoint",
+    "siloso-beach-resort",
+    "reflection-at-bukit-chandu-opium-hill",
+    "changi-chapel-and-museum",
+    "singapore-tyler-print-institute",
+    "wave-house",
+    "crawford-court",
+    "marina-square",
+    "paya-lebar-mrt-station",
+    "chinatown-point",
+    "gillman-barracks",
+    "mint-museum-of-toys",
+    "song-lin-building",
+    "gateway-theatre",
+    "kreta-ayer-people-s-theatre",
+    "raffles-marina",
+    "sculpture-square",
+    "jtc-launchpad-one-north",
+    "school-of-the-arts-sota",
+    "national-museum-of-singapore",
+    "heartbeat-bedok",
+    "tanglin-police-divisional-headquarters",
+    "perfect-one",
+    "rumah-bebe",
+    "temasek-shophouse",
+    "tower-3-marina-bay-sands-singapore",
+    "goodman-arts-centre",
+    "hpl-house",
+    "singapore-conference-hall",
+    "foochow-building",
+    "esplanade-mall",
+    "jewel-changi-airport"
+  ],
+  "generatedAt": "2026-11-15T17:52:24.220Z",
+  "tiles": [
+    {
+      "sourceTile": "tiles/7/77/14_0.b3dm",
+      "sourceSha256": "c12dd43d14713911c98eae08fe161bc3ebb24eb81b213ea09f60e72d54348f58",
+      "originalBatchIds": [
+        5
+      ],
+      "gmlIds": [
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "gmlNames": [
+        "MINT MUSEUM OF TOYS"
+      ],
+      "poiFile": "14_0-3b9f35fa18db.b3dm",
+      "poiSha256": "ba3830c1865a1063f92e0df95b6e06f42fd82e0b2583efa6027d76d22912d17c",
+      "poiTriangles": 144,
+      "backgroundFile": "optimized-tiles/7/77/14_0.b3dm",
+      "backgroundRemovedGmlIds": [
+        "SLA_BLDG2_6f068875-e586-4ad3-868b-b1a52263ffa4",
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "backgroundSha256": "349a97cb473c5e97510f747eac7c794f8a7d3f69c4ee32b87696fee34a951f87",
+      "backgroundTriangles": 10859,
+      "backgroundPolicyId": "dcd5d769566da97b"
+    },
+    {
+      "sourceTile": "tiles/7/77/14_1.b3dm",
+      "sourceSha256": "70fee767a8bac8b7924614d72d6bb58ed6ac1bfb04fef242a3c0a2a47f258c00",
+      "originalBatchIds": [
+        5
+      ],
+      "gmlIds": [
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "gmlNames": [
+        "MINT MUSEUM OF TOYS"
+      ],
+      "poiFile": "14_1-8a3c5adca0ac.b3dm",
+      "poiSha256": "51f46b233f875fa00e5583f29c67c6279e5f01a0a911626cc3172bf086117b14",
+      "poiTriangles": 144,
+      "backgroundFile": "optimized-tiles/7/77/14_1.b3dm",
+      "backgroundRemovedGmlIds": [
+        "SLA_BLDG2_6f068875-e586-4ad3-868b-b1a52263ffa4",
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "backgroundSha256": "7d44d9b4d78c15568825e5530eee26b38d0bf42ef6ba10a7821b2f9dd81e7b4e",
+      "backgroundTriangles": 10859,
+      "backgroundPolicyId": "dcd5d769566da97b"
+    },
+    {
+      "sourceTile": "tiles/7/77/14_2.b3dm",
+      "sourceSha256": "c25156963db15219a8ebf196115c7023cdf13d4ad732e64f1d498d5f23671cb5",
+      "originalBatchIds": [
+        5
+      ],
+      "gmlIds": [
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "gmlNames": [
+        "MINT MUSEUM OF TOYS"
+      ],
+      "poiFile": "14_2-2e425ca8e3f6.b3dm",
+      "poiSha256": "382043871ea008a4ee63a44590f186a67725c30f20149f09d554a1415bc2adf8",
+      "poiTriangles": 144,
+      "backgroundFile": "optimized-tiles/7/77/14_2.b3dm",
+      "backgroundRemovedGmlIds": [
+        "SLA_BLDG2_6f068875-e586-4ad3-868b-b1a52263ffa4",
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "backgroundSha256": "e3b26d2c3780fb6b46623a9cfecc820140faf0f04bc8febc3dc45e27910890bf",
+      "backgroundTriangles": 10859,
+      "backgroundPolicyId": "dcd5d769566da97b"
+    },
+    {
+      "sourceTile": "tiles/7/77/14_3.b3dm",
+      "sourceSha256": "ccdf19c9f9701c9c7df00af57327fbecd63394f5bf3529644951d0f04886265c",
+      "originalBatchIds": [
+        5
+      ],
+      "gmlIds": [
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "gmlNames": [
+        "MINT MUSEUM OF TOYS"
+      ],
+      "poiFile": "14_3-ea65bdbde5fa.b3dm",
+      "poiSha256": "13f599413cd6347dadc17fc553d596efb93545bc9b695326e37a42cafe9e6c73",
+      "poiTriangles": 144,
+      "backgroundFile": "optimized-tiles/7/77/14_3.b3dm",
+      "backgroundRemovedGmlIds": [
+        "SLA_BLDG2_6f068875-e586-4ad3-868b-b1a52263ffa4",
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "backgroundSha256": "9acf5136197b5b682f41416cd62a13eb8fc9df3f2bceb438890a5a482bcb3773",
+      "backgroundTriangles": 10859,
+      "backgroundPolicyId": "dcd5d769566da97b"
+    },
+    {
+      "sourceTile": "tiles/7/77/14_4.b3dm",
+      "sourceSha256": "fcb69731af1a46703ee44c8c7287d635e7d1ae59563fb2e8b8c6dde7dca3cdfe",
+      "originalBatchIds": [
+        5
+      ],
+      "gmlIds": [
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "gmlNames": [
+        "MINT MUSEUM OF TOYS"
+      ],
+      "poiFile": "14_4-396783710c0c.b3dm",
+      "poiSha256": "6aec884428104cee41e8844e85693715af057abad4241c6ab862e8bd779fd8be",
+      "poiTriangles": 144,
+      "backgroundFile": "optimized-tiles/7/77/14_4.b3dm",
+      "backgroundRemovedGmlIds": [
+        "SLA_BLDG2_6f068875-e586-4ad3-868b-b1a52263ffa4",
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "backgroundSha256": "698130ad822e0ce264c180fb041273162258b879634d2c720cdda714772b9389",
+      "backgroundTriangles": 10859,
+      "backgroundPolicyId": "dcd5d769566da97b"
+    },
+    {
+      "sourceTile": "tiles/7/77/14_5.b3dm",
+      "sourceSha256": "5ea3d3049694eca3151fb3aae23048b2e2de4e69d4d97641081d64fb58a44c9f",
+      "originalBatchIds": [
+        5
+      ],
+      "gmlIds": [
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "gmlNames": [
+        "MINT MUSEUM OF TOYS"
+      ],
+      "poiFile": "14_5-586012514ba5.b3dm",
+      "poiSha256": "128a463dbba6dddb33cb8fad5f1f67eae2be16eeb5612d3f947fc013da9ea08a",
+      "poiTriangles": 144,
+      "backgroundFile": "optimized-tiles/7/77/14_5.b3dm",
+      "backgroundRemovedGmlIds": [
+        "SLA_BLDG2_6f068875-e586-4ad3-868b-b1a52263ffa4",
+        "SLA_BLDG2_b4b2ab65-df4c-44c7-9afe-d24baa5be0b9"
+      ],
+      "backgroundSha256": "7322fb40e81365fe0822959787992c2b2bed988e38e31e699fc2a68925067642",
+      "backgroundTriangles": 10859,
+      "backgroundPolicyId": "dcd5d769566da97b"
+    }
+  ]
+}

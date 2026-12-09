@@ -10,7 +10,7 @@ Use the documented official JSON APIs below. Do not crawl provider pages or redi
 - Authentication: none
 - Date parameters: do not use the weekly run window as an ingestion cutoff. Collect every active/future record exposed by the bounded source surface; the run window is an expiry/reconciliation boundary.
 - Pagination ceiling: 50 listing pages or the source's explicit final page, whichever comes first
-- Stop early only when the official listing is demonstrably chronological and every remaining item starts after the window
+- Stop at complete configured pagination; never truncate active/future source records merely because they fall after the expiry/reconciliation window
 - Call the official detail API for each unique listing identifier
 - Store untouched listing responses at `raw/<source>/listings/page-<four-digit-n>.json`
 - Store untouched detail responses and parsed fixtures at `raw/<source>/details/<sha256-of-canonical-detail-url>.response.json` and `.json`

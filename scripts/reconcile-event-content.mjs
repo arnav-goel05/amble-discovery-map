@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  createOccurrenceMatcher,
+  publishedMappingStillValid,
+} from "./lib/event-occurrence-matching.mjs";
 
 export const normalizeVenue = (value = "") =>
   String(value)
@@ -25,13 +29,6 @@ export const stableEventKey = (event) =>
       event.parentEventId,
   );
 
-const sourceIdentities = (event) =>
-  new Set(
-    (event.sources ?? [])
-      .map((source) => `${source.source ?? ""}:${source.sourceId ?? ""}`)
-      .filter((value) => !value.endsWith(":")),
-  );
-
 const eventSourceNames = (event) =>
   new Set(
     [
@@ -51,20 +48,11 @@ const filterSupportedSources = (event, supportedSources) => ({
   }),
 });
 
-export function reconcileActivityIdentity(current, incoming) {
+export function reconcileActivityIdentity(current, incoming, { matcher } = {}) {
   if (!current) return incoming;
-  const currentSources = sourceIdentities(current),
-    incomingSources = sourceIdentities(incoming);
-  const sameActivity =
-    Boolean(
-      current.parentActivityId &&
-      current.parentActivityId === incoming.parentActivityId,
-    ) ||
-    [...currentSources].some((identity) => incomingSources.has(identity)) ||
-    (current.publishedEventId &&
-      current.publishedEventId === incoming.publishedEventId) ||
-    (current.id && current.id === incoming.id);
-  if (!sameActivity) return incoming;
+  const identityMatcher =
+    matcher ?? createOccurrenceMatcher([current], [incoming]);
+  if (identityMatcher.priorFor(incoming) !== current) return incoming;
   if (
     !current.identityAnchor &&
     !current.publishedEventId &&
@@ -77,6 +65,15 @@ export function reconcileActivityIdentity(current, incoming) {
     stableEventKey(current);
   return {
     ...incoming,
+    sourceOccurrenceIds: [
+      ...new Set(
+        [
+          ...(incoming.sourceOccurrenceIds ?? []),
+          incoming.occurrenceId,
+          incoming.id,
+        ].filter(Boolean),
+      ),
+    ],
     id: identityAnchor,
     occurrenceId: identityAnchor,
     identityAnchor,
@@ -100,7 +97,7 @@ export const contentHash = (value) =>
     .update(JSON.stringify(canonical(value)))
     .digest("hex");
 
-export function reconcileLandmark(current, next, sourceVenues) {
+export function reconcileLandmark(current, next) {
   if (!current) return { action: "create", landmark: next };
   const landmarkEventKey = (event) =>
     String(
@@ -109,28 +106,20 @@ export function reconcileLandmark(current, next, sourceVenues) {
         event.id ??
         stableEventKey(event),
     );
-  const ownedVenues = new Set(sourceVenues.map(normalizeVenue));
-  const retained = (current.events || []).filter(
-    (event) => !ownedVenues.has(normalizeVenue(event.venue)),
-  );
+  // Current events have already passed source availability, placement and expiry
+  // reconciliation. A venue update must not erase another accounted activity
+  // that happens to share its physical building (including stale source carry).
   const events = new Map(
-    retained.map((event) => [landmarkEventKey(event), event]),
+    (current.events ?? []).map((event) => [landmarkEventKey(event), event]),
   );
-  const claimedPriorIndexes = new Set();
+  const matcher = createOccurrenceMatcher(
+    current.events ?? [],
+    next.events ?? [],
+  );
   for (const event of next.events || []) {
-    let priorIndex = -1;
-    let priorScore = -1;
-    for (const [index, candidate] of (current.events ?? []).entries()) {
-      if (claimedPriorIndexes.has(index)) continue;
-      const score = publishedEventMatchScore(candidate, event);
-      if (score > priorScore) {
-        priorIndex = index;
-        priorScore = score;
-      }
-    }
-    const prior = priorIndex >= 0 ? current.events[priorIndex] : null;
-    if (prior) claimedPriorIndexes.add(priorIndex);
-    const reconciled = reconcileActivityIdentity(prior, event);
+    const prior = matcher.priorFor(event);
+    const reconciled = reconcileActivityIdentity(prior, event, { matcher });
+    if (prior) events.delete(landmarkEventKey(prior));
     events.set(landmarkEventKey(reconciled), reconciled);
   }
   const landmark = { ...current, ...next, events: [...events.values()] };
@@ -171,27 +160,16 @@ export function reconcileSourceAvailability({
         sourceNames.size > 0 && retiredSourceNames.length === sourceNames.size,
     };
   });
-  const previousByAnchor = new Map(
-    preparedPrevious.map(({ event }) => [stableEventKey(event), event]),
+  const matcher = createOccurrenceMatcher(
+    preparedPrevious.map(({ event }) => event),
+    currentEvents,
   );
-  const currentAnchors = new Set();
+  const matchedPrevious = new Set();
   const traces = [];
   const events = currentEvents.map((incoming) => {
-    const prior =
-      previousByAnchor.get(stableEventKey(incoming)) ??
-      preparedPrevious
-        .map(({ event }) => event)
-        .find((event) => {
-          const oldIds = sourceIdentities(event),
-            newIds = sourceIdentities(incoming);
-          return (
-            [...oldIds].some((id) => newIds.has(id)) ||
-            (event.parentActivityId &&
-              event.parentActivityId === incoming.parentActivityId)
-          );
-        });
-    const event = reconcileActivityIdentity(prior, incoming);
-    currentAnchors.add(stableEventKey(event));
+    const prior = matcher.priorFor(incoming);
+    const event = reconcileActivityIdentity(prior, incoming, { matcher });
+    if (prior) matchedPrevious.add(prior);
     if (!prior) return event;
     const currentContributionIds = new Set(
       (event.sourceContributions ?? []).map(
@@ -256,7 +234,7 @@ export function reconcileSourceAvailability({
     retiredOnly,
     retiredSourceNames,
   } of preparedPrevious) {
-    if (currentAnchors.has(stableEventKey(previous))) continue;
+    if (matchedPrevious.has(previous)) continue;
     if (retiredOnly) {
       traces.push({
         eventId: stableEventKey(previous),
@@ -329,81 +307,18 @@ export function reconcileSourceAvailability({
   };
 }
 
-const occurrenceAliases = (event) =>
-  new Set(
-    [
-      event.id,
-      event.occurrenceId,
-      event.identityAnchor,
-      event.publishedEventId,
-      ...(event.sourceOccurrenceIds ?? []),
-    ].filter(Boolean),
-  );
-
-const scheduleAliases = (event) =>
-  new Set(
-    [
-      event.schedule?.start,
-      event.schedule?.end,
-      event.startsAt,
-      event.endsAt,
-      event.startDateTime,
-      event.endDateTime,
-      event.dateText,
-    ].filter(Boolean),
-  );
-
-const publishedEventMatchScore = (published, current) => {
-  const publishedAliases = occurrenceAliases(published);
-  if (
-    [...occurrenceAliases(current)].some((alias) => publishedAliases.has(alias))
-  )
-    return 100;
-  const publishedSources = sourceIdentities(published);
-  const related =
-    (published.parentActivityId &&
-      published.parentActivityId === current.parentActivityId) ||
-    [...sourceIdentities(current)].some((identity) =>
-      publishedSources.has(identity),
-    );
-  if (!related) return -1;
-  const publishedSchedule = scheduleAliases(published);
-  const currentSchedule = scheduleAliases(current);
-  const scheduleMatch = [...currentSchedule].some((value) =>
-    publishedSchedule.has(value),
-  );
-  if (publishedSchedule.size && currentSchedule.size && !scheduleMatch)
-    return -1;
-  const venueMatch =
-    normalizeVenue(published.venue) &&
-    normalizeVenue(published.venue) === normalizeVenue(current.venue);
-  if (!scheduleMatch && !venueMatch) return -1;
-  return 1 + (scheduleMatch ? 20 : 0) + (venueMatch ? 5 : 0);
-};
-
 export function reconcilePublishedLandmarks({ landmarks = [], events = [] }) {
   const removedEventIds = [];
   const records = landmarks.map((landmark) => {
-    const claimedCurrentIndexes = new Set();
+    const matcher = createOccurrenceMatcher(landmark.events ?? [], events);
     return {
       ...landmark,
       events: (landmark.events ?? []).flatMap((published) => {
-        let currentIndex = -1;
-        let currentScore = -1;
-        for (const [index, event] of events.entries()) {
-          if (claimedCurrentIndexes.has(index)) continue;
-          const score = publishedEventMatchScore(published, event);
-          if (score > currentScore) {
-            currentIndex = index;
-            currentScore = score;
-          }
-        }
-        const current = currentIndex >= 0 ? events[currentIndex] : null;
-        if (!current) {
+        const current = matcher.currentFor(published);
+        if (!current || !publishedMappingStillValid(published, current)) {
           removedEventIds.push(stableEventKey(published));
           return [];
         }
-        claimedCurrentIndexes.add(currentIndex);
         if (current.lifecycleState && current.lifecycleState !== "active") {
           removedEventIds.push(stableEventKey(published));
           return [];

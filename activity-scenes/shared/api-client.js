@@ -1,3 +1,5 @@
+import { withRequestDeadline } from "./request-deadline.js";
+
 export class ApiClientError extends Error {
   constructor(code, message, { status = 0, cause } = {}) {
     super(message, cause ? { cause } : undefined);
@@ -37,47 +39,56 @@ export async function requestJson(
   url,
   { fetchImpl = fetch, timeoutMs = 12_000, ...options } = {},
 ) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchImpl(url, {
-      ...options,
-      headers: {
-        Accept: "application/json",
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...options.headers,
+    return await withRequestDeadline(
+      async (signal) => {
+        const response = await fetchImpl(url, {
+          ...options,
+          headers: {
+            Accept: "application/json",
+            ...(options.body ? { "Content-Type": "application/json" } : {}),
+            ...options.headers,
+          },
+          credentials: "same-origin",
+          signal,
+        });
+        let payload;
+        try {
+          payload = await response.json();
+        } catch (cause) {
+          throw new ApiClientError(
+            "response_json_invalid",
+            "The service returned an unreadable response.",
+            { status: response.status, cause },
+          );
+        }
+        if (!response.ok && !payload?.error)
+          throw new ApiClientError("request_failed", "The request failed.", {
+            status: response.status,
+          });
+        return validateEnvelope(payload, response);
       },
-      credentials: "same-origin",
-      signal: options.signal ?? controller.signal,
-    });
-    let payload;
-    try {
-      payload = await response.json();
-    } catch (cause) {
-      throw new ApiClientError(
-        "response_json_invalid",
-        "The service returned an unreadable response.",
-        { status: response.status, cause },
-      );
-    }
-    if (!response.ok && !payload?.error)
-      throw new ApiClientError("request_failed", "The request failed.", {
-        status: response.status,
-      });
-    return validateEnvelope(payload, response);
+      { signal: options.signal, timeoutMs },
+    );
   } catch (error) {
     if (error instanceof ApiClientError) throw error;
-    if (error?.name === "AbortError")
+    if (error?.name === "TimeoutError")
       throw new ApiClientError("request_timeout", "The request timed out.", {
         cause: error,
       });
+    if (error?.name === "AbortError")
+      throw new ApiClientError(
+        "request_cancelled",
+        "The request was canceled.",
+        {
+          cause: error,
+        },
+      );
     throw new ApiClientError(
       "service_unavailable",
       "The service is unavailable.",
       { cause: error },
     );
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

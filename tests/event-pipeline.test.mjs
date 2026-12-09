@@ -11,7 +11,8 @@ import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
-import test from "node:test";
+import test, { after } from "node:test";
+import { fixtureRenderRelease } from "./helpers/render-base-fixture.mjs";
 import { Accessor, Document, NodeIO } from "@gltf-transform/core";
 
 import {
@@ -28,6 +29,7 @@ import {
   nextAction,
   parseManifest,
   progressResponse,
+  pristineSourceCachePath,
   readPipelineConfig,
   reconcileNormalizedVenueBranches,
   renderStatus,
@@ -55,6 +57,7 @@ import {
 } from "../scripts/reconcile-event-content.mjs";
 import { restorationTiles } from "../scripts/restore-poi-backgrounds.mjs";
 import { normalizeRun } from "../scripts/event-normalizer.mjs";
+import { computeVenueEvidenceHash } from "../scripts/lib/event-pipeline/evidence-hash.mjs";
 import {
   canonicalDetailUrl,
   classifyFixture,
@@ -113,6 +116,7 @@ import {
   summarizeEvidenceLevels,
 } from "../scripts/lib/event-pipeline/reporting.mjs";
 import { temporaryState } from "./helpers/baseline-fixtures.mjs";
+import { approvedIndexFixture } from "./helpers/approved-index-resolution-fixtures.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SCRIPT = resolve(ROOT, "scripts/event-pipeline.mjs");
@@ -132,6 +136,23 @@ if (
 const require = createRequire(import.meta.url);
 const { AdminRepository } = require("../scripts/lib/admin-repository.cjs");
 const { AdminService } = require("../scripts/lib/admin-service.cjs");
+
+// Generic CLI fixtures must never read or rebuild a developer's live index.
+// Scoped-proof tests supply their own explicit index; this default is a real
+// tiny legacy-shaped fixture, independent of any installed local geometry.
+const unitIndex = approvedIndexFixture({ after });
+const unitIndexDatabase = new (require("better-sqlite3"))(unitIndex.dbPath);
+unitIndexDatabase.exec(
+  "DELETE FROM metadata; UPDATE places SET source_id=gml_id, tags_json='{}'",
+);
+unitIndexDatabase.close();
+const originalVenueIndex = process.env.EVENT_PIPELINE_VENUE_INDEX;
+process.env.EVENT_PIPELINE_VENUE_INDEX = unitIndex.dbPath;
+after(() => {
+  if (originalVenueIndex === undefined)
+    delete process.env.EVENT_PIPELINE_VENUE_INDEX;
+  else process.env.EVENT_PIPELINE_VENUE_INDEX = originalVenueIndex;
+});
 
 test("pipeline browser verification uses a stable isolated strict-server port", () => {
   const first = browserVerificationEnvironment("run-alpha");
@@ -2973,12 +2994,12 @@ test("highlight success requires a tileset and every referenced tile on disk", (
   rmSync(root, { recursive: true, force: true });
 });
 
-test("POI extractor preserves exact GML identities when source tiles share a basename", async () => {
+test("POI extractor uses pristine raw sources rather than pruned optimized backgrounds and preserves duplicate basenames", async () => {
   const fixtureRoot = resolve(
       tmpdir(),
       `poi-extractor-fixture-${process.pid}-${Date.now()}`,
     ),
-    sourceCache = join(fixtureRoot, "source");
+    sourceCache = pristineSourceCachePath(fixtureRoot);
   const sourceTiles = ["tiles/1/0/0.b3dm", "tiles/2/0/0.b3dm"],
     publishRoot = join(fixtureRoot, "publish");
   const document = new Document(),
@@ -3038,6 +3059,17 @@ test("POI extractor preserves exact GML identities when source tiles share a bas
   };
   writeSourceTile(sourceTiles[0], "gml-1");
   writeSourceTile(sourceTiles[1], "gml-2");
+  for (const sourceTile of sourceTiles) {
+    const prunedBackground = join(
+      fixtureRoot,
+      sourceTile.replace(/^tiles\//, "optimized-tiles/"),
+    );
+    mkdirSync(dirname(prunedBackground), { recursive: true });
+    writeFileSync(
+      prunedBackground,
+      "published pruned background lacks target GML",
+    );
+  }
   const tilesetPath = join(fixtureRoot, "tileset.json"),
     registryPath = join(fixtureRoot, "registry.json");
   writeFileSync(
@@ -4526,10 +4558,29 @@ test(
       "export const APPROVED_POIS = [];\n",
     );
     writeFileSync(join(frontendRoot, "data/approved-landmarks.js"), "old\n");
+    const fixtureRender = {
+      asset: { version: "1.0" },
+      root: {
+        boundingVolume: { region: [0, 0, 1, 1, 0, 1] },
+        geometricError: 0,
+      },
+    };
+    const renderReleasePath = fixtureRenderRelease(frontendRoot, fixtureRender);
+    mkdirSync(join(frontendRoot, "optimized-tiles"), { recursive: true });
+    writeFileSync(
+      join(frontendRoot, "optimized-tiles/tileset.json"),
+      JSON.stringify(fixtureRender),
+    );
+    writeFileSync(
+      join(frontendRoot, "data/poi-source-identity-evidence.json"),
+      JSON.stringify({ records: [] }),
+    );
     const env = {
       ...process.env,
       EVENT_PIPELINE_OUTPUT_ROOT: outputRoot,
       EVENT_PIPELINE_FRONTEND_ROOT: frontendRoot,
+      EVENT_PIPELINE_ASSET_ROOT: frontendRoot,
+      EVENT_PIPELINE_RENDER_RELEASE: renderReleasePath,
       EVENT_PIPELINE_CURRENT_POIS: currentPoisPath,
       EVENT_PIPELINE_CURRENT_LANDMARKS: currentLandmarksPath,
     };
@@ -4729,6 +4780,46 @@ test("CLI frontend planner classifies unchanged geometry and events as no-op", (
 test("CLI reuses unchanged unresolved venue evidence without agent research", () => {
   const outputRoot = resolve(tmpdir(), `event-pipeline-cache-${process.pid}`),
     cachePath = join(outputRoot, "resolution-cache.json");
+  const events = [
+    { id: "event-a", address: null, coordinates: null, sources: [] },
+  ];
+  const evidenceHash = computeVenueEvidenceHash({
+    venue: "Moving Venue",
+    eventIds: ["event-a"],
+    events,
+    enrichmentRecords: [],
+    recoveryRecords: [],
+    deterministicRecoveryRecords: [],
+  });
+  const result = {
+    resolutionStatus: "not_mappable",
+    inputEventIds: ["old-id"],
+    evidenceInspected: ["official schedule"],
+    finalReason: "Venue moves",
+    cacheKey: "moving venue",
+    evidenceHash,
+    notMappableEvidence: {
+      reasonCode: "mobile_venue",
+      sourceUrls: ["https://example.com/official"],
+    },
+  };
+  mkdirSync(outputRoot, { recursive: true });
+  // Reusable evidence must exist before the immutable run baseline is captured.
+  writeFileSync(
+    cachePath,
+    JSON.stringify({
+      schemaVersion: "1.0",
+      entries: [
+        {
+          normalizedVenue: "moving venue",
+          cacheKey: "moving venue",
+          evidenceHash,
+          status: "not_mappable",
+          result,
+        },
+      ],
+    }),
+  );
   const env = {
     ...process.env,
     EVENT_PIPELINE_OUTPUT_ROOT: outputRoot,
@@ -4771,40 +4862,12 @@ test("CLI reuses unchanged unresolved venue evidence without agent research", ()
   mkdirSync(join(runDir, "normalized"), { recursive: true });
   writeFileSync(
     join(runDir, "normalized/events.json"),
-    JSON.stringify({
-      records: [
-        { id: "event-a", address: null, coordinates: null, sources: [] },
-      ],
-    }),
+    JSON.stringify({ records: events }),
   );
   writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
-  const evidenceHash = branchEvidenceHash(runDir, state.venues["venue-a"]);
-  const result = {
-    resolutionStatus: "not_mappable",
-    inputEventIds: ["old-id"],
-    evidenceInspected: ["official schedule"],
-    finalReason: "Venue moves",
-    cacheKey: "moving venue",
+  assert.equal(
+    branchEvidenceHash(runDir, state.venues["venue-a"]),
     evidenceHash,
-    notMappableEvidence: {
-      reasonCode: "mobile_venue",
-      sourceUrls: ["https://example.com/official"],
-    },
-  };
-  writeFileSync(
-    cachePath,
-    JSON.stringify({
-      schemaVersion: "1.0",
-      entries: [
-        {
-          normalizedVenue: "moving venue",
-          cacheKey: "moving venue",
-          evidenceHash,
-          status: "not_mappable",
-          result,
-        },
-      ],
-    }),
   );
   try {
     const reused = spawnSync(

@@ -149,7 +149,14 @@ function buildResultsPanel() {
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
   const list = element("div", "restaurant-results__list");
-  root.append(header, browse, freshness, status, list);
+  const retry = element(
+    "button",
+    "restaurant-results__retry",
+    "Try restaurant search again",
+  );
+  retry.type = "button";
+  retry.hidden = true;
+  root.append(header, browse, freshness, status, retry, list);
   document.body.appendChild(root);
   return {
     root,
@@ -161,12 +168,17 @@ function buildResultsPanel() {
     freshness,
     status,
     list,
+    retry,
   };
 }
 
 export function addRestaurantExplorer(
   map,
-  { fetchImpl = globalThis.fetch.bind(globalThis), dispatchAction = null } = {},
+  {
+    fetchImpl = globalThis.fetch.bind(globalThis),
+    dispatchAction = null,
+    requestTimeoutMs = 12_000,
+  } = {},
 ) {
   if (document.getElementById("restaurant-search-button"))
     return { finalize() {} };
@@ -201,7 +213,10 @@ export function addRestaurantExplorer(
   let candidateSourceStatus = "empty";
   let candidateSourceBbox = null;
   let pollTimer = null;
+  let dealController = null;
+  let dealGeneration = 0;
   let abortController = null;
+  const viewportCache = new Map();
   const stateListeners = new Set();
 
   function snapshotState() {
@@ -242,7 +257,14 @@ export function addRestaurantExplorer(
   }
   const unsubscribeDetailState = detail.subscribe(publishState);
 
+  const stopDealPolling = () => {
+    dealGeneration += 1;
+    clearTimeout(pollTimer);
+    dealController?.abort();
+    dealController = null;
+  };
   const setSelected = (id) => {
+    stopDealPolling();
     selectedId = id;
     restaurantMap.select(id);
     publishState();
@@ -355,17 +377,30 @@ export function addRestaurantExplorer(
       );
   };
 
-  const pollDeals = async (restaurant, panel) => {
-    clearTimeout(pollTimer);
-    if (selectedId !== restaurant.id) return;
+  const pollDeals = async (restaurant, panel, generation) => {
+    if (generation !== dealGeneration || selectedId !== restaurant.id) return;
+    const controller = new AbortController();
+    dealController = controller;
+    const current = () =>
+      generation === dealGeneration &&
+      selectedId === restaurant.id &&
+      !controller.signal.aborted;
     try {
-      const state = await requestDealStatus(fetchImpl, restaurant.id);
-      if (selectedId !== restaurant.id) return;
+      const state = await requestDealStatus(fetchImpl, restaurant.id, {
+        signal: controller.signal,
+      });
+      if (!current()) return;
       panel.renderDeals(state);
-      if (["idle", "pending"].includes(state.status))
-        pollTimer = setTimeout(() => pollDeals(restaurant, panel), 1000);
+      if (["idle", "pending", "queued", "running"].includes(state.status))
+        pollTimer = setTimeout(
+          () => pollDeals(restaurant, panel, generation),
+          1000,
+        );
     } catch (error) {
-      panel.renderDeals({ status: "error", error: error.message });
+      if (current())
+        panel.renderDeals({ status: "error", error: error.message });
+    } finally {
+      if (dealController === controller) dealController = null;
     }
   };
 
@@ -373,7 +408,7 @@ export function addRestaurantExplorer(
     setSelected(restaurant.id);
     focusMapLocation(map, restaurant, { duration: 500 });
     const panel = detail.open(restaurant, trigger, () => setSelected(null));
-    pollDeals(restaurant, panel);
+    pollDeals(restaurant, panel, dealGeneration);
   };
 
   const render = () => {
@@ -449,6 +484,7 @@ export function addRestaurantExplorer(
       button.classList.contains("is-loading") ||
       !ui.root.hidden;
     abortController?.abort();
+    abortController = null;
     clearTimeout(pollTimer);
     restaurants = [];
     visible = [];
@@ -463,6 +499,11 @@ export function addRestaurantExplorer(
     ui.list.replaceChildren();
     ui.root.hidden = true;
     ui.freshness.hidden = true;
+    ui.retry.hidden = true;
+    ui.root.removeAttribute("aria-busy");
+    button.disabled = false;
+    button.classList.remove("is-loading");
+    button.setAttribute("aria-label", "Find restaurants in this area");
     button.setAttribute("aria-expanded", "false");
     restaurantMap.clear();
     document.body.dataset.restaurantCount = "0";
@@ -479,12 +520,41 @@ export function addRestaurantExplorer(
     button.disabled = true;
     button.classList.add("is-loading");
     button.setAttribute("aria-label", "Searching for restaurants in this area");
-    if (!restaurants.length) ui.root.hidden = true;
+    let cached = null;
     try {
       const searchArea = restaurantSearchArea(map);
-      envelope = await requestRestaurants(fetchImpl, searchArea.bbox, {
+      cached = viewportCache.get(searchArea.bbox);
+      restaurants = cached?.restaurants ?? [];
+      envelope = cached?.envelope ?? null;
+      activeCategory = "all";
+      activeCuisine = "all";
+      ui.search.value = "";
+      candidateSourceBbox = searchArea.bbox;
+      candidateSourceStatus = cached ? "stale" : "empty";
+      render();
+      ui.root.hidden = false;
+      ui.root.setAttribute("aria-busy", "true");
+      ui.retry.hidden = true;
+      ui.status.textContent = cached
+        ? "Updating saved restaurants…"
+        : "Finding restaurants in this area…";
+      ui.status.hidden = false;
+      button.setAttribute("aria-expanded", "true");
+      const response = await requestRestaurants(fetchImpl, searchArea.bbox, {
         signal: requestController.signal,
+        timeoutMs: requestTimeoutMs,
       });
+      if (
+        abortController !== requestController ||
+        requestController.signal.aborted
+      )
+        return;
+      if (
+        !["success", "complete"].includes(response.status) &&
+        !(response.stale && response.restaurants.length)
+      )
+        throw new Error("Restaurant data is temporarily unavailable.");
+      envelope = response;
       restaurants = envelope.restaurants.filter((restaurant) =>
         searchArea.contains(restaurant),
       );
@@ -497,31 +567,53 @@ export function addRestaurantExplorer(
       activeCategory = "all";
       activeCuisine = "all";
       ui.search.value = "";
-      ui.freshness.textContent = "";
-      ui.freshness.hidden = true;
+      viewportCache.delete(searchArea.bbox);
+      viewportCache.set(searchArea.bbox, { restaurants, envelope });
+      if (viewportCache.size > 8)
+        viewportCache.delete(viewportCache.keys().next().value);
+      ui.freshness.textContent = envelope.stale
+        ? "Showing saved restaurant information. Live data may be out of date."
+        : "";
+      ui.freshness.hidden = !envelope.stale;
       render();
       ui.root.hidden = false;
       button.setAttribute("aria-expanded", "true");
       document.body.dataset.restaurantCount = String(restaurants.length);
       publishState();
     } catch (error) {
-      if (error.name === "AbortError") return;
-      restaurants = [];
-      candidateSourceStatus = "unavailable";
-      restaurantMap.clear();
-      ui.status.textContent = error.message;
+      if (
+        abortController !== requestController ||
+        requestController.signal.aborted ||
+        error.name === "AbortError"
+      )
+        return;
+      candidateSourceStatus = cached ? "stale" : "unavailable";
+      ui.status.textContent =
+        error.name === "TimeoutError"
+          ? "Restaurant search took too long. Try again."
+          : "Restaurants could not be updated. Try again.";
       ui.status.hidden = false;
+      ui.retry.hidden = false;
+      ui.freshness.textContent = cached
+        ? "Showing saved results for this area."
+        : "";
+      ui.freshness.hidden = !cached;
       ui.root.hidden = false;
       button.setAttribute("aria-expanded", "true");
       publishState();
     } finally {
       if (abortController === requestController) {
+        ui.root.removeAttribute("aria-busy");
         button.disabled = false;
         button.classList.remove("is-loading");
         button.setAttribute("aria-label", "Find restaurants in this area");
       }
     }
   };
+  ui.retry.addEventListener(
+    "click",
+    () => void dispatchDirect("restaurant.searchviewport"),
+  );
 
   const selectCandidateInternal = (candidateId) => {
     const id = String(candidateId || "").replace(/^restaurant:/, "");
@@ -664,7 +756,7 @@ export function addRestaurantExplorer(
     finalize() {
       stopWatchingOverlays();
       abortController?.abort();
-      clearTimeout(pollTimer);
+      stopDealPolling();
       unsubscribeDetailState();
       detail.destroy();
       stateListeners.clear();

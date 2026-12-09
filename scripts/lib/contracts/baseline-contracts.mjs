@@ -1,3 +1,5 @@
+import snapshotGeometryContract from "../snapshot-geometry-contract.cjs";
+
 const VERSION = "1.0";
 const HASH = /^[a-f0-9]{64}$/i;
 const REVIEW_STATUSES = new Set([
@@ -325,6 +327,7 @@ export function validateApprovedSnapshot(value, { now = null } = {}) {
       pathIsUnsafe(snapshot.internalEventsRef))
   )
     fail("snapshot_reference_invalid", "Invalid internalEventsRef");
+  snapshotGeometryContract.validateSnapshotGeometryReferences(snapshot);
   hash(snapshot.contentHash, "snapshot_content_hash_invalid");
   if (
     snapshot.previousSnapshotId !== null &&

@@ -7,6 +7,11 @@ import { KHRDracoMeshCompression } from "@gltf-transform/extensions";
 import { prune } from "@gltf-transform/functions";
 import draco3d from "draco3dgltf";
 import { APPROVED_POIS } from "../data/approved-pois.js";
+import { publishDisposableGeometryFile } from "./lib/geometry-file-copy.mjs";
+import {
+  readSourceTileHierarchy,
+  sourceHierarchyPath,
+} from "./lib/source-tile-hierarchy.mjs";
 
 const TILESET_ROOT =
   "https://www.onemap.gov.sg/omapi/tilesets/sg_noterrain_tiles/";
@@ -23,7 +28,7 @@ const SOURCE_CACHE_DIR = path.resolve(
   argument("source-cache", "public/poi-tiles/source"),
 );
 const SOURCE_TILESET_PATH = path.resolve(
-  argument("source-tileset", "optimized-tiles/tileset.json"),
+  argument("source-tileset", sourceHierarchyPath(".")),
 );
 const STAGING_DIR = path.resolve(
   argument("work-root", path.join("tmp", `poi-extraction-${process.pid}`)),
@@ -462,10 +467,15 @@ const sameValues = (left, right) =>
 
 function publishFile(stagedPath, destination) {
   fs.mkdirSync(path.dirname(destination), { recursive: true });
-  const temporary = `${destination}.next-${process.pid}`;
-  fs.copyFileSync(stagedPath, temporary);
-  fs.renameSync(temporary, destination);
+  publishDisposableGeometryFile(stagedPath, destination);
 }
+
+const allSourceTiles = new Set(POIS.flatMap((poi) => Object.keys(poi.tiles)));
+// Resolve the complete pristine hierarchy before decoding, fetching or writing.
+const { tileset: sourceTileset } = readSourceTileHierarchy(
+  SOURCE_TILESET_PATH,
+  allSourceTiles,
+);
 
 const decoder = await draco3d.createDecoderModule();
 const encoder = await draco3d.createEncoderModule();
@@ -476,8 +486,6 @@ const io = new NodeIO()
     "draco3d.encoder": encoder,
   });
 
-const sourceTileset = JSON.parse(fs.readFileSync(SOURCE_TILESET_PATH, "utf8"));
-const allSourceTiles = new Set(POIS.flatMap((poi) => Object.keys(poi.tiles)));
 for (const sourceTile of allSourceTiles) await preserveSourceTile(sourceTile);
 fs.rmSync(STAGING_DIR, { recursive: true, force: true });
 fs.mkdirSync(STAGING_DIR, { recursive: true });

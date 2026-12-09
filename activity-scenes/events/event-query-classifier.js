@@ -92,7 +92,11 @@ const categoryAliases = (option) => {
   return [first, first.endsWith("s") ? first.slice(0, -1) : `${first}s`];
 };
 
-export function classifyEventQuery(value, catalog) {
+export function classifyEventQuery(
+  value,
+  catalog,
+  { allowImplicitKeywords = false } = {},
+) {
   const sourceText = String(value ?? "")
     .slice(0, MAX_QUERY_LENGTH)
     .trim();
@@ -222,7 +226,22 @@ export function classifyEventQuery(value, catalog) {
         .replace(CONNECTORS, "")
         .replace(/\s+/g, " ")
         .trim()
-    : "";
+    : allowImplicitKeywords
+      ? residualQuery
+      : "";
+  if (
+    allowImplicitKeywords &&
+    matches.length &&
+    /^(?:please\s+)?(?:find|search|show)(?:\s+me)?\s+/i.test(sourceText)
+  ) {
+    residualQuery = residualQuery
+      .replace(/^(?:please\s+)?(?:find|search|show)(?:\s+me)?\s+/i, "")
+      .replace(
+        /^(?:(?:near|around|at|in|on|for|within|priced|costing)\b\s*)+/i,
+        "",
+      )
+      .trim();
+  }
 
   return { sourceText, matches, residualQuery, ambiguous };
 }

@@ -53,6 +53,48 @@ test("preserves only explicitly requested event keyword searches", () => {
   assert.equal(result.residualQuery, "romantic");
 });
 
+test("typed searches preserve ordinary names and unmatched words with structured facets", () => {
+  const typed = { allowImplicitKeywords: true };
+  assert.equal(
+    classifyEventQuery("Morgan Jay", catalog, typed).residualQuery,
+    "Morgan Jay",
+  );
+  const result = classifyEventQuery(
+    "romantic exhibitions this weekend",
+    catalog,
+    typed,
+  );
+  assert.equal(result.residualQuery, "romantic");
+  assert.deepEqual(
+    result.matches.map(({ optionId }) => optionId),
+    ["what:exhibitions", "when:this-weekend"],
+  );
+  assert.equal(classifyEventQuery("Morgan Jay", catalog).residualQuery, "");
+});
+
+test("typed structured requests remove leftover command connectors while preserving title words", () => {
+  assert.equal(
+    classifyEventQuery(
+      "Find workshops this weekend near Esplanade under $25 romantic",
+      catalog,
+      { allowImplicitKeywords: true },
+    ).residualQuery,
+    "romantic",
+  );
+  assert.equal(
+    classifyEventQuery("Find The Show exhibitions", catalog, {
+      allowImplicitKeywords: true,
+    }).residualQuery,
+    "The Show",
+  );
+  assert.equal(
+    classifyEventQuery("Finding Moon exhibitions", catalog, {
+      allowImplicitKeywords: true,
+    }).residualQuery,
+    "Finding Moon",
+  );
+});
+
 test("ignores non-allowlisted request wording instead of turning it into a query", () => {
   const result = classifyEventQuery(
     "Can you find me free events to do over the weekend?",

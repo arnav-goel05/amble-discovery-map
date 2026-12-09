@@ -65,6 +65,44 @@ test("ordinary CI rejects production hydration, remote inventory, and deployment
   }
 });
 
+test("CI and release require a full dependency audit without development omissions", () => {
+  for (const workflow of ["ci", "release"]) {
+    const inputs = clone();
+    inputs[workflow] = inputs[workflow].replaceAll(
+      "security:audit",
+      "removed-security-gate",
+    );
+    assert.throws(() => validateCiCdPolicy(inputs), /missing/);
+  }
+  const inputs = clone();
+  inputs.packageJson.scripts["security:audit"] += " --omit=dev";
+  assert.throws(() => validateCiCdPolicy(inputs), /suppression/);
+  const withoutExploitTests = clone();
+  withoutExploitTests.packageJson.scripts["test:reliability:ci"] =
+    withoutExploitTests.packageJson.scripts["test:reliability:ci"].replace(
+      "tests/development-tool-security.spec.mjs",
+      "removed-security-tests",
+    );
+  assert.throws(
+    () => validateCiCdPolicy(withoutExploitTests),
+    /critical dependency browser regressions/,
+  );
+});
+
+test("quality and release cannot omit isolated reliability or enforced performance gates", () => {
+  for (const workflow of ["ci", "release"]) {
+    for (const command of ["test:reliability:ci", "benchmark:quality"]) {
+      const inputs = clone();
+      inputs[workflow] = inputs[workflow].replaceAll(command, "removed-gate");
+      assert.throws(() => validateCiCdPolicy(inputs), /missing/);
+    }
+  }
+  const inputs = clone();
+  inputs.packageJson.scripts["benchmark:quality"] +=
+    " --url https://example.test";
+  assert.throws(() => validateCiCdPolicy(inputs), /local-only target/);
+});
+
 test("Cloudflare deployment cannot repeat release-only remote geometry verification", () => {
   const inputs = clone();
   inputs.packageJson.scripts["cloudflare:cloud:deploy"] =

@@ -11,6 +11,35 @@ import {
 } from "./rendered-adapter-utils.mjs";
 import { normalizeSchedule } from "./activity-policy.mjs";
 
+// Only the publisher-verified Singapore migration is equivalent. Keep legacy
+// identity keys, while capture URLs and provenance retain the actual new host.
+function singaporePath(value) {
+  const url = new URL(value);
+  if (url.hostname === "www.timeout.sg")
+    return "/singapore" + (url.pathname === "/" ? "" : url.pathname);
+  if (
+    ["www.timeout.com", "timeout.com"].includes(url.hostname) &&
+    /^\/singapore(?:\/|$)/.test(url.pathname)
+  )
+    return url.pathname;
+  return null;
+}
+function observedDetailUrl(value, baseUrl, pattern) {
+  const url = new URL(canonicalRenderedUrl(new URL(value, baseUrl).href));
+  const legacyPath = singaporePath(url.href);
+  if (!legacyPath || !pattern.test(legacyPath)) return null;
+  return url.href;
+}
+function identityUrl(value) {
+  const url = new URL(canonicalRenderedUrl(value));
+  const legacyPath = singaporePath(url.href);
+  if (!legacyPath)
+    throw new Error("Unapproved Time Out Singapore identity host/path");
+  url.hostname = "www.timeout.com";
+  url.pathname = legacyPath;
+  return url.href;
+}
+
 const MONTH =
   "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
 const DATE = `\\d{1,2}\\s+${MONTH}\\s+20\\d{2}`;
@@ -19,27 +48,27 @@ const MONTH_FIRST_DATE = `${MONTH}\\s+\\d{1,2},?\\s+20\\d{2}`;
 const SURFACES = [
   {
     key: "hotlist",
-    path: /\/singapore\/things-to-do\/the-time-out-singapore-hotlist$/,
+    path: /^\/singapore\/things-to-do\/the-time-out-singapore-hotlist$/,
     heading: /^Best events in Singapore this week$/i,
   },
   {
     key: "weekend",
-    path: /\/singapore\/things-to-do\/things-to-do-in-singapore-this-weekend$/,
+    path: /^\/singapore\/things-to-do\/things-to-do-in-singapore-this-weekend$/,
     heading: /^What['’]s on in Singapore this weekend$/i,
   },
   {
     key: "month",
-    path: /\/singapore\/things-to-do\/the-best-things-to-do-in-singapore-in-[a-z]+$/,
+    path: /^\/singapore\/things-to-do\/the-best-things-to-do-in-singapore-in-[a-z]+$/,
     heading: /^[A-Z][a-z]+['’]s best activities$/i,
   },
   {
     key: "art",
-    path: /\/singapore\/art\/the-best-art-exhibitions-in-singapore$/,
+    path: /^\/singapore\/art\/the-best-art-exhibitions-in-singapore$/,
     heading: /^Best art exhibitions in Singapore$/i,
   },
   {
     key: "concerts",
-    path: /\/singapore\/music\/upcoming-concerts-in-singapore$/,
+    path: /^\/singapore\/music\/upcoming-concerts-in-singapore$/,
     heading: /^What['’]s in 20\d{2}$/i,
   },
 ];
@@ -63,7 +92,8 @@ function attribute(tag, name) {
 }
 
 function surfaceFor(url) {
-  const path = new URL(url).pathname;
+  const path = singaporePath(url);
+  if (!path) return null;
   return SURFACES.find((surface) => surface.path.test(path)) ?? null;
 }
 
@@ -139,13 +169,12 @@ function structuredSurfaceCards(result, source, baseUrl, surface) {
     if (!title || !Number.isInteger(ordinal) || !href) continue;
     let url;
     try {
-      url = canonicalRenderedUrl(new URL(decodeHtml(href), baseUrl).href);
-      const parsed = new URL(url);
-      if (
-        parsed.hostname !== new URL(baseUrl).hostname ||
-        !new RegExp(source.listing.detailPathPattern).test(parsed.pathname)
-      )
-        continue;
+      url = observedDetailUrl(
+        decodeHtml(href),
+        baseUrl,
+        new RegExp(source.listing.detailPathPattern),
+      );
+      if (!url) continue;
     } catch {
       continue;
     }
@@ -192,11 +221,8 @@ function semanticSurfaceCards(result, source, baseUrl, surface) {
     )
     .map((url) => {
       try {
-        const value = canonicalRenderedUrl(new URL(url, base).href),
-          parsed = new URL(value);
-        return parsed.hostname === base.hostname &&
-          pattern.test(parsed.pathname) &&
-          value !== canonicalRenderedUrl(base.href)
+        const value = observedDetailUrl(url, base.href, pattern);
+        return value && value !== canonicalRenderedUrl(base.href)
           ? value
           : null;
       } catch {
@@ -240,14 +266,31 @@ function surfaceCards(result, source, baseUrl, surface) {
     : semanticSurfaceCards(result, source, baseUrl, surface);
 }
 
-function currentMonthRoute(result, source, baseUrl) {
+function currentMonthPath(url, runWindow) {
+  const instant = Date.parse(runWindow?.start ?? "");
+  if (!Number.isFinite(instant)) return false;
+  const month = new Intl.DateTimeFormat("en-SG", {
+    timeZone: "Asia/Singapore",
+    month: "long",
+  })
+    .format(new Date(instant))
+    .toLowerCase();
+  return (
+    singaporePath(url)?.endsWith(
+      `/the-best-things-to-do-in-singapore-in-${month}`,
+    ) === true
+  );
+}
+function currentMonthRoute(result, source, baseUrl, runWindow) {
   const base = new URL(baseUrl),
     pattern = new RegExp(source.listing.monthlyPathPattern);
   const candidates = renderedDocument(result).links.flatMap((link) => {
     try {
       const url = canonicalRenderedUrl(new URL(link.url, base).href),
         parsed = new URL(url);
-      return parsed.hostname === base.hostname && pattern.test(parsed.pathname)
+      return singaporePath(parsed.href) &&
+        pattern.test(singaporePath(parsed.href)) &&
+        currentMonthPath(parsed.href, runWindow)
         ? [{ url, labelled: /^this month$/i.test(clean(link.text) ?? "") }]
         : [];
     } catch {
@@ -455,9 +498,10 @@ function enrichDetail(result, listingRecord) {
 
 export const timeOutSingaporeAdapter = {
   id: "time-out-singapore-discovery-v1",
-  listing(result, source, url = source.listing.url) {
-    if (new URL(url).pathname === "/singapore") {
-      const listingUrls = currentMonthRoute(result, source, url);
+  listing(result, source, url = source.listing.url, { runWindow } = {}) {
+    url = renderedDocument(result).finalUrl ?? url;
+    if (singaporePath(url) === "/singapore") {
+      const listingUrls = currentMonthRoute(result, source, url, runWindow);
       return {
         detailUrls: [],
         detailItems: [],
@@ -474,7 +518,10 @@ export const timeOutSingaporeAdapter = {
       };
     }
     const surface = surfaceFor(url);
-    if (!surface)
+    if (
+      !surface ||
+      (surface.key === "month" && !currentMonthPath(url, runWindow))
+    )
       return {
         detailUrls: [],
         detailItems: [],
@@ -518,6 +565,7 @@ export const timeOutSingaporeAdapter = {
           ],
         ]),
     });
+    parsed.discoveryRecordId = `${source.adapterId}:${identityUrl(detailUrl)}`;
     parsed.claims.dateText = clean(enriched.document.fields.Date) ?? null;
     parsed.claims.timeText = clean(enriched.document.fields.Time) ?? null;
     parsed.claims.venue = clean(enriched.document.fields.Venue) ?? null;
@@ -533,7 +581,7 @@ export const timeOutSingaporeAdapter = {
         start: parsed.performances[0]?.startDateTime ?? null,
         end: parsed.performances[0]?.endDateTime ?? null,
         sessionRefs: parsed.performances.map(
-          (_, index) => `${detailUrl}#session-${index + 1}`,
+          (_, index) => `${identityUrl(detailUrl)}#session-${index + 1}`,
         ),
         displayText: clean(
           [parsed.claims.dateText, parsed.claims.timeText]

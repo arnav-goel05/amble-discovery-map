@@ -1,6 +1,7 @@
 const INTRO_ID = "experience-intro";
 const DEFAULT_POLL_INTERVAL_MS = 120;
 const DEFAULT_READY_SETTLE_MS = 0;
+const DEFAULT_LOADING_TIMEOUT_MS = 15_000;
 
 function createMarkup() {
   const root = document.createElement("div");
@@ -32,10 +33,7 @@ function createMarkup() {
 
 export function isInitialSceneReady(dataset = document.body.dataset) {
   return (
-    dataset.mapLoaded === "true" &&
-    dataset.buildingsLayerStarted === "true" &&
-    dataset.tilesetLoaded === "true" &&
-    dataset.backgroundViewLoaded === "true"
+    dataset.mapLoaded === "true" && dataset.landmarkEventPills === "mounted"
   );
 }
 
@@ -49,6 +47,7 @@ export function createExperienceIntro({
   skip = false,
   pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
   readySettleMs = DEFAULT_READY_SETTLE_MS,
+  loadingTimeoutMs = DEFAULT_LOADING_TIMEOUT_MS,
   sceneReady = () => isInitialSceneReady(),
   sceneFailure = () => getInitialSceneFailure(),
   onEnter = () => {},
@@ -76,6 +75,7 @@ export function createExperienceIntro({
   let failed = false;
   let dismissed = false;
   let sceneReadySince = null;
+  const waitingSince = performance.now();
 
   document.body.dataset.experienceIntro = "loading";
   root.focus({ preventScroll: true });
@@ -90,6 +90,8 @@ export function createExperienceIntro({
     ready = true;
     stopWaiting();
     document.body.dataset.experienceIntro = "ready";
+    document.body.dataset.interfaceUsableAt = String(performance.now());
+    document.body.dataset.interfaceUsable = "true";
     root.dataset.readyReason = reason;
     button.textContent = "Let's explore";
     loading.hidden = true;
@@ -111,6 +113,10 @@ export function createExperienceIntro({
     button.hidden = true;
     button.disabled = true;
     errorMessage.hidden = false;
+    errorMessage.querySelector("span").textContent =
+      reason === "webgl2_unavailable"
+        ? "The 3D map needs WebGL2 graphics. Use a modern browser with hardware acceleration enabled, then try again after changing your settings."
+        : "Singapore couldn't finish loading. Check your connection and try again.";
     root.classList.add("is-error");
     requestAnimationFrame(() => retryButton.focus({ preventScroll: true }));
     return true;
@@ -128,6 +134,8 @@ export function createExperienceIntro({
         reveal("scene-ready");
     } else {
       sceneReadySince = null;
+      if (performance.now() - waitingSince >= loadingTimeoutMs)
+        showFailure("interface_loading_timeout");
     }
   };
 

@@ -33,7 +33,7 @@ const model = createEventDiscoveryModel([{
   id: "museum",
   label: "National Museum of Singapore",
   events: [activity],
-}]);
+}], { now: () => Date.parse("2026-07-25T04:00:00.000Z") });
 const on27 = model.filter({ dateStart: "2026-07-27", dateEnd: "2026-07-27" });
 const on02 = model.filter({ dateStart: "2026-08-02", dateEnd: "2026-08-02" });
 process.stdout.write(JSON.stringify({

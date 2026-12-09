@@ -116,9 +116,9 @@ export function createAssistantView({
   if (searchBuilder) {
     shell.classList.add("assistant-shell--in-search");
     shell.dataset.placement = "search";
-    searchBuilder.append(shell);
+    if (voiceUiEnabled) searchBuilder.append(shell);
   } else {
-    document.body.append(shell);
+    if (voiceUiEnabled) document.body.append(shell);
   }
   const comparisonAreaIds = new Set();
   let voiceMode = "stopped";

@@ -14,6 +14,11 @@ import {
 import { preferAuthoritativeRecovery } from "./lib/location-evidence.mjs";
 import { computeVenueEvidenceHash } from "./lib/event-pipeline/evidence-hash.mjs";
 import { revalidateAdminApprovedCandidate } from "./lib/admin-approved-resolution.mjs";
+import { approvedScopeResolution } from "./lib/approved-index-resolution.mjs";
+import {
+  readOneMapIndexCoverage,
+  assertOneMapIndexCoverageCurrent,
+} from "./lib/onemap-index-coverage.mjs";
 const require = createRequire(import.meta.url);
 const Database = require("better-sqlite3");
 const { AdminRepository } = require("./lib/admin-repository.cjs");
@@ -34,10 +39,23 @@ const outputRoot = process.env.EVENT_PIPELINE_OUTPUT_ROOT
   ? path.resolve(process.env.EVENT_PIPELINE_OUTPUT_ROOT)
   : path.join(ROOT, "outputs/event-pipeline");
 const runDir = path.join(outputRoot, runId);
-const db = new Database(
-  path.resolve(ROOT, value("db", "outputs/local-venue-index/venues.sqlite")),
-  { readonly: true },
+const dbPath = path.resolve(
+  ROOT,
+  value(
+    "db",
+    process.env.EVENT_PIPELINE_VENUE_INDEX ||
+      "outputs/local-venue-index/venues.sqlite",
+  ),
 );
+const db = new Database(dbPath, { readonly: true });
+const assetRoot = process.env.EVENT_PIPELINE_ASSET_ROOT
+  ? path.resolve(process.env.EVENT_PIPELINE_ASSET_ROOT)
+  : ROOT;
+const indexCoverage = readOneMapIndexCoverage({
+  dbPath,
+  evidencePath: path.join(assetRoot, "data/poi-source-identity-evidence.json"),
+  canonicalRoot: path.join(assetRoot, "public/poi-tiles/source"),
+});
 const state = JSON.parse(
   fs.readFileSync(path.join(runDir, "orchestrator-state.json"), "utf8"),
 );
@@ -76,7 +94,12 @@ const enrichmentRecords = [...enrichmentByEvent.values()];
 const recoveryRecords = [...recoveryByVenue.values()];
 const deterministicRecoveryRecords = [...deterministicRecoveryByVenue.values()];
 const aliases = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "data/venue-alias-registry.json"), "utf8"),
+  fs.readFileSync(
+    process.env.EVENT_PIPELINE_ALIAS_REGISTRY
+      ? path.resolve(process.env.EVENT_PIPELINE_ALIAS_REGISTRY)
+      : path.join(ROOT, "data/venue-alias-registry.json"),
+    "utf8",
+  ),
 ).entries;
 const aliasMap = new Map(
   aliases
@@ -89,7 +112,7 @@ const adminDatabasePath = process.env.ADMIN_DATABASE_PATH
     ? path.join(outputRoot, "admin.sqlite")
     : path.join(ROOT, "outputs/admin/admin.sqlite");
 let adminProposals = [];
-if (fs.existsSync(adminDatabasePath)) {
+if (!indexCoverage && fs.existsSync(adminDatabasePath)) {
   const repository = new AdminRepository({ databasePath: adminDatabasePath });
   try {
     adminProposals = new AdminService({
@@ -451,6 +474,17 @@ function exactOneMapCandidates(venue) {
   return groupExactOneMapRows(rows, cleanTilePath);
 }
 
+function venueBranchEvidenceHash(branch) {
+  return computeVenueEvidenceHash({
+    venue: branch.venue,
+    eventIds: branch.eventIds,
+    events: normalizedEvents,
+    enrichmentRecords,
+    recoveryRecords,
+    deterministicRecoveryRecords,
+  });
+}
+
 const results = [];
 for (const [venueId, branch] of Object.entries(state.venues)) {
   if (
@@ -462,6 +496,19 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
   )
     continue;
   const alias = aliasMap.get(normalize(branch.venue));
+  if (indexCoverage) {
+    results.push({
+      ...approvedScopeResolution({
+        db,
+        alias,
+        venueId,
+        branch,
+        coverage: indexCoverage,
+      }),
+      branchEvidenceHash: venueBranchEvidenceHash(branch),
+    });
+    continue;
+  }
   const exactCandidates = exactOneMapCandidates(branch.venue);
   const exactBuilding =
     exactCandidates.length === 1 ? exactCandidates[0] : null;
@@ -558,14 +605,7 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
     .sort((a, b) => b.score - a.score || a.distanceMeters - b.distanceMeters);
   const best = ranked[0] || null,
     second = ranked[1] || null;
-  const evidenceHash = computeVenueEvidenceHash({
-    venue: branch.venue,
-    eventIds: branch.eventIds,
-    events: normalizedEvents,
-    enrichmentRecords,
-    recoveryRecords,
-    deterministicRecoveryRecords,
-  });
+  const evidenceHash = venueBranchEvidenceHash(branch);
   const currentCandidates = [
     ...new Map(
       [...ranked, ...exactCandidates].map((candidate) => [
@@ -713,11 +753,18 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
   });
 }
 const existingPath = path.join(runDir, "local-venue-resolution.json");
+if (indexCoverage) assertOneMapIndexCoverageCurrent(indexCoverage);
 const mergedResults =
   onlyIds.size && fs.existsSync(existingPath)
     ? [
         ...JSON.parse(fs.readFileSync(existingPath, "utf8")).results.filter(
-          (row) => !onlyIds.has(row.venueId),
+          (row) =>
+            !onlyIds.has(row.venueId) &&
+            (!indexCoverage ||
+              (row.coverage?.fingerprint === indexCoverage.fingerprint &&
+                state.venues[row.venueId] &&
+                row.branchEvidenceHash ===
+                  venueBranchEvidenceHash(state.venues[row.venueId]))),
         ),
         ...results,
       ]
@@ -735,6 +782,7 @@ const output = {
   schemaVersion: "1.0",
   runId,
   generatedAt: new Date().toISOString(),
+  ...(indexCoverage ? { coverage: indexCoverage } : {}),
   summary,
   results: mergedResults,
 };

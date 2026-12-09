@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "rateCardMaxAgeDays": 90,
+  "plans": {
+    "openaiVoice": null,
+    "cloudflare": null,
+    "carto": null,
+    "tinyfish": null
+  },
+  "freeAllowances": {
+    "openaiVoice": null,
+    "cloudflare": null,
+    "carto": null,
+    "tinyfish": null
+  },
+  "alertThresholds": {
+    "openaiVoice": {
+      "currency": "USD",
+      "estimatedExposure": 8
+    },
+    "cloudflare": null,
+    "carto": null,
+    "tinyfish": null
+  }
+}

@@ -1,5 +1,66 @@
 # Frontend performance baseline
 
+## November reliability verification
+
+The November 2026 fixes separate first usable interface from complete 3D refinement.
+The intro waits for the map and discovery controls, with a 15-second failure state.
+Slow geometry remains eligible to refine at full quality and displays a nonblocking
+notice after 15 seconds; geographic context fetch/JSON decoding has a six-second
+deadline and visible unavailable feedback. Ordinary development uses hosted geometry
+without a rebuild. These bounds are recovery behavior, not successful-load guarantees.
+
+Same-process real-catalogue measurements (566 activities, 12,006 sessions, 136 landmarks,
+fixed clock) reduced construction from 273.7 to 42.8 ms, first broad filtering from
+305.5 to 92.7 ms, and repeated filtering from 269.2 to 22.9 ms. Canonical projections
+are cached without changing source records or session identities.
+
+Exact compact delivery reduces discovery-area JSON from 5,948,005 to 2,476,712 bytes
+and transit JSON from 380,712 to 204,020 bytes, preserving every coordinate/property.
+Immutable R2 releases use explicit edge caching; conditional/range requests retain
+HTTP semantics. Large production manifests and end-user network conditions still
+need live measurements after an authorized release.
+
+`npm run benchmark:quality` enforces
+`config/frontend-performance-fixture-budgets.json` in ordinary CI and the exact-SHA
+release gate. The final isolated capture on 15 November 2026 used the patched
+MapLibre 6.4.1/textures 4.5.4 tree plus the Vite 8.1.7 development-tool updates
+(Miniflare-scoped Undici 7.30.2 and sharp 0.35.5). WebGL2 antialiasing and strict
+budgets remained unchanged. All **40/40** budget comparisons and both scenario gates passed.
+
+| Local fixture profile | Usable interface | Movement FPS | Used JS heap | Observed development transfer |
+| --------------------- | ---------------: | -----------: | -----------: | ----------------------------: |
+| Desktop cold          |         882.5 ms |         30.6 |    117.7 MiB |                      20.4 MiB |
+| Desktop warm          |         184.0 ms |         31.3 |    117.9 MiB |                           0 B |
+| Wide area cold        |         748.7 ms |         18.0 |    104.9 MiB |                      20.4 MiB |
+| Map context cold      |         891.7 ms |         28.2 |    107.0 MiB |                      20.4 MiB |
+
+The worst long task was **308 ms**. Every profile reported zero browser errors,
+zero external requests and full settled geometry quality restored at background
+screen-space error 8 and highlighted error 4. Evidence is retained in ignored
+`outputs/performance-baseline/ci-fixture/baseline.json` and `baseline.md`. The prior
+capture is preserved in ignored
+`outputs/performance-baseline/pre-dev-advisory-remediation/` for comparison.
+
+These measurements use an offline compact geometry fixture and a Vite development
+server, not production 3D data, compressed production bundle transfer, or real-phone
+performance. Budgets remain 5 seconds usable startup, 1 second worst task, 256 MiB
+heap and at least 10 motion FPS, with separate payload and frame-time limits.
+
+The runner waits for actual usable readiness, records scenario setup separately,
+primes warm runs through completed refinement, checks settled quality restoration,
+and preserves incremental/failure evidence in private ignored output directories.
+`npm run test:reliability:ci` adds mocked loading/retry/race, event identity, typed
+search, expiry and intro checks to the same gates. Neither command calls providers
+or deploys. Fixture results do not replace release-only production geometry checks.
+
+Diagnostics retain up to 5,000 resource entries via an observer, with explicit dropped
+counts. Source milestone timestamps avoid one-second sampling error where available;
+fallback samples are labelled. Cached body bytes and unknown timing entries are
+distinct from observed network transfer. No browser byte count represents a provider
+bill. Maximum event duration is labelled as such; CLS uses session windows.
+
+## Historical full-geometry measurements
+
 Measurements were captured on 2026-07-14 on Apple Silicon macOS 26.5.1 using headless Chromium. The original reference is the checked-in `outputs/performance-baseline/latest.json` from before the baseline work; the current four-profile capture was produced with `node scripts/benchmark-frontend-performance.mjs --runs 1`, an 8-second settled observation, and 2-second controlled movement.
 
 | Comparable desktop-cold metric |     Original |   Current |   Change |
@@ -36,7 +97,8 @@ The compact panel reports:
 
 - navigation completion;
 - transferred bytes, request count, resource groups, and largest sanitized paths;
-- long tasks, LCP, CLS, and INP when the browser exposes them;
+- long tasks, LCP, CLS session windows, and maximum observed event duration when
+  the browser exposes them (maximum event duration is not the INP percentile);
 - motion-only FPS and p95 frame time;
 - JavaScript heap when supported; and
 - active/configured POI layers and loaded tile counters.

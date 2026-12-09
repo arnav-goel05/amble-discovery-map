@@ -1,13 +1,42 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { projectEventDetails } from "../activity-scenes/event-detail-projection.js";
+import { projectEventDetails as projectDetails } from "../activity-scenes/event-detail-projection.js";
+
+const projectEventDetails = (options) =>
+  projectDetails({
+    now: () => new Date("2026-07-25T00:00:00+08:00"),
+    ...options,
+  });
 
 const landmark = {
   id: "marina-square",
   label: "MARINA SQUARE",
   anchor: { lng: 103.8577, lat: 1.2915 },
 };
+
+test("expired predecessors do not renumber implicit legacy occurrence identity", () => {
+  const result = projectEventDetails({
+    landmark,
+    sourceEvents: [
+      { title: "Past", startsAt: "2026-07-01T00:00:00Z", dateText: "1 Jul" },
+      { title: "Next", startsAt: "2026-07-26T00:00:00Z", dateText: "26 Jul" },
+    ],
+  });
+  assert.equal(result[0].occurrences[0].occurrenceId, "marina-square-event-2");
+});
+
+test("legacy search projection retains the model occurrence ID when source has no explicit ID", () => {
+  const sourceEvent = { title: "Next", dateText: "Selected weekends" };
+  const result = projectEventDetails({
+    landmark,
+    sourceEvents: [sourceEvent],
+    activity: {
+      occurrences: [{ eventId: "marina-square-event-2", sourceEvent }],
+    },
+  });
+  assert.equal(result[0].occurrences[0].occurrenceId, "marina-square-event-2");
+});
 
 const canonicalActivity = {
   schemaVersion: "1.0",
@@ -128,11 +157,11 @@ test("projects canonical sessions, venues, approved fields, and safe offer cover
   assert.equal(activity.price, "SGD 22");
 
   const [morning, evening] = activity.occurrences;
-  assert.equal(morning.date, "2026-07-26");
+  assert.equal(morning.date, "26 Jul 2026");
   assert.match(morning.time, /12:00|00:00/);
   assert.equal(morning.venue, "MARINA SQUARE");
   assert.equal(morning.address, "6 Raffles Boulevard");
-  assert.equal(evening.date, "2026-07-27");
+  assert.equal(evening.date, "27 Jul 2026");
   assert.match(evening.time, /6:30|18:30/);
   assert.equal(evening.venue, "PROMENADE");
 
@@ -248,5 +277,68 @@ test("retains validated legacy event inputs", () => {
   assert.deepEqual(
     activity.sourceOffers.map(({ label, url }) => ({ label, url })),
     [{ label: "Official", url: "https://example.com/legacy" }],
+  );
+});
+
+test("detail projection expires known past sessions without mutating the approved activity", () => {
+  const [activity] = projectDetails({
+    landmark,
+    sourceEvents: [canonicalActivity],
+    now: () => new Date("2026-07-26T03:00:00+08:00"),
+  });
+  assert.deepEqual(
+    activity.occurrences.map((row) => row.occurrenceId),
+    ["session:evening"],
+  );
+  assert.equal(activity.sessionCount, 1);
+  assert.equal(activity.scheduleSummary, "27 Jul 2026");
+  assert.deepEqual(
+    activity.venueGroups.map((row) => row.label),
+    ["PROMENADE"],
+  );
+  assert.equal(canonicalActivity.sessions.length, 2);
+  assert.deepEqual(
+    projectDetails({
+      landmark,
+      sourceEvents: [canonicalActivity],
+      now: () => new Date("2026-08-01T00:00:00+08:00"),
+    }),
+    [],
+  );
+});
+
+test("legacy expiry requires known dates while unverified dates stay available for review", () => {
+  const result = projectDetails({
+    landmark,
+    now: () => new Date("2026-11-14T12:00:00+08:00"),
+    sourceEvents: [
+      {
+        id: "past",
+        title: "Expired",
+        startDateTime: "2026-07-26T10:00:00+08:00",
+      },
+      {
+        id: "unknown",
+        title: "Unknown date",
+        dateText: "Date to be confirmed",
+      },
+      {
+        id: "range",
+        title: "Still ongoing",
+        schedule: {
+          kind: "range",
+          start: "2026-07-26T10:00:00+08:00",
+          end: "2027-01-22T18:00:00+08:00",
+        },
+      },
+    ],
+  });
+  assert.deepEqual(
+    result.map((row) => row.title),
+    ["Still ongoing", "Unknown date"],
+  );
+  assert.throws(
+    () => projectDetails({ landmark, now: () => NaN }),
+    /valid event-detail clock/,
   );
 });

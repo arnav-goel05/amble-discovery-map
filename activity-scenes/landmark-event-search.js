@@ -570,12 +570,16 @@ export function createLandmarkEventSearch({
       closePopover();
       return;
     }
-    executeAction("event.applyquery", {
-      text: draft,
-      mode: editingQuery ? "refine" : "replace",
-      baseContextRevision: revision,
-      catalogRevision: catalogRevisionFor(catalog),
-    });
+    executeAction(
+      "event.applyquery",
+      {
+        text: draft,
+        mode: editingQuery ? "refine" : "replace",
+        baseContextRevision: revision,
+        catalogRevision: catalogRevisionFor(catalog),
+      },
+      { allowImplicitKeywords: true },
+    );
   };
 
   function renderOptionGroups() {
@@ -969,13 +973,18 @@ export function createLandmarkEventSearch({
   const executeAction = (
     actionId,
     args = {},
-    { advanceFrom = null, clearQuery = false } = {},
+    {
+      advanceFrom = null,
+      clearQuery = false,
+      allowImplicitKeywords = false,
+    } = {},
   ) => {
     if (actionId === "event.applyquery") {
       const controller = createEventQueryController({
         catalog,
         catalogRevision: catalogRevisionFor(catalog),
         contextRevision: revision,
+        allowImplicitKeywords,
         initialState: {
           filterTokens: tokens,
           residualQuery: legacyQuery,

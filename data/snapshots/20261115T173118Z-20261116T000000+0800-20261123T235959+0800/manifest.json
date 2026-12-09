@@ -1,0 +1,475 @@
+{
+  "schemaVersion": "1.0",
+  "snapshotId": "20261115T173118Z-20261116T000000+0800-20261123T235959+0800",
+  "publishedAt": "2026-11-15T17:59:43.384Z",
+  "coveredWindow": {
+    "start": "2026-11-16",
+    "end": "2026-11-23",
+    "timezone": "Asia/Singapore"
+  },
+  "freshness": "fresh",
+  "staleAfter": "2026-11-22T17:59:43.384Z",
+  "sourceHealth": {
+    "Catch.sg": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-11-15T17:35:01.391Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 4,
+        "sourceRecordsReceived": 349,
+        "invalidSourceRecords": 1,
+        "processedSourceRecords": 348,
+        "occurrencesEmitted": 33220,
+        "excludedOccurrences": 19286,
+        "eligiblePreDedup": 13932,
+        "scheduleReasonCounts": {
+          "schedule_reason_unclassified": 33220
+        },
+        "listingAppearances": 349,
+        "uniqueSourcePointers": 348,
+        "listingDuplicatesCollapsed": 0,
+        "fieldCompleteness": {
+          "title": {
+            "present": 348,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 341,
+            "not_published_by_source": 7,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 341,
+            "not_published_by_source": 7,
+            "extraction_failed": 0
+          },
+          "address": {
+            "present": 0,
+            "not_published_by_source": 348,
+            "extraction_failed": 0
+          },
+          "description": {
+            "present": 342,
+            "not_published_by_source": 6,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 0,
+            "not_published_by_source": 348,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 0,
+            "not_published_by_source": 348,
+            "extraction_failed": 0
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 348,
+            "extraction_failed": 0
+          },
+          "availability": {
+            "present": 0,
+            "not_published_by_source": 348,
+            "extraction_failed": 0
+          },
+          "url": {
+            "present": 348,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "dateReviewOccurrences": 2,
+        "duplicateCollapsed": 847,
+        "acceptedPrimary": 13085
+      }
+    },
+    "SISTIC": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-11-15T17:37:45.770Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 11,
+        "sourceRecordsReceived": 317,
+        "invalidSourceRecords": 2,
+        "processedSourceRecords": 315,
+        "occurrencesEmitted": 630,
+        "excludedOccurrences": 136,
+        "eligiblePreDedup": 492,
+        "scheduleReasonCounts": {
+          "enumerated_dates_parsed": 36,
+          "sistic_event_date_notes_parsed": 370,
+          "structured_performance_exact": 224
+        },
+        "listingAppearances": 317,
+        "uniqueSourcePointers": 315,
+        "listingDuplicatesCollapsed": 2,
+        "fieldCompleteness": {
+          "title": {
+            "present": 315,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 315,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 315,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "address": {
+            "present": 0,
+            "not_published_by_source": 315,
+            "extraction_failed": 0
+          },
+          "description": {
+            "present": 313,
+            "not_published_by_source": 2,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 0,
+            "not_published_by_source": 315,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 201,
+            "not_published_by_source": 114,
+            "extraction_failed": 0
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 315,
+            "extraction_failed": 0
+          },
+          "availability": {
+            "present": 0,
+            "not_published_by_source": 315,
+            "extraction_failed": 0
+          },
+          "url": {
+            "present": 315,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "dateReviewOccurrences": 2,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 492
+      }
+    },
+    "Fever Singapore": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-11-15T17:41:00.409Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 1,
+        "sourceRecordsReceived": 128,
+        "invalidSourceRecords": 0,
+        "processedSourceRecords": 128,
+        "occurrencesEmitted": 128,
+        "excludedOccurrences": 43,
+        "eligiblePreDedup": 80,
+        "scheduleReasonCounts": {
+          "schedule_reason_unclassified": 128
+        },
+        "fieldCompleteness": {
+          "title": {
+            "present": 128,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 128,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 114,
+            "not_published_by_source": 14,
+            "extraction_failed": 0
+          },
+          "address": {
+            "present": 67,
+            "not_published_by_source": 61,
+            "extraction_failed": 0
+          },
+          "description": {
+            "present": 67,
+            "not_published_by_source": 61,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 0,
+            "not_published_by_source": 128,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 125,
+            "not_published_by_source": 3,
+            "extraction_failed": 0
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 128,
+            "extraction_failed": 0
+          },
+          "availability": {
+            "present": 80,
+            "not_published_by_source": 48,
+            "extraction_failed": 0
+          },
+          "url": {
+            "present": 128,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "listingAppearances": 211,
+        "uniqueSourcePointers": 128,
+        "listingDuplicatesCollapsed": 83,
+        "dateReviewOccurrences": 5,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 80
+      }
+    },
+    "Visit Singapore All Happenings": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-11-15T17:43:04.631Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 1,
+        "sourceRecordsReceived": 42,
+        "invalidSourceRecords": 0,
+        "processedSourceRecords": 42,
+        "occurrencesEmitted": 42,
+        "excludedOccurrences": 22,
+        "eligiblePreDedup": 19,
+        "scheduleReasonCounts": {
+          "schedule_reason_unclassified": 42
+        },
+        "fieldCompleteness": {
+          "title": {
+            "present": 42,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 42,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 3,
+            "not_published_by_source": 32,
+            "extraction_failed": 7
+          },
+          "address": {
+            "present": 0,
+            "not_published_by_source": 35,
+            "extraction_failed": 7
+          },
+          "description": {
+            "present": 42,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 42,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 0,
+            "not_published_by_source": 35,
+            "extraction_failed": 7
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 35,
+            "extraction_failed": 7
+          },
+          "availability": {
+            "present": 1,
+            "not_published_by_source": 34,
+            "extraction_failed": 7
+          },
+          "url": {
+            "present": 42,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "listingAppearances": 42,
+        "uniqueSourcePointers": 42,
+        "listingDuplicatesCollapsed": 0,
+        "dateReviewOccurrences": 1,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 19
+      }
+    },
+    "Singapore Film Society": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-11-15T17:43:34.387Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 1,
+        "sourceRecordsReceived": 9,
+        "invalidSourceRecords": 0,
+        "processedSourceRecords": 9,
+        "occurrencesEmitted": 9,
+        "excludedOccurrences": 9,
+        "eligiblePreDedup": 0,
+        "scheduleReasonCounts": {
+          "schedule_reason_unclassified": 9
+        },
+        "fieldCompleteness": {
+          "title": {
+            "present": 9,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 9,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 9,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "address": {
+            "present": 0,
+            "not_published_by_source": 9,
+            "extraction_failed": 0
+          },
+          "description": {
+            "present": 0,
+            "not_published_by_source": 9,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 0,
+            "not_published_by_source": 9,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 0,
+            "not_published_by_source": 9,
+            "extraction_failed": 0
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 9,
+            "extraction_failed": 0
+          },
+          "availability": {
+            "present": 0,
+            "not_published_by_source": 9,
+            "extraction_failed": 0
+          },
+          "url": {
+            "present": 9,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "listingAppearances": 9,
+        "uniqueSourcePointers": 9,
+        "listingDuplicatesCollapsed": 0,
+        "dateReviewOccurrences": 0,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 0
+      }
+    },
+    "Time Out Singapore": {
+      "status": "blocked",
+      "role": "discovery",
+      "mode": "required",
+      "lastSuccessfulAt": null,
+      "reasonCode": "authentication_or_captcha",
+      "counts": {
+        "pages": 0,
+        "listingAppearances": 0,
+        "uniqueSourcePointers": 0,
+        "listingDuplicatesCollapsed": 0,
+        "occurrencesEmitted": 0,
+        "excludedOccurrences": 0,
+        "dateReviewOccurrences": 0,
+        "eligiblePreDedup": 0,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 0
+      }
+    }
+  },
+  "landmarksRef": "landmarks.json",
+  "poisRef": "pois.json",
+  "tilesetRef": "tileset.json",
+  "backgroundTilesetRef": "background-tileset.json",
+  "geometryAssetsRef": "geometry-assets.json",
+  "activitiesRef": "activities.json",
+  "internalEventsRef": "internal-events.json",
+  "eventPipelineProvenance": {
+    "normalizationArtifacts": [
+      "normalized/events.json",
+      "normalized/activities.json",
+      "normalized/activity-grouping-reviews.json",
+      "normalized/activity-grouping-decisions.json",
+      "normalized/parent-activity-grouping.json",
+      "normalized/date-reviews.json",
+      "normalized/excluded.json",
+      "normalized/invalid.json",
+      "normalized/dedup-decisions.json"
+    ],
+    "deduplicationArtifacts": [
+      "normalized/dedup-candidates.json",
+      "normalized/dedup-final-decisions.json",
+      "normalized/events.json",
+      "normalized/activities.json",
+      "normalized/activity-grouping-reviews.json",
+      "normalized/activity-grouping-decisions.json",
+      "normalized/parent-activity-grouping.json"
+    ],
+    "deduplicationCounts": {
+      "eligiblePreDedup": 13676,
+      "crossSourceDuplicateCollapsed": 3,
+      "acceptedPrimary": 13673,
+      "blockingReviewOccurrences": 0,
+      "activities": 541,
+      "activitySessions": 13541,
+      "activityVenueGroups": 568,
+      "sourceOffers": 688,
+      "activityGroupingReviews": 0,
+      "parentGroupingCandidates": 146,
+      "parentGroupingMerges": 142,
+      "parentGroupingReviews": 0
+    },
+    "supportingDiscoveryRefs": []
+  },
+  "previousSnapshotId": "20260726T114314Z-20260726T000000+0800-20260802T235959+0800-schedule-semantics-v10",
+  "artifactHashes": {
+    "background-tileset.json": "61a5e433f7617ea5e57f8340c14b4b7a157dae27e29b081c7d69d1746e945df1",
+    "landmarks.json": "254ae6daa5835d41251fa298c105f5b0f7dffd1a108c83c01b9de2da8130d41e",
+    "pois.json": "b650449743d0a5970515401a980f05870f80de12a4703880bfe3cc74be00327a",
+    "activities.json": "3118c7541b88a3a554f1a74cde5e9850bd4900c7ad7779a66fd14a17a3dbad8d",
+    "internal-events.json": "29bc612d24539bae7fd485177eeebd413d00c2f704abae5199f32c1917cde7e1",
+    "tileset.json": "84e1e6a67b99f014a219bccafea7b7bb81da603e388d0a02382a1a5ee724adaf",
+    "geometry-assets.json": "1608f4f703fdb304584cc6ac8e46caaa58ed20d8184a75af3aaf1df02733df96"
+  },
+  "contentHash": "9d8e9ee645d151995a7929594cf7c992ca8a0feadccb7318522e55ef466160b2"
+}

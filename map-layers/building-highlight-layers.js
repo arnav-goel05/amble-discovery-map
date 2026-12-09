@@ -1,6 +1,10 @@
-import { Tile3DLayer } from "@deck.gl/geo-layers";
+import { CompatibleTile3DLayer } from "./compatible-tile3d-layer.js";
 import { MapboxLayer } from "@deck.gl/mapbox";
-import { Tiles3DLoader } from "@loaders.gl/3d-tiles";
+import {
+  CompatibleTiles3DLoader,
+  bridgeTilesetError,
+} from "./compatible-tiles3d-loader.js";
+import { createGeometryLoadStatus } from "./geometry-load-status.js";
 
 const BACKGROUND_LAYER_ID = "buildings-3d";
 const POI_LAYER_ID = "event-venues-3d";
@@ -278,11 +282,16 @@ function createBackgroundLayer({
   onTilesetError,
 }) {
   let contentReady = false;
+  const onError = (error) => {
+    incrementBodyCounter("tileErrorCount");
+    onTilesetError?.(error);
+    console.warn("Tile load error", error);
+  };
   return new MapboxLayer({
     id: BACKGROUND_LAYER_ID,
-    type: Tile3DLayer,
+    type: CompatibleTile3DLayer,
     data,
-    loader: Tiles3DLoader,
+    loader: CompatibleTiles3DLoader,
     // Deck.gl skips viewport activation for a fully transparent composite layer.
     // Keep an imperceptible opacity so initial tiles continue preloading.
     opacity: PRELOAD_OPACITY,
@@ -299,6 +308,8 @@ function createBackgroundLayer({
       },
     },
     onTilesetLoad: (tileset) => {
+      tileset.setProps({ onTileError: bridgeTilesetError(onError) });
+      document.body.dataset.tilesetLoadedAt = String(performance.now());
       document.body.dataset.tilesetLoaded = "true";
       onTilesetReady(tileset);
     },
@@ -310,11 +321,7 @@ function createBackgroundLayer({
         onContentReady?.();
       }
     },
-    onTileError: (error) => {
-      incrementBodyCounter("tileErrorCount");
-      onTilesetError?.(error);
-      console.warn("Tile load error", error);
-    },
+    onTileError: onError,
   });
 }
 
@@ -327,11 +334,16 @@ function createPoiLayer({
   onTilesetError,
 }) {
   let contentReady = false;
+  const onError = (error) => {
+    incrementBodyCounter("poiTileErrorCount");
+    onTilesetError?.(error);
+    console.warn("Combined POI tile load error", error);
+  };
   return new MapboxLayer({
     id: POI_LAYER_ID,
-    type: Tile3DLayer,
+    type: CompatibleTile3DLayer,
     data,
-    loader: Tiles3DLoader,
+    loader: CompatibleTiles3DLoader,
     opacity,
     parameters: LOCAL_BUILDING_RENDER_POLICY.overlayDepthParameters,
     _subLayerProps: {
@@ -350,6 +362,7 @@ function createPoiLayer({
       },
     },
     onTilesetLoad: (tileset) => {
+      tileset.setProps({ onTileError: bridgeTilesetError(onError) });
       document.body.dataset.poiCombinedTilesetLoaded = "true";
       onTilesetReady(tileset);
     },
@@ -361,11 +374,7 @@ function createPoiLayer({
         onContentReady?.();
       }
     },
-    onTileError: (error) => {
-      incrementBodyCounter("poiTileErrorCount");
-      onTilesetError?.(error);
-      console.warn("Combined POI tile load error", error);
-    },
+    onTileError: onError,
   });
 }
 
@@ -411,6 +420,7 @@ export function createBuildingHighlightLayerManager({
   let poiOpacity = PRELOAD_OPACITY;
   let opacityAnimationFrame = null;
   let initialReadinessTimer = null;
+  let geometryLoadStatus = null;
   let movementRevealTimer = null;
   let lastBackgroundTileActivity = Date.now();
   let lastTileActivity = Date.now();
@@ -593,6 +603,7 @@ export function createBuildingHighlightLayerManager({
         onTileActivity: () => noteTileActivity({ background: true }),
         onTilesetError: (error) => {
           backgroundFailed = true;
+          if (!backgroundRevealed) geometryLoadStatus?.update({ failed: true });
           updateAssetState();
           onBackgroundError?.(error);
         },
@@ -618,6 +629,8 @@ export function createBuildingHighlightLayerManager({
           onTileActivity: () => noteTileActivity(),
           onTilesetError: (error) => {
             overlayFailed = true;
+            if (!backgroundRevealed)
+              geometryLoadStatus?.update({ failed: true });
             updateAssetState();
             onPoiError?.(error);
           },
@@ -703,8 +716,21 @@ export function createBuildingHighlightLayerManager({
       initialReadinessTimer = null;
       return;
     }
-    isBackgroundViewLoaded();
-    initialReadinessTimer = window.setTimeout(pollInitialReadiness, 100);
+    const ready = isBackgroundViewLoaded();
+    const zoom = map.getZoom?.();
+    const delay =
+      geometryLoadStatus?.update({
+        ready,
+        failed: backgroundFailed || overlayFailed,
+        inView:
+          zoom == null ||
+          (zoom >= BACKGROUND_ZOOM_RANGE[0] &&
+            zoom <= BACKGROUND_ZOOM_RANGE[1]),
+      }) ?? 100;
+    // Preserve eventual refinement even after a recoverable slow-load notice.
+    if (!ready)
+      initialReadinessTimer = window.setTimeout(pollInitialReadiness, delay);
+    else initialReadinessTimer = null;
   };
 
   const handleMoveStart = () => {
@@ -764,6 +790,8 @@ export function createBuildingHighlightLayerManager({
       poiLayer.deck.setProps({ effects: [lightingEffect] });
     }
     started = true;
+    geometryLoadStatus = createGeometryLoadStatus();
+    geometryLoadStatus.update();
     initialReadinessStartedAt = Date.now();
     document.body.dataset.buildingsLayerStarted = "true";
     document.body.dataset.backgroundBuildings = "colour-preserving-lite";
@@ -825,6 +853,8 @@ export function createBuildingHighlightLayerManager({
   };
 
   const destroy = () => {
+    geometryLoadStatus?.destroy();
+    geometryLoadStatus = null;
     map.off?.("movestart", handleMoveStart);
     map.off?.("moveend", handleMoveEnd);
     if (initialReadinessTimer !== null) clearTimeout(initialReadinessTimer);
@@ -850,13 +880,22 @@ export function createBuildingHighlightLayerManager({
   const reconcile = ({
     pois: nextPois,
     poiTilesetUrl: nextTilesetUrl = combinedPoiTilesetUrl,
+    backgroundTilesetUrl = background.data,
     snapshotId = "",
   }) => {
     const result = reconcilePoiGeometry(configuredPois, nextPois);
     const geometryChanged =
       result.actions.some(({ action }) => action !== "noop") ||
-      nextTilesetUrl !== combinedPoiTilesetUrl;
+      nextTilesetUrl !== combinedPoiTilesetUrl ||
+      backgroundTilesetUrl !== background.data;
     if (!geometryChanged) return { ...result, changed: false };
+    if (backgroundTilesetUrl !== background.data) {
+      background.data = backgroundTilesetUrl;
+      backgroundTileset = null;
+      backgroundFailed = false;
+      backgroundLayer?.setProps({ data: backgroundTilesetUrl });
+      document.body.dataset.backgroundTilesetUrl = backgroundTilesetUrl;
+    }
     if (started && map.getLayer(POI_LAYER_ID)) map.removeLayer(POI_LAYER_ID);
     configuredPois = result.pois;
     combinedPoiTilesetUrl = nextTilesetUrl;

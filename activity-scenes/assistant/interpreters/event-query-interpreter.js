@@ -46,6 +46,7 @@ export function interpretEventQuery({
   catalogRevision,
   facetProposal = null,
   currentFilterTokens = [],
+  allowImplicitKeywords = false,
 } = {}) {
   const verifiedProposal = facetProposal
     ? verifyEventFacetProposal({
@@ -58,7 +59,7 @@ export function interpretEventQuery({
     : null;
   const classified = verifiedProposal?.accepted
     ? verifiedProposal
-    : classifyEventQuery(text, catalog);
+    : classifyEventQuery(text, catalog, { allowImplicitKeywords });
   const validBaseContextRevision =
     Number.isInteger(baseContextRevision) && baseContextRevision >= 0;
   const validCatalogRevision =

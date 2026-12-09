@@ -51,6 +51,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify all dependency security including development tools
+        run: npm run security:audit
+
       - name: Verify workflow policy and fixture contract
         run: npm run ci:policy && npm run geometry:fixture:verify
 
@@ -82,6 +85,12 @@ jobs:
 
       - name: Run staged event-pipeline browser integration
         run: npm run test:event-pipeline-browser
+
+      - name: Verify product reliability with offline fixtures
+        run: npm run test:reliability:ci
+
+      - name: Enforce controlled fixture performance budgets
+        run: npm run benchmark:quality
 
       - name: Report bounded external-operation budget
         run: |

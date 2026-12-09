@@ -169,7 +169,8 @@ test("mobile map always shows distinct MRT context and the available user locati
     .poll(() => page.evaluate(() => document.body.dataset.locationState))
     .toBe("fresh");
   const locationFeatures = await page.evaluate(
-    () => window._map.getSource("user-location-context")._data.features,
+    async () =>
+      (await window._map.getSource("user-location-context").getData()).features,
   );
   expect(
     locationFeatures.map(({ properties }) => properties.presentation),

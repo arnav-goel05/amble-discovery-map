@@ -311,18 +311,46 @@ button {
   transform: scale(0.96);
 }
 
-.snapshot-freshness {
+.map-notice-stack {
   position: fixed;
-  z-index: 26;
-  right: 20px;
-  bottom: 20px;
-  padding: 9px 14px;
+  bottom: max(76px, calc(env(safe-area-inset-bottom) + 76px));
+  left: 1rem;
+  z-index: 34;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(24rem, calc(100vw - 2rem));
+  max-height: 25vh;
+  max-height: 25dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 0.6rem;
+}
+.map-notice-stack[hidden] {
+  display: none;
+}
+.map-notice-stack:focus-visible {
+  outline: 2px solid #087f84;
+  outline-offset: 3px;
+}
+.geometry-load-notice,
+.map-context-notice,
+.snapshot-freshness {
+  position: static;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.6rem;
+  background: rgb(249, 251, 252);
+  color: #30414b;
+  font-size: 0.8rem;
+  box-shadow: 0 2px 12px #0002;
+}
+.snapshot-freshness {
   border: 1px solid rgba(138, 91, 0, 0.2);
-  border-radius: var(--radius-pill);
   background: var(--color-stale-surface);
   color: var(--color-warning);
-  box-shadow: 0 8px 24px rgba(17, 29, 45, 0.14);
-  font-size: var(--font-size-caption);
   font-weight: var(--font-weight-medium);
 }
 .snapshot-freshness[hidden] {
@@ -332,15 +360,6 @@ button {
   border-color: rgba(158, 45, 45, 0.22);
   background: rgba(255, 241, 241, 0.96);
   color: #8f2424;
-}
-
-@media (max-width: 640px) {
-  .snapshot-freshness {
-    right: 12px;
-    bottom: 12px;
-    left: 12px;
-    text-align: center;
-  }
 }
 
 .landmark-event-search {
@@ -1235,7 +1254,7 @@ button {
 
 .landmark-event-panel {
   position: fixed;
-  z-index: 30;
+  z-index: 45;
   top: 120px;
   right: max(20px, calc((100vw - var(--app-shell-max-width)) / 2));
   bottom: 32px;
@@ -1245,7 +1264,7 @@ button {
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-panel);
-  background: var(--color-surface-translucent);
+  background: rgb(249, 251, 252);
   box-shadow: var(--shadow-panel);
   color: var(--color-ink);
   backdrop-filter: blur(24px) saturate(1.25);
@@ -1609,17 +1628,17 @@ button {
 
 .restaurant-results {
   position: fixed;
-  z-index: 26;
+  z-index: 40;
   top: 120px;
   right: max(20px, calc((100vw - var(--app-shell-max-width)) / 2));
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   width: min(440px, calc(100vw - 32px));
   bottom: 32px;
   overflow: hidden;
   border: 1px solid rgba(21, 35, 55, 0.14);
   border-radius: 24px;
-  background: rgba(249, 251, 252, 0.96);
+  background: rgb(249, 251, 252);
   box-shadow: 0 28px 80px rgba(17, 29, 45, 0.28);
   color: #172033;
   backdrop-filter: blur(24px) saturate(1.25);
@@ -1627,6 +1646,19 @@ button {
 }
 
 .restaurant-results[hidden] {
+  display: none;
+}
+
+.restaurant-results__retry {
+  margin: 8px 20px;
+  padding: 10px;
+  border: 1px solid var(--color-border, #cbd5dc);
+  border-radius: 12px;
+  background: white;
+  color: #172033;
+  cursor: pointer;
+}
+.restaurant-results__retry[hidden] {
   display: none;
 }
 
@@ -1848,6 +1880,7 @@ button {
   letter-spacing: 0.04em;
 }
 .restaurant-results__list {
+  flex: 1;
   min-height: 0;
   padding: 0 12px 14px;
   overflow-y: auto;
@@ -1886,7 +1919,7 @@ button {
 
 .restaurant-detail {
   position: fixed;
-  z-index: 32;
+  z-index: 50;
   top: 120px;
   right: max(20px, calc((100vw - var(--app-shell-max-width)) / 2));
   bottom: 32px;
@@ -1896,7 +1929,7 @@ button {
   overflow: hidden;
   border: 1px solid rgba(21, 35, 55, 0.14);
   border-radius: 24px;
-  background: rgba(249, 251, 252, 0.96);
+  background: rgb(249, 251, 252);
   box-shadow: 0 28px 80px rgba(17, 29, 45, 0.28);
   color: #172033;
   backdrop-filter: blur(24px) saturate(1.25);
@@ -4064,5 +4097,21 @@ button {
     width: calc(100vw - 24px);
     max-height: calc(100dvh - 92px);
     border-radius: 18px;
+  }
+}
+
+/* Reserve compact panel space only where the left notice stack can intersect it. */
+@media (max-width: 899px) {
+  .landmark-event-panel,
+  .restaurant-results,
+  .restaurant-detail {
+    bottom: max(32px, var(--map-notice-inset, 0px));
+  }
+}
+@media (max-width: 720px) {
+  .landmark-event-panel,
+  .restaurant-results,
+  .restaurant-detail {
+    bottom: max(8px, var(--map-notice-inset, 0px));
   }
 }

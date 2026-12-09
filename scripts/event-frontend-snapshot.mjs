@@ -1,5 +1,4 @@
 import {
-  copyFileSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -10,6 +9,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { loadPreparedSnapshotGeometry } from "./lib/event-pipeline/snapshot-geometry-producer.mjs";
+import { copyGeometryFile } from "./lib/geometry-file-copy.mjs";
 import { dirname, join } from "node:path";
 import { APPROVED_POIS } from "../data/approved-pois.js";
 import { APPROVED_LANDMARKS } from "../data/approved-landmarks.js";
@@ -21,7 +22,10 @@ import {
   reconcilePoi,
   reconcileSourceAvailability,
 } from "./reconcile-event-content.mjs";
-import { restorePoiBackgrounds } from "./restore-poi-backgrounds.mjs";
+import {
+  restorePoiBackgrounds,
+  restorationTiles,
+} from "./restore-poi-backgrounds.mjs";
 import {
   activateStagedSnapshot,
   loadApprovedSnapshot,
@@ -90,9 +94,9 @@ export function hydrateInternalLandmarks(landmarks, catalogue) {
   for (const event of events) {
     const occurrenceId = event.occurrenceId ?? event.id;
     const activityId =
+      activityByOccurrence.get(occurrenceId) ??
       event.activityId ??
-      event.parentActivityId ??
-      activityByOccurrence.get(occurrenceId);
+      event.parentActivityId;
     if (!activityId) continue;
     const rows = eventsByActivity.get(activityId) ?? [];
     rows.push(event);
@@ -185,10 +189,33 @@ export function projectEventCatalogue(
   const byId = new Map(
     events.map((event) => [event.id, structuredClone(event)]),
   );
-  for (const eventId of mappedEventIds) {
-    const event = byId.get(eventId);
+  const aliases = new Map();
+  for (const event of byId.values())
+    for (const alias of [
+      event.id,
+      event.occurrenceId,
+      event.identityAnchor,
+      event.publishedEventId,
+      ...(event.sourceOccurrenceIds ?? []),
+    ]) {
+      if (!alias) continue;
+      if (!aliases.has(alias)) aliases.set(alias, new Set());
+      aliases.get(alias).add(event);
+    }
+  const eventFor = (id) => {
+    if (byId.has(id)) return byId.get(id);
+    const candidates = aliases.get(id);
+    return candidates?.size === 1 ? [...candidates][0] : null;
+  };
+  // Reconciled, still-valid approved landmarks provide bindings even when the
+  // current local resolver cannot independently re-establish their venue.
+  for (const eventId of new Set([
+    ...mappedEventIds,
+    ...mappedLocations.keys(),
+  ])) {
+    const event = eventFor(eventId);
     const location = mappedLocations.get(eventId);
-    if (event)
+    if (event && event.lifecycleState !== "held")
       Object.assign(event, {
         publicPlacement: "mapped",
         mappingStatus: "approved",
@@ -219,7 +246,18 @@ export function projectEventCatalogue(
     const resolution = venue.stages?.resolve;
     if (resolution?.resolutionStatus !== "needs_review") continue;
     for (const eventId of venue.eventIds ?? []) {
-      const event = byId.get(eventId);
+      const event = eventFor(eventId);
+      if (
+        event &&
+        mappedLocations.has(eventId) &&
+        event.publicPlacement === "mapped" &&
+        event.mappingStatus === "approved"
+      ) {
+        event.freshness = "stale";
+        event.staleReason = "venue_resolution_pending_review";
+        event.fieldFreshness = { ...event.fieldFreshness, location: "stale" };
+        continue;
+      }
       if (event && event.lifecycleState !== "held")
         Object.assign(event, {
           publicPlacement: "off_map",
@@ -303,8 +341,8 @@ function referenceLandmarkActivities(landmarks, internalCatalogue) {
       .map((event) => ({
         ...event,
         activityId:
-          event.activityId ??
-          activityByOccurrence.get(event.occurrenceId ?? event.id),
+          activityByOccurrence.get(event.occurrenceId ?? event.id) ??
+          event.activityId,
       }))
       .filter((event) => event.activityId),
   }));
@@ -528,17 +566,34 @@ export async function prepareFrontendSnapshot({
   const removedPois = currentPois.filter((poi) =>
     pruned.removedLandmarkIds.includes(poi.id),
   );
-  if (removedPois.length)
-    await restorePoiBackgrounds({
-      pois: removedPois,
-      poiIds: pruned.removedLandmarkIds,
-      outputRoot: assetsDir,
-    });
+  const restoredSourceUris = removedPois.length
+    ? restorationTiles(removedPois, pruned.removedLandmarkIds)
+    : [];
+  const activeSourceUris = restorationTiles(nextPois);
+  const restoration = removedPois.length
+    ? await restorePoiBackgrounds({
+        pois: removedPois,
+        poiIds: pruned.removedLandmarkIds,
+        outputRoot: assetsDir,
+        skipSourceUris: activeSourceUris,
+      })
+    : {
+        sourceTiles: [],
+        copiedSourceUris: [],
+        skippedSourceUris: [],
+        restored: 0,
+        downloaded: 0,
+      };
   const plan = {
     schemaVersion: "1.0",
     runId: run.runId,
     status: "staged",
     classifications,
+    restoredSourceUris,
+    restoration: {
+      copiedSourceUris: restoration.copiedSourceUris,
+      deferredSourceUris: restoration.skippedSourceUris,
+    },
     expiry: {
       asOf: run.window.start,
       expiredEventIds: pruned.expiredEventIds,
@@ -668,6 +723,7 @@ export function commitFrontendSnapshot({
   run = null,
   state = null,
   commitEligibility = { eligible: true },
+  preparePublication = null,
 }) {
   const frontendDir = join(runDir, "frontend");
   const plan = JSON.parse(readFileSync(join(frontendDir, "plan.json"), "utf8"));
@@ -700,19 +756,35 @@ export function commitFrontendSnapshot({
     }
   };
   walk(assets);
+  const immutableGeometry = loadPreparedSnapshotGeometry(runDir);
+  const mutableFiles = immutableGeometry
+    ? files.filter(
+        (file) =>
+          !file.relative.startsWith(
+            `optimized-tiles${process.platform === "win32" ? "\\" : "/"}`,
+          ),
+      )
+    : files;
   const journal = [];
+  const pointerPath = join(root, "data/approved-snapshot.json");
+  const previousPointer = existsSync(pointerPath)
+    ? readFileSync(pointerPath)
+    : null;
+  let activated = false;
+  let publicationGuard = null;
   try {
-    for (const file of files) {
+    publicationGuard = preparePublication?.({ assets, files: mutableFiles });
+    for (const file of mutableFiles) {
       const destination = join(root, file.relative),
         backup = join(backupRoot, file.relative),
         existed = existsSync(destination);
       if (existed) {
         mkdirSync(dirname(backup), { recursive: true });
-        copyFileSync(destination, backup);
+        copyGeometryFile(destination, backup);
       }
       mkdirSync(dirname(destination), { recursive: true });
       const temporary = `${destination}.pipeline-next-${process.pid}`;
-      copyFileSync(file.source, temporary);
+      copyGeometryFile(file.source, temporary);
       renameSync(temporary, destination);
       journal.push({ destination, backup, existed });
     }
@@ -729,7 +801,8 @@ export function commitFrontendSnapshot({
             readFileSync(join(current.directory, current.tilesetRef), "utf8"),
           )
         : { asset: { version: "1.0" }, geometricError: 0, root: {} };
-    makeTilesetUrisDurable(tileset);
+    const preparedGeometry = loadPreparedSnapshotGeometry(runDir);
+    if (!preparedGeometry) makeTilesetUrisDurable(tileset);
     const records = (name) =>
       JSON.parse(readFileSync(join(frontendDir, name), "utf8")).records;
     const activities = JSON.parse(
@@ -779,6 +852,12 @@ export function commitFrontendSnapshot({
       landmarksRef: "landmarks.json",
       poisRef: "pois.json",
       tilesetRef: "tileset.json",
+      ...(preparedGeometry
+        ? {
+            backgroundTilesetRef: "background-tileset.json",
+            geometryAssetsRef: "geometry-assets.json",
+          }
+        : {}),
       activitiesRef: "activities.json",
       internalEventsRef: "internal-events.json",
       eventPipelineProvenance: {
@@ -796,15 +875,22 @@ export function commitFrontendSnapshot({
       root,
       snapshot,
       commitEligibility,
+      geometryAssets: preparedGeometry?.geometryAssets ?? [],
       artifacts: {
+        ...(preparedGeometry
+          ? { "background-tileset.json": preparedGeometry.background }
+          : {}),
         "landmarks.json": `${JSON.stringify(publicLandmarks, null, 2)}\n`,
         "pois.json": `${JSON.stringify(records("approved-pois.json"), null, 2)}\n`,
         "activities.json": `${JSON.stringify(activities, null, 2)}\n`,
         "internal-events.json": `${JSON.stringify(internalCatalogue, null, 2)}\n`,
-        "tileset.json": `${JSON.stringify(tileset, null, 2)}\n`,
+        "tileset.json":
+          preparedGeometry?.overlay ?? `${JSON.stringify(tileset, null, 2)}\n`,
       },
     });
+    publicationGuard?.beforeActivate?.();
     activateStagedSnapshot({ root, staged });
+    activated = true;
     plan.status = "committed";
     plan.committedAt = publishedAt;
     plan.snapshotId = run.runId;
@@ -813,10 +899,15 @@ export function commitFrontendSnapshot({
     rmSync(backupRoot, { recursive: true, force: true });
     return plan;
   } catch (error) {
+    if (activated) {
+      if (previousPointer === null) rmSync(pointerPath, { force: true });
+      else atomicWrite(pointerPath, previousPointer);
+    }
     for (const item of journal.reverse()) {
-      if (item.existed) copyFileSync(item.backup, item.destination);
+      if (item.existed) copyGeometryFile(item.backup, item.destination);
       else rmSync(item.destination, { force: true });
     }
+    publicationGuard?.rollback?.();
     throw new Error(
       `Frontend snapshot commit rolled back before activation: ${error.message}`,
     );

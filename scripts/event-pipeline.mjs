@@ -1,7 +1,27 @@
 #!/usr/bin/env node
+import {
+  geometryDependencyClosure,
+  stagedBackgroundUris,
+} from "./lib/event-pipeline/geometry-dependencies.mjs";
+import {
+  auditEffectiveBackground,
+  assertEffectiveBackgroundAuditCurrent,
+} from "./lib/event-pipeline/effective-background-audit.mjs";
+import { optimizeStagedBackgrounds } from "./lib/event-pipeline/optimize-staged-backgrounds.mjs";
+import { verifySnapshotGeometry } from "./lib/event-pipeline/verify-snapshot-geometry.mjs";
 
 import { createHash } from "node:crypto";
+import {
+  pinnedRenderBase,
+  previousSnapshotInputProof,
+  prepareSnapshotGeometry,
+  loadPreparedSnapshotGeometry,
+} from "./lib/event-pipeline/snapshot-geometry-producer.mjs";
 import { validateOneMapTileEvidence } from "./lib/onemap-tile-evidence.mjs";
+import {
+  readSourceTileHierarchy,
+  sourceHierarchyPath,
+} from "./lib/source-tile-hierarchy.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -76,6 +96,7 @@ import {
   assertProviderAllowed,
   loadProviderPolicy,
 } from "./lib/provider-policy.mjs";
+import { restorationTiles } from "./restore-poi-backgrounds.mjs";
 import { stableEventKey } from "./reconcile-event-content.mjs";
 import {
   createTraceWriter,
@@ -99,6 +120,26 @@ import {
   writeStageCheckpoint,
 } from "./lib/event-pipeline/stage-checkpoints.mjs";
 import { runIdempotentDelivery } from "./lib/event-pipeline/delivery-receipts.mjs";
+import {
+  captureExecutionIdentity,
+  assertExecutionIdentity,
+  assertImmutableRunInputs,
+  prepareManagedWrites,
+  publicationInventory,
+  assertPublicationInventory,
+  replaceLastSuccessfulUse,
+  validateRuntimePaths,
+} from "./lib/event-execution-identity.mjs";
+
+import {
+  readOneMapIndexCoverage,
+  assertOneMapIndexCoverageCurrent,
+} from "./lib/onemap-index-coverage.mjs";
+import {
+  indexCoverageEvidenceHash,
+  validateIndexCoverageHold,
+  validateScopedApprovedOutcome,
+} from "./lib/event-pipeline/index-coverage-hold.mjs";
 
 const require = createRequire(import.meta.url);
 const Database = require("better-sqlite3");
@@ -128,6 +169,45 @@ const aliasRegistryPath = () =>
   process.env.EVENT_PIPELINE_ALIAS_REGISTRY
     ? resolve(process.env.EVENT_PIPELINE_ALIAS_REGISTRY)
     : join(ROOT, "data/venue-alias-registry.json");
+const venueIndexPath = () =>
+  process.env.EVENT_PIPELINE_VENUE_INDEX
+    ? resolve(process.env.EVENT_PIPELINE_VENUE_INDEX)
+    : join(ROOT, "outputs/local-venue-index/venues.sqlite");
+const coveragePaths = () => ({
+  dbPath: venueIndexPath(),
+  evidencePath: join(assetRoot(), "data/poi-source-identity-evidence.json"),
+  canonicalRoot: join(assetRoot(), "public/poi-tiles/source"),
+});
+const pristineSourceCachePath = (root) => join(root, "public/poi-tiles/source");
+let commandCoverage;
+const COVERAGE_HOLD = Symbol("validated-index-coverage-hold");
+function currentIndexCoverage(full = false) {
+  if (full || commandCoverage === undefined)
+    commandCoverage = readOneMapIndexCoverage(coveragePaths());
+  if (commandCoverage) assertOneMapIndexCoverageCurrent(commandCoverage);
+  return commandCoverage;
+}
+
+function pinnedIndexCoverage(runDir, state, local) {
+  const current = currentIndexCoverage();
+  if (
+    !current ||
+    JSON.stringify(state.resolutionPreparation?.indexCoverage) !==
+      JSON.stringify(current) ||
+    JSON.stringify(local.coverage) !== JSON.stringify(current)
+  )
+    fail("Index coverage hold requires the pinned, revalidated resolver scope");
+  const artifact = readJson(join(runDir, "run.json")).artifacts?.[
+    "local-venue-resolution.json"
+  ];
+  if (
+    artifact?.status !== "success" ||
+    artifact.sha256 !==
+      sha(readFileSync(join(runDir, "local-venue-resolution.json")))
+  )
+    fail("Index coverage hold resolver artifact changed after preparation");
+  return current;
+}
 const venueRecoveryPath = (runDir) =>
   join(runDir, "normalized/venue-recovery-evidence.json");
 const deterministicRecoveryPath = (runDir) =>
@@ -200,40 +280,17 @@ function sha(value) {
 }
 
 function workspaceCodeIdentity() {
-  const git = (args) =>
-    execFileSync("git", args, {
-      cwd: ROOT,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-    });
-  const excluded = [
-    ":(exclude)specs/**",
-    ":(exclude)data/approved-snapshot.json",
-    ":(exclude)data/snapshots/**",
-    ":(exclude)public/poi-tiles/event-venues/tileset.json",
-  ];
-  const head = git(["rev-parse", "HEAD"]).trim();
-  const trackedDiff = git(["diff", "--binary", "HEAD", "--", ".", ...excluded]);
-  const untracked = git(["ls-files", "--others", "--exclude-standard"])
-    .split(/\r?\n/)
-    .filter(Boolean)
-    .filter(
-      (ref) =>
-        !ref.startsWith("specs/") &&
-        !ref.startsWith("data/snapshots/") &&
-        ref !== "data/approved-snapshot.json" &&
-        ref !== "public/poi-tiles/event-venues/tileset.json",
-    )
-    .sort()
-    .map((ref) => ({
-      ref,
-      sha256: sha(readFileSync(join(ROOT, ref))),
-    }));
-  return {
-    head,
-    trackedDiffSha256: sha(trackedDiff),
-    untracked,
-  };
+  const config = readPipelineConfig();
+  return captureExecutionIdentity({
+    root: ROOT,
+    sourceNames: config.sources.map((source) => source.name),
+    manifestPath: MANIFEST_PATH,
+    runtimePaths: {
+      aliasRegistry: aliasRegistryPath(),
+      resolutionCache: resolutionCachePath(),
+    },
+    publicationRoot: frontendRoot(),
+  });
 }
 
 function checkpointArtifact(path, ref) {
@@ -247,20 +304,37 @@ function checkpointArtifact(path, ref) {
 }
 
 function executionIdentity() {
-  const identity = workspaceCodeIdentity();
-  return { ...identity, sha256: sha(JSON.stringify(identity)) };
+  return workspaceCodeIdentity();
 }
 
-function assertRunExecutionIdentity(runId) {
+function assertRunExecutionIdentity(runId, prospective = null) {
   const runDir = runDirectory(runId);
   const run = readJson(join(runDir, "run.json"));
-  if (!run.executionIdentity?.sha256) return;
-  const current = executionIdentity();
-  if (current.sha256 !== run.executionIdentity.sha256)
-    fail(
-      "Pipeline execution identity changed after the run started; preserve the current candidate and restart from a new run after code changes are complete",
-      2,
-    );
+  assertImmutableRunInputs(runDir, run);
+  assertExecutionIdentity(ROOT, prospective ?? run.executionIdentity);
+}
+
+function managedRuntimeWrite(runId, file, value, kind, details = {}) {
+  const runPath = join(runDirectory(runId), "run.json");
+  const run = readJson(runPath);
+  assertImmutableRunInputs(runDirectory(runId), run);
+  const bytes =
+    kind === "ledger" ? value : `${JSON.stringify(value, null, 2)}\n`;
+  const prospective = prepareManagedWrites(ROOT, run.executionIdentity, [
+    { file, sha256: sha(bytes), kind, ...details },
+  ]);
+  const previous = existsSync(file) ? readFileSync(file) : null;
+  try {
+    atomicWrite(file, bytes);
+    assertRunExecutionIdentity(runId, prospective);
+    const latest = readJson(runPath);
+    latest.executionIdentity = prospective;
+    writeJson(runPath, latest);
+  } catch (error) {
+    if (previous === null) rmSync(file, { force: true });
+    else atomicWrite(file, previous);
+    throw error;
+  }
 }
 
 function atomicWrite(path, value) {
@@ -1163,6 +1237,15 @@ function start(options) {
   const manifestBytes = readFileSync(MANIFEST_PATH);
   const configBytes = readFileSync(CONFIG_PATH);
   const config = readPipelineConfig();
+  validateRuntimePaths({
+    root: ROOT,
+    manifestPath: MANIFEST_PATH,
+    configurationPath: CONFIG_PATH,
+    runtimePaths: {
+      aliasRegistry: aliasRegistryPath(),
+      resolutionCache: resolutionCachePath(),
+    },
+  });
   const manifest = { timezone: config.timezone, sources: config.sources };
   if (!manifest.sources.some((source) => source.enabled))
     fail("Pipeline configuration contains no enabled sources");
@@ -1190,6 +1273,7 @@ function start(options) {
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const configSha256 = sha(JSON.stringify({ manifestSha256, adapters }));
     const now = new Date().toISOString();
+    readResolutionCache();
     const runExecutionIdentity = executionIdentity();
     writeJson(join(runDir, "run.json"), {
       schemaVersion: "1.0",
@@ -1798,9 +1882,27 @@ function validateResolveRecoveryEvidence(
   venueId,
   expectedEventIds,
   result,
+  coverageContext = null,
 ) {
   if (result.stage !== "resolve" || result.status !== "unresolved") return;
   const domain = result.result ?? {};
+  if (
+    domain.reasonCode === "index_coverage_unavailable" ||
+    domain.indexCoverage
+  ) {
+    if (coverageContext?.authorization !== COVERAGE_HOLD)
+      fail(
+        "Index coverage holds may only be recorded by the automated coverage path",
+      );
+    validateIndexCoverageHold({
+      domain,
+      localRow: coverageContext.localRow,
+      coverage: coverageContext.coverage,
+      eventIds: expectedEventIds,
+      venueId,
+    });
+    return;
+  }
   if (!["needs_review", "not_mappable"].includes(domain.resolutionStatus))
     fail(
       "Unresolved stage requires resolutionStatus needs_review or not_mappable",
@@ -1986,9 +2088,37 @@ function validateResolveRecoveryEvidence(
   }
 }
 
+function normalizeApprovedResolutionIdentity(value) {
+  for (const field of ["gmlIds", "acceptedGmlIds"])
+    if (
+      value[field] != null &&
+      (!Array.isArray(value[field]) ||
+        value[field].some((id) => typeof id !== "string" || !id.trim()))
+    )
+      fail("Approved resolution requires valid explicit GML identity arrays");
+  const explicitIds = [
+    ...(value.gmlIds ?? []),
+    ...(value.acceptedGmlIds ?? []),
+  ];
+  const gmlIds = [
+    ...new Set(
+      explicitIds.length ? explicitIds : [value.gmlId].filter(Boolean),
+    ),
+  ];
+  return {
+    ...value,
+    gmlIds,
+    gmlId: gmlIds.includes(value.gmlId)
+      ? value.gmlId
+      : gmlIds.length === 1
+        ? gmlIds[0]
+        : null,
+  };
+}
+
 function validateApprovedResolution(result, root = ROOT) {
   if (result.stage !== "resolve" || result.status !== "success") return;
-  const value = result.result ?? {};
+  const value = normalizeApprovedResolutionIdentity(result.result ?? {});
   if (value.resolutionStatus !== "approved")
     fail("Successful resolve requires resolutionStatus approved");
   if (
@@ -2377,23 +2507,7 @@ function recordSource(options) {
   printNext(state);
 }
 
-function replaceLastSuccessfulUse(markdown, sourceName, timestamp) {
-  const lines = markdown.split(/\r?\n/);
-  let updated = false;
-  const next = lines.map((line) => {
-    const cells = line.split("|");
-    if (cells.length < 7 || cells[1]?.trim() !== sourceName) return line;
-    const previous = cells[5] ?? " ";
-    const leading = previous.match(/^\s*/)?.[0] || " ";
-    const trailing = previous.match(/\s*$/)?.[0] || " ";
-    cells[5] = `${leading}\`${timestamp}\`${trailing}`;
-    updated = true;
-    return cells.join("|");
-  });
-  return { markdown: next.join("\n"), updated };
-}
-
-function updateLastSuccessfulUse(sourceName, timestamp) {
+function updateLastSuccessfulUse(runId, sourceName, timestamp) {
   const result = replaceLastSuccessfulUse(
     readFileSync(MANIFEST_PATH, "utf8"),
     sourceName,
@@ -2401,7 +2515,10 @@ function updateLastSuccessfulUse(sourceName, timestamp) {
   );
   const { updated } = result;
   if (!updated) fail(`Cannot update Last successful use for ${sourceName}`);
-  atomicWrite(MANIFEST_PATH, result.markdown);
+  managedRuntimeWrite(runId, MANIFEST_PATH, result.markdown, "ledger", {
+    sourceName,
+    timestamp,
+  });
 }
 
 async function collectSourceCommand(options) {
@@ -2504,7 +2621,11 @@ async function collectSourceCommand(options) {
     nextAction: `npm run event-pipeline -- advance --run ${options.run}`,
   });
   if (result.status === "success")
-    updateLastSuccessfulUse(options.source, new Date().toISOString());
+    updateLastSuccessfulUse(
+      options.run,
+      options.source,
+      new Date().toISOString(),
+    );
 }
 
 function recordNormalization(options) {
@@ -3109,7 +3230,7 @@ function prepareVenues(options) {
     printNext(state);
     return;
   }
-  const indexPath = join(ROOT, "outputs/local-venue-index/venues.sqlite");
+  const indexPath = venueIndexPath();
   let hasOneMapRows = false;
   if (existsSync(indexPath)) {
     try {
@@ -3130,6 +3251,7 @@ function prepareVenues(options) {
       cwd: ROOT,
       stdio: "inherit",
     });
+  const indexCoverage = currentIndexCoverage(true);
   try {
     execFileSync(
       "npm",
@@ -3146,8 +3268,13 @@ function prepareVenues(options) {
       )
         continue;
       const previous = readJson(join(runDir, venue.stages.resolve.outputRef));
-      if (previous.result?.evidenceHash === branchEvidenceHash(runDir, venue))
-        continue;
+      const semanticHash = branchEvidenceHash(runDir, venue);
+      const expectedHash =
+        previous.result?.reasonCode === "index_coverage_unavailable" &&
+        indexCoverage
+          ? indexCoverageEvidenceHash(semanticHash, indexCoverage)
+          : semanticHash;
+      if (previous.result?.evidenceHash === expectedHash) continue;
       if (run.artifacts[venue.stages.resolve.outputRef])
         run.artifacts[venue.stages.resolve.outputRef].status = "invalidated";
       for (const stage of STAGES)
@@ -3170,7 +3297,15 @@ function prepareVenues(options) {
     }
     execFileSync(
       "npm",
-      ["run", "venue-index:resolve", "--", "--run", options.run],
+      [
+        "run",
+        "venue-index:resolve",
+        "--",
+        "--run",
+        options.run,
+        "--db",
+        indexPath,
+      ],
       { cwd: ROOT, stdio: "inherit" },
     );
   } catch (error) {
@@ -3196,6 +3331,7 @@ function prepareVenues(options) {
     status: "success",
     artifactRefs: refs,
     localCandidateCount,
+    indexCoverage,
     error: null,
   };
   saveState(runDir, preparedState);
@@ -3204,6 +3340,11 @@ function prepareVenues(options) {
 }
 
 function recordStageValue(options, result, resultPath) {
+  if (options.stage === "resolve" && result.status === "success")
+    result = {
+      ...result,
+      result: normalizeApprovedResolutionIdentity(result.result ?? {}),
+    };
   const runDir = runDirectory(options.run);
   const state = loadState(options.run);
   const venue = state.venues[options.venue];
@@ -3242,9 +3383,58 @@ function recordStageValue(options, result, resultPath) {
     fail("Frontend stage requires changeAction create, update, or noop");
   if (result.status === "success")
     validateStageEventIds(options.stage, venue.eventIds, result);
-  validateApprovedResolution(result);
+  validateApprovedResolution(result, assetRoot());
+  if (
+    options.stage === "resolve" &&
+    result.status === "success" &&
+    (currentIndexCoverage() || state.resolutionPreparation?.indexCoverage)
+  ) {
+    const local = readJson(join(runDir, "local-venue-resolution.json"));
+    const coverage = pinnedIndexCoverage(runDir, state, local);
+    const row = local.results?.find((item) => item.venueId === options.venue);
+    validateScopedApprovedOutcome({
+      row,
+      coverage,
+      value: result.result,
+      eventIds: venue.eventIds,
+      venueId: options.venue,
+    });
+    if (
+      row.branchEvidenceHash &&
+      row.branchEvidenceHash !== branchEvidenceHash(runDir, venue)
+    )
+      fail("Approved-only resolver branch evidence changed");
+  }
+  let coverageContext = null;
+  const coverageHold =
+    result.result?.reasonCode === "index_coverage_unavailable" ||
+    result.result?.indexCoverage;
+  if (
+    options.stage === "resolve" &&
+    result.status === "unresolved" &&
+    currentIndexCoverage() &&
+    !coverageHold
+  )
+    fail(
+      "Approved-only index outcomes require the automated current coverage hold",
+    );
+  if (coverageHold) {
+    if (options[COVERAGE_HOLD] !== true)
+      fail(
+        "Index coverage holds may only be recorded by the automated coverage path",
+      );
+    const local = readJson(join(runDir, "local-venue-resolution.json"));
+    coverageContext = {
+      authorization: COVERAGE_HOLD,
+      coverage: pinnedIndexCoverage(runDir, state, local),
+      localRow: local.results?.find((row) => row.venueId === options.venue),
+    };
+  }
   if (options.stage === "resolve" && result.status === "unresolved") {
-    const expectedHash = branchEvidenceHash(runDir, venue),
+    const semanticHash = branchEvidenceHash(runDir, venue);
+    const expectedHash = coverageContext
+        ? indexCoverageEvidenceHash(semanticHash, coverageContext.coverage)
+        : semanticHash,
       expectedKey = normalizeText(venue.venue);
     if (
       result.result?.evidenceHash !== expectedHash ||
@@ -3255,7 +3445,8 @@ function recordStageValue(options, result, resultPath) {
       );
     if (
       result.result?.resolutionStatus === "needs_review" &&
-      !options.allowCachedUnresolved
+      !options.allowCachedUnresolved &&
+      !coverageContext
     ) {
       const records = recoveryRecords(runDir),
         index = records.findIndex((record) => record.venueId === options.venue);
@@ -3273,6 +3464,7 @@ function recordStageValue(options, result, resultPath) {
     options.venue,
     venue.eventIds,
     result,
+    coverageContext,
   );
   if (result.status !== "success" && !result.error)
     fail("Non-success stage requires an error");
@@ -3283,7 +3475,9 @@ function recordStageValue(options, result, resultPath) {
     `${options.stage}.json`,
   );
   mkdirSync(dirname(destination), { recursive: true });
-  if (resultPath !== destination) copyFileSync(resultPath, destination);
+  if (options.stage === "resolve" && result.status === "success")
+    writeJson(destination, result);
+  else if (resultPath !== destination) copyFileSync(resultPath, destination);
   registerArtifacts(runDir, [relative(runDir, destination)]);
   venue.stages[options.stage] = {
     status: result.status,
@@ -3293,6 +3487,9 @@ function recordStageValue(options, result, resultPath) {
       ? { resolutionStatus: result.result?.resolutionStatus ?? null }
       : {}),
   };
+  if (options.stage === "resolve")
+    venue.evidenceHash =
+      result.result?.evidenceHash ?? branchEvidenceHash(runDir, venue);
   if (options.stage === "resolve" && result.status === "success") {
     const registry = readJson(aliasRegistryPath()),
       value = result.result;
@@ -3317,7 +3514,7 @@ function recordStageValue(options, result, resultPath) {
       ),
       entry,
     ];
-    writeJson(aliasRegistryPath(), registry);
+    managedRuntimeWrite(options.run, aliasRegistryPath(), registry, "alias");
   }
   if (options.stage === "resolve" && result.status === "unresolved") {
     const cache = readResolutionCache();
@@ -3327,13 +3524,16 @@ function recordStageValue(options, result, resultPath) {
       evidenceHash: result.result.evidenceHash,
       status: result.result.resolutionStatus,
       result: result.result,
+      ...(coverageContext
+        ? { coverageFingerprint: coverageContext.coverage.fingerprint }
+        : {}),
       updatedAt: new Date().toISOString(),
     };
     cache.entries = [
       ...cache.entries.filter((item) => item.cacheKey !== entry.cacheKey),
       entry,
     ];
-    writeJson(resolutionCachePath(), cache);
+    managedRuntimeWrite(options.run, resolutionCachePath(), cache, "cache");
     if (result.result.resolutionStatus === "needs_review") {
       const repository = new AdminRepository({
         databasePath: adminDatabasePath(),
@@ -3388,6 +3588,71 @@ function recordStage(options) {
     options,
     readResult(options.result),
     resolve(ROOT, options.result ?? ""),
+  );
+}
+
+function recordIndexCoverageHold(runId, venueId, venue, localRow) {
+  const runDir = runDirectory(runId),
+    local = readJson(join(runDir, "local-venue-resolution.json"));
+  const coverage = pinnedIndexCoverage(runDir, loadState(runId), local);
+  const semanticHash = branchEvidenceHash(runDir, venue);
+  if (
+    localRow.branchEvidenceHash &&
+    localRow.branchEvidenceHash !== semanticHash
+  )
+    fail("Index coverage resolver branch evidence changed");
+  const now = new Date().toISOString();
+  const result = {
+    schemaVersion: "1.0",
+    runId,
+    stage: "resolve",
+    status: "unresolved",
+    startedAt: now,
+    endedAt: now,
+    inputRefs: [...venue.eventIds],
+    outputRefs: [],
+    error: localRow.reason,
+    nextStep: null,
+    result: {
+      resolutionStatus: "needs_review",
+      reasonCode: "index_coverage_unavailable",
+      inputVenue: venue.venue,
+      inputEventIds: [...venue.eventIds],
+      finalReason: localRow.reason,
+      cacheKey: normalizeText(venue.venue),
+      evidenceHash: indexCoverageEvidenceHash(semanticHash, coverage),
+      indexCoverage: coverage,
+      evidenceInspected: [
+        {
+          sourceType: "local_index_coverage",
+          label: "Hash-verified approved-source-only OneMap index",
+          artifactRef: "local-venue-resolution.json",
+          coverageFingerprint: coverage.fingerprint,
+        },
+      ],
+      localLookupEvidence: [
+        {
+          tool: "venue-index:resolve",
+          query: venue.venue,
+          outcome: localRow.reason,
+          artifactRef: "local-venue-resolution.json",
+        },
+      ],
+      competingCandidates: [],
+    },
+  };
+  const resultPath = join(runDir, `resolve-coverage-${venueId}.json`);
+  writeJson(resultPath, result);
+  return recordStageValue(
+    {
+      run: runId,
+      venue: venueId,
+      stage: "resolve",
+      quiet: true,
+      [COVERAGE_HOLD]: true,
+    },
+    result,
+    resultPath,
   );
 }
 
@@ -3769,11 +4034,20 @@ function resolveLocal(options) {
   const local = readJson(join(runDir, "local-venue-resolution.json"));
   let accepted = 0;
   const stateBefore = loadState(options.run);
+  if (stateBefore.resolutionPreparation?.indexCoverage || local.coverage)
+    pinnedIndexCoverage(runDir, stateBefore, local);
   for (const row of local.results.filter(
     (item) =>
       item.status === "candidate_matched" &&
       stateBefore.venues[item.venueId]?.stages.resolve.status === "pending",
   )) {
+    if (
+      stateBefore.resolutionPreparation?.indexCoverage &&
+      (row.reasonCode !== "approved_alias_revalidated" ||
+        JSON.stringify(row.coverage) !==
+          JSON.stringify(stateBefore.resolutionPreparation.indexCoverage))
+    )
+      fail("Approved-only candidate lacks current exact alias revalidation");
     const building = row.building;
     const complete =
       building?.gmlIds?.length > 0 &&
@@ -3853,7 +4127,23 @@ function resolveLocal(options) {
     );
     accepted += 1;
   }
+  let coverageHeld = 0;
+  for (const row of local.results.filter(
+    (item) =>
+      item.status === "needs_review" &&
+      item.reasonCode === "index_coverage_unavailable" &&
+      stateBefore.venues[item.venueId]?.stages.resolve.status === "pending",
+  )) {
+    recordIndexCoverageHold(
+      options.run,
+      row.venueId,
+      stateBefore.venues[row.venueId],
+      row,
+    );
+    coverageHeld += 1;
+  }
   writeJson(join(runDir, "local-venue-resolution.json"), local);
+  registerArtifacts(runDir, ["local-venue-resolution.json"]);
   const state = loadState(options.run);
   state.resolutionPreparation = {
     ...state.resolutionPreparation,
@@ -3861,7 +4151,7 @@ function resolveLocal(options) {
   };
   saveState(runDir, state);
   process.stdout.write(
-    `${JSON.stringify({ ...progressResponse(state), locallyApproved: accepted }, null, 2)}\n`,
+    `${JSON.stringify({ ...progressResponse(state), locallyApproved: accepted, indexCoverageHeld: coverageHeld }, null, 2)}\n`,
   );
   if (!state.finalizedAt) process.exitCode = CONTINUE_EXIT_CODE;
 }
@@ -3948,6 +4238,7 @@ function reusableResolutionEntry(
   evidenceHash,
   eventIds = [],
   expectedGmlIds = [],
+  indexCoverage = null,
 ) {
   const coversCurrentCandidates = (entry) => {
     if (
@@ -3967,6 +4258,17 @@ function reusableResolutionEntry(
     cache.entries?.filter(
       (entry) =>
         entry.normalizedVenue === normalizedVenue &&
+        (entry.result?.reasonCode !== "index_coverage_unavailable" ||
+          (indexCoverage &&
+            entry.result?.indexCoverage?.fingerprint ===
+              indexCoverage.fingerprint &&
+            entry.coverageFingerprint === indexCoverage.fingerprint &&
+            entry.evidenceHash ===
+              indexCoverageEvidenceHash(evidenceHash, indexCoverage) &&
+            Array.isArray(entry.result.inputEventIds) &&
+            new Set(entry.result.inputEventIds).size === eventIds.length &&
+            entry.result.inputEventIds.length === eventIds.length &&
+            entry.result.inputEventIds.every((id) => eventIds.includes(id)))) &&
         coversCurrentCandidates(entry),
     ) ?? [];
   const sameEvents = (entry) => {
@@ -4000,9 +4302,21 @@ function reuseCachedResolutions(runId) {
       : []
     ).map((row) => [row.venueId, row]),
   );
+  const scopedCoverage = currentIndexCoverage();
+  if (scopedCoverage) {
+    if (!existsSync(localResolutionPath))
+      fail(
+        "Approved-only cache reuse requires a prepared local resolver artifact",
+      );
+    pinnedIndexCoverage(runDir, state, readJson(localResolutionPath));
+  }
   let reused = 0;
   for (const [venueId, venue] of Object.entries(state.venues)) {
     if (venue.stages.resolve.status !== "pending") continue;
+    const localRow = localRows.get(venueId);
+    if (scopedCoverage && !localRow)
+      fail("Approved-only cache reuse requires every current local venue row");
+    if (localRow?.status === "candidate_matched") continue;
     const evidenceHash = branchEvidenceHash(runDir, venue);
     const expectedGmlIds = [
       ...new Set(
@@ -4017,8 +4331,18 @@ function reuseCachedResolutions(runId) {
       evidenceHash,
       venue.eventIds,
       expectedGmlIds,
+      state.resolutionPreparation?.indexCoverage ?? null,
     );
     if (!entry) continue;
+    if (entry.result?.reasonCode === "index_coverage_unavailable") {
+      recordIndexCoverageHold(runId, venueId, venue, localRow);
+      reused += 1;
+      continue;
+    }
+    // A scoped coverage hold must not inherit an older ambiguous/off-map
+    // conclusion from an index that did not establish national coverage.
+    if (localRow?.reasonCode === "index_coverage_unavailable") continue;
+    if (scopedCoverage) continue;
     const timestamp = new Date().toISOString();
     const result = {
       schemaVersion: "1.0",
@@ -4417,7 +4741,9 @@ async function advance(options) {
         existsSync(localPath) &&
         readJson(localPath).results.some(
           (row) =>
-            row.status === "candidate_matched" &&
+            (row.status === "candidate_matched" ||
+              (row.status === "needs_review" &&
+                row.reasonCode === "index_coverage_unavailable")) &&
             state.venues[row.venueId]?.stages.resolve.status === "pending",
         )
       )
@@ -4657,9 +4983,95 @@ async function stageFrontend(options) {
   );
   const assetsRoot = join(runDir, "frontend/assets");
   const checkpointRoot = join(runDir, "checkpoints");
-  const codeIdentity = workspaceCodeIdentity();
+  const frozenIdentity = readJson(join(runDir, "run.json")).executionIdentity;
+  const codeIdentity = {
+    schemaVersion: frozenIdentity.schemaVersion,
+    head: frozenIdentity.base.head,
+    sha256: frozenIdentity.sha256,
+  };
   const registryDocument = readJson(registry);
-  const changedPois = selectChangedPoiRecords(plan, registryDocument.records);
+  const initialChangedPois = selectChangedPoiRecords(
+    plan,
+    registryDocument.records,
+  );
+  const restoredSourceUris = [
+    ...new Set([
+      ...(plan.restoredSourceUris ?? []),
+      ...stagedBackgroundUris(assetsRoot),
+    ]),
+  ];
+  const renderReleasePath = process.env.EVENT_PIPELINE_RENDER_RELEASE;
+  const renderBase = pinnedRenderBase({
+    root: assetRoot(),
+    releasePath: renderReleasePath,
+  });
+  const previousGeometryInput = previousSnapshotInputProof(assetRoot());
+  const initialClosure = geometryDependencyClosure(
+    registryDocument.records,
+    initialChangedPois.map((poi) => poi.id),
+    restoredSourceUris,
+  );
+  const effectiveBackgroundAudit = registryDocument.records.length
+    ? auditEffectiveBackground({
+        root: assetRoot(),
+        pois: registryDocument.records,
+        sourceEvidence: readJson(
+          join(assetRoot(), "data/poi-source-identity-evidence.json"),
+        ),
+        renderBase,
+        previousInput: previousGeometryInput,
+        skipSourceUris: initialClosure.affectedSourceUris,
+      })
+    : {
+        schemaVersion: "effective-background-audit-v1",
+        records: [],
+        mismatchSourceUris: [],
+        files: [],
+      };
+  const auditPath = join(runDir, "frontend/effective-background-audit.json");
+  writeJson(auditPath, effectiveBackgroundAudit);
+  const auditInput = checkpointArtifact(
+    auditPath,
+    "frontend/effective-background-audit.json",
+  );
+  const closure = geometryDependencyClosure(
+    registryDocument.records,
+    initialChangedPois.map((poi) => poi.id),
+    [...restoredSourceUris, ...effectiveBackgroundAudit.mismatchSourceUris],
+  );
+  const partition = plan.restoration;
+  if (partition) {
+    const full = plan.restoredSourceUris ?? [];
+    const copied = partition.copiedSourceUris,
+      deferred = partition.deferredSourceUris;
+    const union = [...copied, ...deferred];
+    const extracted = new Set(
+      closure.records.flatMap((poi) => restorationTiles([poi])),
+    );
+    if (
+      new Set(union).size !== union.length ||
+      new Set(full).size !== full.length ||
+      union.length !== full.length ||
+      union.some((uri) => !full.includes(uri)) ||
+      deferred.some((uri) => !extracted.has(uri))
+    )
+      fail(
+        "Restoration partition is incomplete, duplicated, or lacks extraction ownership",
+      );
+  }
+  const changedPois = closure.records;
+  plan.geometryDependencies = {
+    dependencyPoiIds: closure.dependencyPoiIds,
+    affectedSourceUris: closure.affectedSourceUris,
+    effectiveBackgroundRepairSourceUris:
+      effectiveBackgroundAudit.mismatchSourceUris,
+  };
+  if (
+    restoredSourceUris.length ||
+    effectiveBackgroundAudit.mismatchSourceUris.length
+  )
+    plan.geometryChanged = true;
+  writeJson(join(runDir, "frontend/plan.json"), plan);
   const changedPoiIds = new Set(changedPois.map(({ id }) => id));
   writeJson(extractionRegistry, {
     ...registryDocument,
@@ -4815,7 +5227,48 @@ async function stageFrontend(options) {
       };
     }
   };
+  const stagedSourceTiles = [
+    ...new Set(
+      readJson(registry).records.flatMap((poi) => Object.keys(poi.tiles ?? {})),
+    ),
+  ];
+  const canonicalHierarchyPath = stagedSourceTiles.length
+    ? sourceHierarchyPath(
+        assetRoot(),
+        process.env.EVENT_PIPELINE_SOURCE_TILESET,
+      )
+    : null;
+  const sourceHierarchy = canonicalHierarchyPath
+    ? readSourceTileHierarchy(canonicalHierarchyPath, stagedSourceTiles)
+    : null;
+  const hierarchySnapshot = join(
+    runDir,
+    "frontend/source-tileset.snapshot.json",
+  );
+  if (sourceHierarchy) {
+    mkdirSync(dirname(hierarchySnapshot), { recursive: true });
+    writeFileSync(hierarchySnapshot, sourceHierarchy.bytes);
+  }
+  const assertSourceHierarchyInputs = () => {
+    if (
+      sourceHierarchy &&
+      [canonicalHierarchyPath, hierarchySnapshot].some(
+        (file) => sha(readFileSync(file)) !== sourceHierarchy.sha256,
+      )
+    )
+      fail("Pristine source hierarchy changed after verification began");
+  };
   const assetInputArtifacts = [
+    auditInput,
+    ...(previousGeometryInput?.files ?? []).map((file, index) => ({
+      ref: `previous-snapshot-geometry-${index}`,
+      sha256: file.sha256,
+    })),
+    checkpointArtifact(renderBase.file, "pinned-render-hierarchy"),
+    checkpointArtifact(renderBase.releasePath, "pinned-render-release"),
+    ...(sourceHierarchy
+      ? [checkpointArtifact(hierarchySnapshot, "pristine-source-hierarchy")]
+      : []),
     ...frontendInputArtifacts,
     ...(existsSync(join(assetRoot(), "optimized-tiles/tileset.json"))
       ? [
@@ -4835,6 +5288,8 @@ async function stageFrontend(options) {
     dependencies: {
       geometryChanged: plan.geometryChanged,
       changedPoiIds: [...changedPoiIds].sort(),
+      restoredSourceUris: [...(plan.restoredSourceUris ?? [])].sort(),
+      restoration: plan.restoration ?? null,
     },
   });
   const reusableAssets =
@@ -4853,7 +5308,7 @@ async function stageFrontend(options) {
       command: "reused with frontend asset checkpoint",
       reused: true,
     };
-  } else if (plan.geometryChanged) {
+  } else if (plan.geometryChanged && changedPois.length) {
     mkdirSync(assetsRoot, { recursive: true });
     for (const poiId of changedPoiIds)
       rmSync(join(assetsRoot, "public/poi-tiles", poiId), {
@@ -4869,38 +5324,10 @@ async function stageFrontend(options) {
       "--work-root",
       join(runDir, "frontend/extraction-work"),
       "--source-cache",
-      join(assetRoot(), "optimized-tiles"),
+      pristineSourceCachePath(assetRoot()),
       "--source-tileset",
-      join(assetRoot(), "optimized-tiles/tileset.json"),
+      hierarchySnapshot,
     ]);
-    if (results.extraction.status === "success") {
-      const tileset = readJson(
-        join(assetRoot(), "optimized-tiles/tileset.json"),
-      );
-      const verificationAssets = join(runDir, "frontend/verification-assets");
-      const relativeAssetUrl = (path) =>
-        relative(verificationAssets, path).split(/[/\\]/).join("/");
-      const rewrite = (tile) => {
-        const content = tile.content;
-        if (content) {
-          const key = content.uri ? "uri" : content.url ? "url" : null;
-          if (key && !/^(?:https?:|\/)/.test(content[key])) {
-            const uri = content[key];
-            content[key] = relativeAssetUrl(
-              existsSync(join(assetsRoot, "optimized-tiles", uri))
-                ? join(assetsRoot, "optimized-tiles", uri)
-                : join(assetRoot(), "optimized-tiles", uri),
-            );
-          }
-        }
-        for (const child of tile.children ?? []) rewrite(child);
-      };
-      rewrite(tileset.root);
-      writeJson(
-        join(runDir, "frontend/verification-assets/background-tileset.json"),
-        tileset,
-      );
-    }
   } else
     results.extraction = {
       status: "success",
@@ -4917,7 +5344,9 @@ async function stageFrontend(options) {
       buildCombinedPoiTileset({
         pois: stagedPois,
         outputPath: combinedOutput,
-        sourceTilesetPath: join(assetRoot(), "optimized-tiles/tileset.json"),
+        sourceTilesetPath: sourceHierarchy
+          ? hierarchySnapshot
+          : join(assetRoot(), "optimized-tiles/tileset.json"),
         resolveTilesetPath: (poi) => {
           const staged = join(assetsRoot, "public", poi.data);
           return existsSync(staged)
@@ -4931,6 +5360,50 @@ async function stageFrontend(options) {
       };
     } catch (error) {
       results.combinedPoiTileset = { status: "failed", error: error.message };
+    }
+  }
+  if (
+    results.extraction.status === "success" &&
+    results.combinedPoiTileset?.status === "success"
+  ) {
+    try {
+      const backgroundPolicy = await optimizeStagedBackgrounds({
+        runDir,
+        assetsRoot,
+        pois: registryDocument.records,
+        sourceEvidence: readJson(
+          join(assetRoot(), "data/poi-source-identity-evidence.json"),
+        ),
+      });
+      registerArtifacts(runDir, ["checkpoints/background-optimization.json"]);
+      results.backgroundPolicy = {
+        status: "success",
+        policyId: backgroundPolicy.policyId,
+        tiles: backgroundPolicy.records.length,
+        sourceBytes: backgroundPolicy.sourceBytes,
+        outputBytes: backgroundPolicy.outputBytes,
+      };
+      const geometry = prepareSnapshotGeometry({
+        root: assetRoot(),
+        runDir,
+        assetsRoot,
+        releasePath: renderReleasePath,
+      });
+      if (
+        JSON.stringify(geometry.previousSnapshotProof) !==
+        JSON.stringify(previousGeometryInput)
+      )
+        fail("Previous active snapshot changed during geometry extraction");
+      results.snapshotGeometry = {
+        status: "success",
+        assets: geometry.geometryAssets.length,
+        overriddenBackgroundUris: geometry.overriddenBackgroundUris.length,
+      };
+    } catch (error) {
+      results.snapshotGeometry = {
+        status: "failed",
+        error: boundedDiagnostic(error.message),
+      };
     }
   }
   if (
@@ -4948,30 +5421,82 @@ async function stageFrontend(options) {
         reasonCode: "frontend_assets_generated",
       },
     });
-  const assetGateInputs = assetCheckpoint?.outputs?.length
-    ? [
-        {
-          ref: "frontend/assets",
-          sha256: assetCheckpoint.outputs[0].sha256,
-          bytes: assetCheckpoint.outputs[0].bytes,
-          fileCount: assetCheckpoint.outputs[0].fileCount,
-        },
-      ]
-    : [];
-  if (results.extraction.status === "success")
-    await executeGate(
-      "poiSeparation",
-      process.execPath,
-      [
-        "scripts/verify-poi-background-separation.mjs",
-        "--registry",
-        registry,
-        "--root",
-        plan.geometryChanged ? assetsRoot : assetRoot(),
-      ],
-      process.env,
-      assetGateInputs,
-    );
+  const backgroundPolicyInput =
+    results.backgroundPolicy?.status === "success"
+      ? checkpointArtifact(
+          join(runDir, "checkpoints/background-optimization.json"),
+          "checkpoints/background-optimization.json",
+        )
+      : null;
+  const preparedGeometryInput =
+    results.snapshotGeometry?.status === "success"
+      ? checkpointArtifact(
+          join(runDir, "frontend/snapshot-geometry-inputs.json"),
+          "frontend/snapshot-geometry-inputs.json",
+        )
+      : null;
+  const assertSnapshotGeometryInputs = () => {
+    if (sha(readFileSync(auditPath)) !== auditInput.sha256)
+      fail("Effective background audit receipt changed");
+    assertEffectiveBackgroundAuditCurrent(effectiveBackgroundAudit);
+    if (
+      backgroundPolicyInput &&
+      sha(
+        readFileSync(join(runDir, "checkpoints/background-optimization.json")),
+      ) !== backgroundPolicyInput.sha256
+    )
+      fail("Verified background policy receipt changed");
+    if (
+      preparedGeometryInput &&
+      sha(
+        readFileSync(join(runDir, "frontend/snapshot-geometry-inputs.json")),
+      ) !== preparedGeometryInput.sha256
+    )
+      fail("Verified snapshot geometry inputs changed");
+    if (preparedGeometryInput) loadPreparedSnapshotGeometry(runDir);
+  };
+  const verifiedPublicationInventory = publicationInventory(assetsRoot);
+  const mutablePublicationInventory = verifiedPublicationInventory.filter(
+    (entry) => !entry.relative.startsWith("optimized-tiles/"),
+  );
+  const assetGateInputs = [
+    auditInput,
+    ...(preparedGeometryInput ? [preparedGeometryInput] : []),
+    ...(backgroundPolicyInput ? [backgroundPolicyInput] : []),
+    checkpointArtifact(renderBase.file, "pinned-render-hierarchy"),
+    checkpointArtifact(renderBase.releasePath, "pinned-render-release"),
+    ...(assetCheckpoint?.outputs?.length
+      ? [
+          {
+            ref: "frontend/assets",
+            sha256: assetCheckpoint.outputs[0].sha256,
+            bytes: assetCheckpoint.outputs[0].bytes,
+            fileCount: assetCheckpoint.outputs[0].fileCount,
+          },
+        ]
+      : []),
+  ];
+  if (
+    results.extraction.status === "success" &&
+    results.snapshotGeometry?.status === "success"
+  ) {
+    try {
+      results.poiSeparation = verifySnapshotGeometry({
+        root: assetRoot(),
+        runDir,
+        assetsRoot,
+        pois: registryDocument.records,
+        sourceEvidence: readJson(
+          join(assetRoot(), "data/poi-source-identity-evidence.json"),
+        ),
+      });
+    } catch (error) {
+      results.poiSeparation = {
+        status: "failed",
+        error: boundedDiagnostic(error.message),
+      };
+    }
+  }
   await executeGate(
     "build",
     "npm",
@@ -5039,6 +5564,7 @@ async function stageFrontend(options) {
     registerArtifacts(runDir, [
       "frontend/plan.json",
       "frontend/approved-pois.json",
+      "frontend/effective-background-audit.json",
       "frontend/approved-landmarks.json",
       "frontend/approved-public-landmarks.json",
       "frontend/approved-events.json",
@@ -5050,6 +5576,65 @@ async function stageFrontend(options) {
       run: readJson(join(runDir, "run.json")),
       state,
       commitEligibility,
+      preparePublication: ({ files }) => {
+        assertSourceHierarchyInputs();
+        assertSnapshotGeometryInputs();
+        assertImmutableRunInputs(runDir, readJson(join(runDir, "run.json")));
+        const pinned = loadState(options.run).resolutionPreparation
+          ?.indexCoverage;
+        if (
+          pinned &&
+          JSON.stringify(currentIndexCoverage(true)) !== JSON.stringify(pinned)
+        )
+          fail("OneMap index coverage changed before publication");
+        assertPublicationInventory(assetsRoot, verifiedPublicationInventory);
+        if (
+          JSON.stringify(
+            files.map(({ relative: ref }) => ref.replaceAll("\\", "/")).sort(),
+          ) !==
+          JSON.stringify(
+            mutablePublicationInventory.map(({ relative: ref }) => ref).sort(),
+          )
+        )
+          throw new Error(
+            "Publication copy set differs from verified inventory",
+          );
+        const runPath = join(runDir, "run.json");
+        const previous = readJson(runPath).executionIdentity;
+        const prospective = prepareManagedWrites(
+          ROOT,
+          previous,
+          mutablePublicationInventory.map((entry) => ({
+            file: join(frontendRoot(), entry.relative),
+            relative: entry.relative,
+            sha256: entry.sha256,
+            kind: "publication",
+          })),
+        );
+        let saved = false;
+        return {
+          beforeActivate() {
+            assertSourceHierarchyInputs();
+            assertSnapshotGeometryInputs();
+            if (pinned) assertOneMapIndexCoverageCurrent(pinned);
+            assertPublicationInventory(
+              assetsRoot,
+              verifiedPublicationInventory,
+            );
+            assertRunExecutionIdentity(options.run, prospective);
+            const latest = readJson(runPath);
+            latest.executionIdentity = prospective;
+            writeJson(runPath, latest);
+            saved = true;
+          },
+          rollback() {
+            if (!saved) return;
+            const latest = readJson(runPath);
+            latest.executionIdentity = previous;
+            writeJson(runPath, latest);
+          },
+        };
+      },
     });
     state.publication = {
       decision: "publish",
@@ -5380,8 +5965,10 @@ export {
   explicitMultiVenueSourceUrls,
   jsonPointer,
   nextAction,
+  normalizeApprovedResolutionIdentity,
   parseManifest,
   progressResponse,
+  pristineSourceCachePath,
   readPipelineConfig,
   reconcileNormalizedVenueBranches,
   renderStatus,

@@ -57,8 +57,15 @@ test("cloud runtime serves approved snapshot metadata without a local origin", a
   assert.equal("eventsRef" in payload.data, false);
   assert.equal(
     payload.data.tilesetRef,
-    `/${buildingAssetRelease.overlays.tilesetUrl}`,
+    APPROVED_SNAPSHOT.manifest.backgroundTilesetRef
+      ? `/api/snapshot/assets/${encodeURIComponent(APPROVED_SNAPSHOT.manifest.snapshotId)}/${APPROVED_SNAPSHOT.manifest.tilesetRef}`
+      : `/${buildingAssetRelease.overlays.tilesetUrl}`,
   );
+  if (APPROVED_SNAPSHOT.manifest.backgroundTilesetRef)
+    assert.equal(
+      payload.data.backgroundTilesetRef,
+      `/api/snapshot/assets/${encodeURIComponent(APPROVED_SNAPSHOT.manifest.snapshotId)}/${APPROVED_SNAPSHOT.manifest.backgroundTilesetRef}`,
+    );
 });
 
 test("cloud runtime publishes distinct activities and landmark references", async () => {
@@ -96,7 +103,7 @@ test("cloud runtime publishes distinct activities and landmark references", asyn
   assert.equal("events" in mappedLandmark, false);
 });
 
-test("cloud snapshot tilesets resolve relative POI children from the site root", async () => {
+test("cloud snapshot tilesets preserve immutable geometry and legacy site-root children", async () => {
   const { manifest } = APPROVED_SNAPSHOT;
   const response = await worker.fetch(
     new Request(
@@ -107,10 +114,13 @@ test("cloud snapshot tilesets resolve relative POI children from the site root",
   );
   const tileset = await response.json();
   assert.equal(response.status, 200);
-  assert.match(
-    tileset.root.children[0].content.uri,
-    /^\.\.\/\.\.\/\.\.\/\.\.\/poi-tiles\//,
-  );
+  if (manifest.backgroundTilesetRef)
+    assert.deepEqual(tileset, APPROVED_SNAPSHOT.assets[manifest.tilesetRef]);
+  else
+    assert.match(
+      tileset.root.children[0].content.uri,
+      /^\.\.\/\.\.\/\.\.\/\.\.\/poi-tiles\//,
+    );
 });
 
 test("cloud runtime keeps admin routes private and serves static assets from the binding", async () => {

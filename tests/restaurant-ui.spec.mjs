@@ -167,7 +167,14 @@ test("button searches the visible map area, clusters locations, lists restaurant
     "Searching for restaurants in this area",
   );
   await expect(page.locator("#restaurant-search-button > i")).toBeHidden();
-  await expect(page.locator("#restaurant-results")).toBeHidden();
+  await expect(page.locator("#restaurant-results")).toBeVisible();
+  await expect(page.locator("#restaurant-results")).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await expect(page.locator(".restaurant-results__status")).toContainText(
+    "Finding restaurants",
+  );
   await expect(page.locator(".restaurant-results__status")).not.toContainText(
     "Searching OpenStreetMap",
   );
@@ -209,7 +216,9 @@ test("button searches the visible map area, clusters locations, lists restaurant
   await expect(cuisineFilter.locator('option[value="british"]')).toHaveCount(0);
   expect(
     await page.evaluate(
-      () => window._map.getSource("viewport-restaurants")._data.features.length,
+      async () =>
+        (await window._map.getSource("viewport-restaurants").getData()).features
+          .length,
     ),
   ).toBe(1);
   await page.getByRole("button", { name: "All restaurants" }).click();
@@ -451,7 +460,9 @@ test("stale restaurant and deal envelopes are labelled and expired deals stay hi
   });
   await page.goto("/?emptyApprovedSnapshot");
   await page.locator("#restaurant-search-button").click();
-  await expect(page.locator(".restaurant-results__freshness")).toBeHidden();
+  await expect(page.locator(".restaurant-results__freshness")).toContainText(
+    "saved restaurant information",
+  );
   await page.locator('[data-restaurant-id="osm-node-42"]').click();
   await expect(page.locator(".restaurant-detail__stale")).toHaveText(
     "Potentially outdated",
@@ -545,4 +556,172 @@ test("restaurant detail gives the name its own row and validates the directions 
     name: "Example Kitchen",
     nameHasOwnRow: true,
   });
+});
+
+async function mountControlledExplorer(page) {
+  await page.goto("/test-harness.html");
+  await page.evaluate(async (fixtures) => {
+    const { addRestaurantExplorer } =
+      await import("/activity-scenes/restaurant-explorer.js");
+    const sources = new Map();
+    const layers = new Map();
+    const map = {
+      getCenter: () => ({ lat: 1.285, lng: 103.858 }),
+      project: () => ({ x: 400, y: 300 }),
+      getCanvas: () => ({ clientWidth: 800, clientHeight: 600 }),
+      unproject: ([x, y]) => ({
+        lng: 103.858 + (x - 400) / 10000,
+        lat: 1.285 + (y - 300) / 10000,
+      }),
+      getSource: (id) => sources.get(id),
+      addSource: (id, value) =>
+        sources.set(id, {
+          ...value,
+          setData(data) {
+            this.data = data;
+          },
+        }),
+      getLayer: (id) => layers.get(id),
+      addLayer: (layer) => layers.set(layer.id, layer),
+      setFilter() {},
+      easeTo() {},
+      flyTo() {},
+      stop() {},
+    };
+    window.__restaurantMap = map;
+    window.__restaurantRequests = [];
+    window.__restaurantActions = [];
+    const explorer = addRestaurantExplorer(map, {
+      fetchImpl: (url, options) =>
+        new Promise((resolve, reject) => {
+          window.__restaurantRequests.push({
+            url,
+            signal: options.signal,
+            resolve: (payload) =>
+              resolve({ ok: true, json: async () => payload }),
+            reject,
+          });
+        }),
+      dispatchAction: (id, args) => {
+        window.__restaurantActions.push(id);
+        return explorer.dispatch(id, args);
+      },
+    });
+    window.__restaurantExplorer = explorer;
+    window.__restaurantFixtures = fixtures;
+  }, restaurants);
+}
+
+async function completeControlledSearch(page) {
+  await page.locator("#restaurant-search-button").click();
+  await page.evaluate(() =>
+    window.__restaurantRequests
+      .at(-1)
+      .resolve({ status: "success", restaurants: window.__restaurantFixtures }),
+  );
+  await expect(page.locator(".restaurant-results__pill")).toHaveCount(2);
+}
+
+for (const lateOutcome of ["success", "error"]) {
+  test(`reopening the same restaurant ignores late ${lateOutcome} and does not duplicate polling`, async ({
+    page,
+  }) => {
+    await mountControlledExplorer(page);
+    await completeControlledSearch(page);
+    await page.locator('[data-restaurant-id="osm-node-42"]').click();
+    await expect
+      .poll(() => page.evaluate(() => window.__restaurantRequests.length))
+      .toBe(2);
+    await page
+      .getByRole("button", { name: "Back to restaurant results" })
+      .click();
+    await page.locator('[data-restaurant-id="osm-node-42"]').click();
+    await expect
+      .poll(() => page.evaluate(() => window.__restaurantRequests.length))
+      .toBe(3);
+    expect(
+      await page.evaluate(() => window.__restaurantRequests[1].signal.aborted),
+    ).toBe(true);
+    await page.evaluate((outcome) => {
+      window.__restaurantRequests[2].resolve({
+        status: "complete",
+        result: { deals: [] },
+      });
+      if (outcome === "error")
+        window.__restaurantRequests[1].reject(new Error("obsolete-error"));
+      else window.__restaurantRequests[1].resolve({ status: "pending" });
+    }, lateOutcome);
+    await expect(page.locator(".restaurant-detail__deal-status")).toContainText(
+      "No current deals",
+    );
+    await page.clock.install();
+    await page.clock.runFor(1500);
+    expect(await page.evaluate(() => window.__restaurantRequests.length)).toBe(
+      3,
+    );
+    await expect(
+      page.locator(".restaurant-detail__deal-status"),
+    ).not.toContainText("obsolete-error");
+  });
+}
+
+test("unavailable restaurant envelopes preserve cached results and Retry uses the shared search action", async ({
+  page,
+}) => {
+  await mountControlledExplorer(page);
+  await completeControlledSearch(page);
+  await page.locator(".restaurant-results__close").click();
+  await page.locator("#restaurant-search-button").click();
+  await expect(page.locator(".restaurant-results__pill")).toHaveCount(2);
+  await page.evaluate(() =>
+    window.__restaurantRequests
+      .at(-1)
+      .resolve({ status: "unavailable", data: { restaurants: [] } }),
+  );
+  await expect(page.locator(".restaurant-results__retry")).toBeVisible();
+  await expect(page.locator(".restaurant-results__pill")).toHaveCount(2);
+  await expect(page.locator(".restaurant-results__freshness")).toContainText(
+    "saved results",
+  );
+  await page.locator(".restaurant-results__retry").click();
+  expect(await page.evaluate(() => window.__restaurantActions.at(-1))).toBe(
+    "restaurant.searchviewport",
+  );
+  await page.evaluate(() =>
+    window.__restaurantRequests
+      .at(-1)
+      .resolve({ status: "success", restaurants: window.__restaurantFixtures }),
+  );
+  await expect(page.locator(".restaurant-results__retry")).toBeHidden();
+  await expect(page.locator("#restaurant-search-button")).toBeEnabled();
+});
+
+test("cancelled late search cannot reopen results and bounds errors recover loading state", async ({
+  page,
+}) => {
+  await mountControlledExplorer(page);
+  await page.locator("#restaurant-search-button").click();
+  await page.locator(".restaurant-results__close").click();
+  await page.evaluate(() =>
+    window.__restaurantRequests[0].resolve({
+      status: "success",
+      restaurants: window.__restaurantFixtures,
+    }),
+  );
+  await expect(page.locator("#restaurant-results")).toBeHidden();
+  await expect(page.locator("#restaurant-search-button")).toBeEnabled();
+  await page.evaluate(() => {
+    window.__restaurantMap.getCenter = () => {
+      throw new Error("map unavailable");
+    };
+  });
+  await page.locator("#restaurant-search-button").click();
+  await expect(page.locator("#restaurant-search-button")).toBeEnabled();
+  await expect(page.locator("#restaurant-search-button")).not.toHaveClass(
+    /is-loading/,
+  );
+  await expect(page.locator(".restaurant-results__retry")).toBeVisible();
+  await expect(page.locator("#restaurant-results")).not.toHaveAttribute(
+    "aria-busy",
+  );
 });

@@ -1,11 +1,43 @@
 import { APPROVED_SNAPSHOT } from "./generated-approved-snapshot.mjs";
 import buildingAssetRelease from "../data/building-asset-release.json" with { type: "json" };
-import { r2TileResponse, tileObjectKey } from "./workers-vpc-proxy.mjs";
+import { cachedR2TileResponse, tileObjectKey } from "./workers-vpc-proxy.mjs";
 import { dealResponse } from "./restaurant-deals.mjs";
 import { canonicalRedirect, discoveryResponse } from "./site-discovery.mjs";
 import VOICE_POLICY from "../data/realtime-voice-policy.json" with { type: "json" };
 import { createRealtimeRelay } from "./realtime-relay.mjs";
 import { D1VoiceBudgetRepository } from "./voice-budget-repository.mjs";
+import snapshotGeometry from "../scripts/lib/snapshot-geometry-contract.cjs";
+
+const {
+  validateSnapshotGeometryReferences,
+  validateSnapshotGeometryInventory,
+  geometryAssetForReference,
+  validateSnapshotGeometryTilesets,
+} = snapshotGeometry;
+
+function validateCloudSnapshotGeometry({ manifest, assets }) {
+  if (!validateSnapshotGeometryReferences(manifest)) return null;
+  const inventory = validateSnapshotGeometryInventory(
+    assets[manifest.geometryAssetsRef],
+    { snapshotId: manifest.snapshotId },
+  );
+  validateSnapshotGeometryTilesets(
+    inventory,
+    [assets[manifest.tilesetRef], assets[manifest.backgroundTilesetRef]],
+    { baseReleaseId: buildingAssetRelease.releaseId },
+  );
+  return inventory;
+}
+
+// This generated snapshot is immutable for the lifetime of a Worker revision.
+// Validate its graph once, rather than walking the whole city for every tile.
+const DEFAULT_SNAPSHOT_GEOMETRY = (() => {
+  try {
+    return { inventory: validateCloudSnapshotGeometry(APPROVED_SNAPSHOT) };
+  } catch {
+    return { invalid: true };
+  }
+})();
 
 const PRIVATE_PATH = /^(?:\/admin\.html|\/api\/admin(?:\/|$))/;
 const RESTAURANT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -378,8 +410,9 @@ function publicTileset(value) {
   return copy;
 }
 
-function snapshotMetadata(now = new Date()) {
-  const { manifest } = APPROVED_SNAPSHOT;
+function snapshotMetadata(now = new Date(), snapshot = APPROVED_SNAPSHOT) {
+  const { manifest } = snapshot;
+  const hasGeometry = validateSnapshotGeometryReferences(manifest);
   const stale =
     Number.isFinite(Date.parse(manifest.staleAfter)) &&
     now.getTime() > Date.parse(manifest.staleAfter);
@@ -416,7 +449,12 @@ function snapshotMetadata(now = new Date()) {
       sourceHealth,
       landmarksRef: `${prefix}/${manifest.landmarksRef}?projection=activity-ui-v1`,
       poisRef: `${prefix}/${manifest.poisRef}`,
-      tilesetRef: `/${buildingAssetRelease.overlays.tilesetUrl}`,
+      tilesetRef: hasGeometry
+        ? `${prefix}/${manifest.tilesetRef}`
+        : `/${buildingAssetRelease.overlays.tilesetUrl}`,
+      ...(hasGeometry
+        ? { backgroundTilesetRef: `${prefix}/${manifest.backgroundTilesetRef}` }
+        : {}),
       ...(manifest.activitiesRef
         ? {
             activitiesRef: `${prefix}/${manifest.activitiesRef}?projection=activity-ui-v1`,
@@ -428,14 +466,34 @@ function snapshotMetadata(now = new Date()) {
   };
 }
 
-function snapshotResponse(request, url) {
-  const { manifest, assets } = APPROVED_SNAPSHOT;
+export async function cloudSnapshotResponse(
+  request,
+  url = new URL(request.url),
+  { snapshot = APPROVED_SNAPSHOT, env = {}, context = {} } = {},
+) {
+  const { manifest, assets } = snapshot;
   if (!["GET", "HEAD"].includes(request.method))
     return json(
       errorEnvelope("method_not_allowed", "Only GET and HEAD are supported."),
       { status: 405, headers: { allow: "GET, HEAD" } },
     );
-  const metadata = snapshotMetadata();
+  let metadata, geometryInventory;
+  try {
+    metadata = snapshotMetadata(new Date(), snapshot);
+    if (snapshot === APPROVED_SNAPSHOT) {
+      if (DEFAULT_SNAPSHOT_GEOMETRY.invalid)
+        throw new Error("Snapshot geometry is invalid");
+      geometryInventory = DEFAULT_SNAPSHOT_GEOMETRY.inventory;
+    } else geometryInventory = validateCloudSnapshotGeometry(snapshot);
+  } catch {
+    return json(
+      errorEnvelope(
+        "snapshot_geometry_invalid",
+        "Snapshot geometry is unavailable.",
+      ),
+      { status: 503 },
+    );
+  }
   if (url.pathname === "/api/snapshot") {
     const body = successEnvelope(metadata.data, {
       fetchedAt: manifest.publishedAt,
@@ -452,13 +510,36 @@ function snapshotResponse(request, url) {
       : json(body, { cacheControl: "no-cache" });
   }
   const prefix = "/api/snapshot/assets/";
-  const pieces = url.pathname
-    .slice(prefix.length)
-    .split("/")
-    .map(decodeURIComponent);
+  let pieces;
+  try {
+    pieces = url.pathname
+      .slice(prefix.length)
+      .split("/")
+      .map(decodeURIComponent);
+  } catch {
+    return json(errorEnvelope("invalid_request", "Invalid asset path."), {
+      status: 400,
+    });
+  }
   const snapshotId = pieces.shift();
   const reference = pieces.join("/");
-  if (snapshotId !== manifest.snapshotId || !(reference in assets))
+  const geometryAsset = geometryInventory
+    ? geometryAssetForReference(geometryInventory, reference)
+    : null;
+  const publicReferences = new Set(
+    [
+      manifest.landmarksRef,
+      manifest.poisRef,
+      manifest.tilesetRef,
+      manifest.activitiesRef,
+      manifest.backgroundTilesetRef,
+    ].filter(Boolean),
+  );
+  if (
+    snapshotId !== manifest.snapshotId ||
+    ((!publicReferences.has(reference) || !Object.hasOwn(assets, reference)) &&
+      !geometryAsset)
+  )
     return json(
       errorEnvelope(
         "snapshot_asset_not_active",
@@ -467,10 +548,52 @@ function snapshotResponse(request, url) {
       { status: 404 },
     );
   const immutable = "public, max-age=31536000, immutable";
-  if (reference === manifest.tilesetRef) {
-    const response = json(publicTileset(assets[reference]), {
-      cacheControl: immutable,
-    });
+  if (geometryAsset) {
+    const target = new URL(request.url);
+    target.pathname = `/poi-tiles/snapshot-geometry/${geometryAsset.sha256}.b3dm`;
+    target.search = "";
+    try {
+      const response = await cachedR2TileResponse(
+        new Request(target, {
+          method: request.method,
+          headers: request.headers,
+        }),
+        env.TILES_BUCKET,
+        context,
+      );
+      if (!response)
+        return json(
+          errorEnvelope(
+            "snapshot_geometry_unavailable",
+            "Snapshot geometry was not found.",
+          ),
+          { status: 404 },
+        );
+      const headers = new Headers(response.headers);
+      headers.set("cache-control", immutable);
+      return withSecurityHeaders(
+        new Response(response.body, { status: response.status, headers }),
+      );
+    } catch {
+      return json(
+        errorEnvelope(
+          "snapshot_geometry_unavailable",
+          "Snapshot geometry is temporarily unavailable.",
+        ),
+        { status: 503 },
+      );
+    }
+  }
+  if (
+    reference === manifest.tilesetRef ||
+    reference === manifest.backgroundTilesetRef
+  ) {
+    const response = json(
+      geometryInventory ? assets[reference] : publicTileset(assets[reference]),
+      {
+        cacheControl: immutable,
+      },
+    );
     return request.method === "HEAD"
       ? withSecurityHeaders(new Response(null, { headers: response.headers }))
       : response;
@@ -810,7 +933,11 @@ export default {
 
     if (tileObjectKey(request)) {
       try {
-        const response = await r2TileResponse(request, env.TILES_BUCKET);
+        const response = await cachedR2TileResponse(
+          request,
+          env.TILES_BUCKET,
+          context,
+        );
         return response
           ? withSecurityHeaders(response)
           : withSecurityHeaders(new Response("Not found", { status: 404 }));
@@ -824,7 +951,7 @@ export default {
       url.pathname === "/api/snapshot" ||
       url.pathname.startsWith("/api/snapshot/assets/")
     )
-      return snapshotResponse(request, url);
+      return cloudSnapshotResponse(request, url, { env, context });
     if (url.pathname === "/api/restaurants")
       return restaurantResponse(request, url, env, context);
     if (url.pathname === "/api/voice/sessions")

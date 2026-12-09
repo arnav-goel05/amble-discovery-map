@@ -59,6 +59,7 @@ test("prior anchors survive evidence, source membership, schedule, and location-
   assert.equal(result.schedule.kind, "exact");
   assert.equal(result.publicPlacement, "mapped");
   assert.equal(result.sources.length, 2);
+  assert.ok(result.sourceOccurrenceIds.includes("catch:new"));
 });
 
 test("retired-only events are archived with traceable source evidence", () => {
@@ -403,4 +404,194 @@ test("mobile inference preserves a usable fixed meeting point and remains occurr
     ],
     ["none", null],
   );
+});
+
+test("source reconciliation preserves distinct sibling identities when merged membership changes", () => {
+  const occurrence = (id, hour, sourceOccurrenceIds = [id]) => ({
+    id,
+    occurrenceId: id,
+    identityAnchor: id,
+    publishedEventId: id,
+    parentActivityId: "parent:show",
+    venue: "Theatre",
+    sourceOccurrenceIds,
+    schedule: { start: `2026-11-16T${hour}:00:00+08:00` },
+    sources: [{ source: "SISTIC", sourceId: "shared-listing" }],
+  });
+  const previous = [
+    occurrence("old:first", "14", ["old:first", "Catch:first"]),
+    occurrence("old:second", "19"),
+  ];
+  const incoming = [
+    occurrence("Catch:first", "14"),
+    occurrence("new:third", "21"),
+    occurrence("old:second", "19"),
+  ];
+  const result = reconcileSourceAvailability({
+    previousEvents: previous,
+    currentEvents: incoming,
+    sourceStatuses: { SISTIC: "success" },
+  });
+  assert.deepEqual(
+    result.events.map(({ id }) => id),
+    ["old:first", "new:third", "old:second"],
+  );
+  assert.equal(
+    new Set(result.events.map(({ occurrenceId }) => occurrenceId)).size,
+    3,
+  );
+});
+
+test("an undated prior cannot donate its anchor to one arbitrary new sibling", () => {
+  const previous = {
+    id: "old",
+    identityAnchor: "old",
+    parentActivityId: "parent",
+    venue: "Theatre",
+    sources: [{ source: "SISTIC", sourceId: "listing" }],
+  };
+  const incoming = ["14", "19"].map((hour) => ({
+    ...previous,
+    id: `new:${hour}`,
+    identityAnchor: `new:${hour}`,
+    schedule: { start: `2026-11-16T${hour}:00:00+08:00` },
+  }));
+  const result = reconcileSourceAvailability({
+    previousEvents: [previous],
+    currentEvents: incoming,
+    sourceStatuses: { SISTIC: "success" },
+  });
+  assert.deepEqual(
+    result.events.map(({ id }) => id),
+    ["new:14", "new:19"],
+  );
+  const singleton = reconcileSourceAvailability({
+    previousEvents: [previous],
+    currentEvents: [incoming[0]],
+    sourceStatuses: { SISTIC: "success" },
+  });
+  assert.equal(singleton.events[0].id, "old");
+});
+
+test("finite sibling dates sharing a source listing never reuse one another's identities", () => {
+  const previous = {
+    id: "old",
+    identityAnchor: "old",
+    parentActivityId: "parent",
+    venue: "Theatre",
+    sources: [{ source: "SISTIC", sourceId: "listing" }],
+    schedule: { start: "2026-11-16T14:00:00+08:00" },
+  };
+  const incoming = {
+    ...previous,
+    id: "new",
+    identityAnchor: "new",
+    schedule: { start: "2026-11-17T14:00:00+08:00" },
+  };
+  assert.equal(reconcileActivityIdentity(previous, incoming).id, "new");
+});
+
+test("published mapping validity uses physical raw venue rather than the approved building label", () => {
+  const published = {
+    id: "one",
+    venue: "Approved Building",
+    rawVenueName: "Tenant Hall",
+    coordinates: { lat: 1.3, lng: 103.8 },
+  };
+  const incoming = {
+    id: "one",
+    venue: "Tenant Hall",
+    rawVenueName: "Tenant Hall",
+    mappingStatus: "pending_review",
+  };
+  const preserved = reconcilePublishedLandmarks({
+    landmarks: [{ id: "building", events: [published] }],
+    events: [incoming],
+  });
+  assert.equal(preserved.records[0].events.length, 1);
+  const moved = reconcilePublishedLandmarks({
+    landmarks: [{ id: "building", events: [published] }],
+    events: [{ ...incoming, rawVenueName: "Other Hall" }],
+  });
+  assert.equal(moved.records[0].events.length, 0);
+});
+
+test("legacy date-only evidence is not treated as an undated migration anchor", () => {
+  const previous = {
+    id: "old",
+    identityAnchor: "old",
+    parentActivityId: "parent",
+    venue: "Theatre",
+    dateText: "16 Nov 2026",
+  };
+  const incoming = {
+    id: "new",
+    identityAnchor: "new",
+    parentActivityId: "parent",
+    venue: "Theatre",
+    schedule: { start: "2026-11-17T14:00:00+08:00" },
+  };
+  assert.equal(reconcileActivityIdentity(previous, incoming).id, "new");
+});
+
+test("weak date-midnight matching cannot collapse explicitly different session times", () => {
+  const previous = {
+    id: "old",
+    identityAnchor: "old",
+    parentActivityId: "parent",
+    venue: "Theatre",
+    schedule: { start: "2026-11-16T00:00:00+08:00" },
+    timeText: "10 AM",
+  };
+  const incoming = {
+    ...previous,
+    id: "new",
+    identityAnchor: "new",
+    timeText: "8 PM",
+  };
+  assert.equal(reconcileActivityIdentity(previous, incoming).id, "new");
+  assert.equal(
+    reconcileActivityIdentity(previous, {
+      ...incoming,
+      id: "old",
+      identityAnchor: "old",
+    }).id,
+    "old",
+  );
+});
+
+test("updating one activity preserves an accounted stale sibling sharing the same physical venue", () => {
+  const carried = {
+    id: "blocked-source:future",
+    identityAnchor: "blocked-source:future",
+    parentActivityId: "parent:blocked",
+    venue: "Stadium",
+    freshness: "stale",
+    schedule: { start: "2026-11-25T00:00:00+08:00" },
+    sources: [{ source: "Time Out Singapore", sourceId: "article" }],
+  };
+  const current = {
+    id: "stadium",
+    events: [
+      carried,
+      {
+        id: "visit:one",
+        identityAnchor: "visit:one",
+        parentActivityId: "parent:visit",
+        venue: "Stadium",
+        title: "Before",
+      },
+    ],
+  };
+  const updated = reconcileLandmark(
+    current,
+    { id: "stadium", events: [{ ...current.events[1], title: "After" }] },
+    ["Stadium"],
+  );
+  assert.deepEqual(
+    updated.landmark.events.map(({ id }) => id),
+    ["blocked-source:future", "visit:one"],
+  );
+  assert.equal(updated.landmark.events[0].freshness, "stale");
+  assert.equal(updated.landmark.events[1].title, "After");
 });

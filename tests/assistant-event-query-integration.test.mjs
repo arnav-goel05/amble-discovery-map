@@ -40,6 +40,28 @@ const apply = (controller, text, mode = "replace", overrides = {}) =>
     ...overrides,
   });
 
+test("typed names and no-match queries apply without broadening voice interpretation", () => {
+  const direct = createController({
+    allowImplicitKeywords: true,
+    countResults: ({ query }) => (query === "Morgan Jay" ? 1 : 0),
+  });
+  const named = apply(direct, "Morgan Jay");
+  assert.equal(named.data.outcome, "applied");
+  assert.equal(named.data.residualQuery, "Morgan Jay");
+  assert.equal(named.data.resultCount, 1);
+  const absent = apply(direct, "zzzznonexistent");
+  assert.equal(absent.data.outcome, "applied");
+  assert.equal(absent.data.resultCount, 0);
+  assert.equal(absent.data.residualQuery, "zzzznonexistent");
+  const voice = interpretEventQuery({
+    text: "Morgan Jay",
+    catalog: createCatalog(),
+    baseContextRevision: 7,
+    catalogRevision: "events:v1",
+  });
+  assert.equal(voice.outcome, "unsupported");
+});
+
 test("direct and voice entry produce the same atomic canonical state", () => {
   const direct = createController();
   const voice = createController();

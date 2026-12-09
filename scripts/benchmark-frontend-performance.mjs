@@ -35,7 +35,12 @@ const baseUrl = suppliedUrl || `http://127.0.0.1:${port}`;
 const budgetMode = option("budget-mode", "report");
 const budgetPath = path.resolve(
   root,
-  option("budget", "config/frontend-performance-budgets.json"),
+  option(
+    "budget",
+    process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1"
+      ? "config/frontend-performance-fixture-budgets.json"
+      : "config/frontend-performance-budgets.json",
+  ),
 );
 const timestamp = new Date()
   .toISOString()
@@ -147,10 +152,12 @@ function startServer() {
       env: {
         ...process.env,
         FORCE_COLOR: "0",
-        VITE_AMBLE_E2E_BYPASS_INTRO: "1",
+        FRONTEND_BENCHMARK: "1",
+        VITE_AMBLE_E2E_BYPASS_INTRO: "0",
         ...(geometryFixture
           ? {
               VITE_AMBLE_E2E_OFFLINE_MAP: "1",
+              VITE_AMBLE_E2E_GEOMETRY_FIXTURE: "1",
               CI_GEOMETRY_ROOT: "outputs/ci-geometry",
               TILE_FALLBACK_ORIGIN: "",
             }
@@ -220,6 +227,18 @@ async function benchmarkRun(browser, runNumber, profile) {
     hasTouch: profile.hasTouch === true,
     serviceWorkers: "block",
   });
+  let blockedExternalRequests = 0;
+  if (
+    process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1" ||
+    process.env.CI_EXTERNAL_SERVICES === "0"
+  ) {
+    await context.route(/^https?:/, (route) => {
+      if (new URL(route.request().url()).origin === new URL(baseUrl).origin)
+        return route.continue();
+      blockedExternalRequests += 1;
+      return route.abort("blockedbyclient");
+    });
+  }
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
@@ -243,9 +262,8 @@ async function benchmarkRun(browser, runNumber, profile) {
       milestones: {},
       paints: {},
     });
-    const mark = (name) => {
-      if (state.milestones[name] == null)
-        state.milestones[name] = performance.now();
+    const mark = (name, timestamp = performance.now()) => {
+      if (state.milestones[name] == null) state.milestones[name] = timestamp;
     };
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries())
@@ -270,11 +288,22 @@ async function benchmarkRun(browser, runNumber, profile) {
       eventUiMounted: ["landmarkEventPills", "mounted"],
       overlayLayersLoaded: ["overlayLayersLoaded", "true"],
       tilesetLoaded: ["tilesetLoaded", "true"],
+      interfaceUsable: ["interfaceUsable", "true"],
     };
     state.poll = window.setInterval(() => {
       if (!document.body) return;
       for (const [name, [key, value]] of Object.entries(milestones)) {
-        if (document.body.dataset[key] === value) mark(name);
+        if (document.body.dataset[key] === value) {
+          const raw = document.body.dataset[`${key}At`];
+          const timestamp =
+            raw == null || raw === "" ? Number.NaN : Number(raw);
+          mark(
+            name,
+            Number.isFinite(timestamp) && timestamp >= 0
+              ? timestamp
+              : performance.now(),
+          );
+        }
       }
       if (Number(document.body.dataset.tileLoadCount) > 0)
         mark("firstBackgroundTile");
@@ -304,7 +333,7 @@ async function benchmarkRun(browser, runNumber, profile) {
 
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const targetUrl = `${baseUrl}/#15.3/1.285844/103.857897/-30/60`;
+  const targetUrl = `${baseUrl}/#15.3/1.285844/103.857897/-30/45`;
   if (profile.cache === "warm") {
     await page.goto(targetUrl, { waitUntil: "load", timeout: 30_000 });
     await page.waitForFunction(
@@ -312,7 +341,12 @@ async function benchmarkRun(browser, runNumber, profile) {
       null,
       { timeout: 30_000 },
     );
-    await page.waitForTimeout(500);
+    await page.waitForFunction(
+      () => document.body?.dataset.interfaceUsable === "true",
+      null,
+      { timeout: 15_000 },
+    );
+    await page.waitForTimeout(settleMs);
     requests.clear();
     resources.length = 0;
     errors.length = 0;
@@ -324,6 +358,21 @@ async function benchmarkRun(browser, runNumber, profile) {
     null,
     { timeout: 30_000 },
   );
+  await page.waitForFunction(
+    () => document.body?.dataset.interfaceUsable === "true",
+    null,
+    { timeout: 15_000 },
+  );
+  const uiReadyWallMs = performance.now() - wallStart;
+  const enter = page.getByRole("button", {
+    name: "Let's explore",
+    exact: true,
+  });
+  if (await enter.isVisible()) {
+    await enter.click();
+    const tour = page.getByRole("button", { name: "Skip tour", exact: true });
+    await tour.click({ timeout: 6500 }).catch(() => {});
+  }
   const scenarioStartedAt = await page.evaluate(() => performance.now());
   let browserScenarioSetupMs = null;
   if (profile.areaScenario) {
@@ -384,7 +433,6 @@ async function benchmarkRun(browser, runNumber, profile) {
           scenarioStartedAt,
         )
       : 0);
-  const uiReadyWallMs = performance.now() - wallStart;
   const readUiWork = () =>
     page.evaluate(() => ({
       directionUpdates: Number(
@@ -439,11 +487,16 @@ async function benchmarkRun(browser, runNumber, profile) {
     { duration: motionMs },
   );
 
-  await page.waitForFunction(
-    () => document.body?.dataset.tileRefinementState === "full-detail",
-    null,
-    { timeout: 10_000 },
-  );
+  await page
+    .waitForFunction(
+      () => document.body?.dataset.tileRefinementState === "full-detail",
+      null,
+      { timeout: 10_000 },
+    )
+    .catch(async (error) => {
+      error.message += `; geometry=${JSON.stringify(await page.evaluate(() => ({ ...document.body.dataset })))}`;
+      throw error;
+    });
 
   const browserMetrics = await page.evaluate(() => {
     clearInterval(window.__frontendBaseline.poll);
@@ -509,6 +562,7 @@ async function benchmarkRun(browser, runNumber, profile) {
   );
   const result = {
     profile: profile.id,
+    blockedExternalRequests,
     run: runNumber,
     uiReadyWallMs: round(uiReadyWallMs),
     scenarioSetupMs: round(scenarioSetupMs),
@@ -818,6 +872,19 @@ let server;
 let browser;
 let cleanupTimedOut = false;
 try {
+  await mkdir(outputDirectory, { recursive: true });
+  await writeFile(
+    path.join(outputDirectory, "run-status.json"),
+    JSON.stringify(
+      {
+        state: "running",
+        startedAt: new Date().toISOString(),
+        config: { baseUrl, runs, settleMs, motionMs },
+      },
+      null,
+      2,
+    ),
+  );
   const budgetConfig = validatePerformanceBudgetConfig(
     JSON.parse(await readFile(budgetPath, "utf8")),
   );
@@ -833,6 +900,10 @@ try {
       process.stdout.write(`${profile.id} run ${run}/${runs}... `);
       const result = await benchmarkRun(browser, run, profile);
       results.push(result);
+      await writeFile(
+        path.join(outputDirectory, "completed-runs.json"),
+        JSON.stringify(results, null, 2),
+      );
       process.stdout.write(
         `${result.uiReadyWallMs} ms UI, ${round(result.motion.averageFps)} FPS, ${formatBytes(result.network.totalBytes)}\n`,
       );
@@ -868,7 +939,17 @@ try {
   const report = {
     schemaVersion: 2,
     generatedAt: new Date().toISOString(),
-    config: { motionMs, runs, scenarioTimeoutMs, settleMs, url: baseUrl },
+    config: {
+      motionMs,
+      runs,
+      scenarioTimeoutMs,
+      settleMs,
+      url: baseUrl,
+      geometryFixture: process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1",
+      externalServicesBlocked:
+        process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1" ||
+        process.env.CI_EXTERNAL_SERVICES === "0",
+    },
     environment: {
       cpuCount: os.cpus().length,
       cpuModel: os.cpus()[0]?.model,
@@ -923,6 +1004,18 @@ try {
     path.join(root, "outputs/performance-baseline/latest.md"),
     markdown(report),
   );
+  await writeFile(
+    path.join(outputDirectory, "run-status.json"),
+    JSON.stringify(
+      {
+        state: "complete",
+        budgetPassed: report.budgetGate.passed,
+        finishedAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    ),
+  );
   console.log(`Baseline written to ${path.relative(root, outputDirectory)}`);
   if (!report.areaRegressionGate.passed)
     throw new Error(
@@ -937,6 +1030,18 @@ try {
       `Frontend performance guardrails failed: ${JSON.stringify(report.budgetGate.evaluations.filter(({ status, required }) => status === "exceeded" || (status === "unsupported" && required)))}`,
     );
 } catch (error) {
+  await writeFile(
+    path.join(outputDirectory, "run-status.json"),
+    JSON.stringify(
+      {
+        state: "failed",
+        message: error.message,
+        finishedAt: new Date().toISOString(),
+      },
+      null,
+      2,
+    ),
+  ).catch(() => {});
   if (server?.serverOutput()) process.stderr.write(server.serverOutput());
   console.error(error);
   process.exitCode = 1;

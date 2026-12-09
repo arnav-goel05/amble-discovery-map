@@ -37,23 +37,6 @@
         "geometricError": 0,
         "refine": "REPLACE",
         "content": {
-          "uri": "12_2-4f32ecfb57e3.b3dm"
-        }
-      },
-      {
-        "boundingVolume": {
-          "region": [
-            1.812338079945385,
-            0.0225026752104947,
-            1.812361479782198,
-            0.0225758307125957,
-            0,
-            84.91474516729515
-          ]
-        },
-        "geometricError": 0,
-        "refine": "REPLACE",
-        "content": {
           "uri": "12_0-112082c91fe7.b3dm"
         }
       },
@@ -72,6 +55,23 @@
         "refine": "REPLACE",
         "content": {
           "uri": "12_1-0e311ebf5452.b3dm"
+        }
+      },
+      {
+        "boundingVolume": {
+          "region": [
+            1.812338079945385,
+            0.0225026752104947,
+            1.812361479782198,
+            0.0225758307125957,
+            0,
+            84.91474516729515
+          ]
+        },
+        "geometricError": 0,
+        "refine": "REPLACE",
+        "content": {
+          "uri": "12_2-4f32ecfb57e3.b3dm"
         }
       },
       {

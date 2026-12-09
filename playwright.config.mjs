@@ -10,7 +10,7 @@ const geometryFixture = process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1";
 const skipDeviceSupport = process.env.PLAYWRIGHT_SKIP_DEVICE_SUPPORT === "1";
 const skipVoiceUi = process.env.PLAYWRIGHT_SKIP_VOICE_UI === "1";
 const geometryEnvironment = geometryFixture
-  ? "VITE_AMBLE_E2E_OFFLINE_MAP=1 CI_GEOMETRY_ROOT=outputs/ci-geometry TILE_FALLBACK_ORIGIN=''"
+  ? "VITE_AMBLE_E2E_OFFLINE_MAP=1 VITE_AMBLE_E2E_GEOMETRY_FIXTURE=1 CI_GEOMETRY_ROOT=outputs/ci-geometry TILE_FALLBACK_ORIGIN=''"
   : "TILE_FALLBACK_ORIGIN=''";
 const testPort = Number(process.env.PLAYWRIGHT_PORT || 4174);
 const reuseExistingServer =
@@ -93,7 +93,7 @@ export default defineConfig({
   webServer: externalBaseUrl
     ? undefined
     : {
-        command: `VITE_AMBLE_E2E_BYPASS_INTRO=1 ${geometryEnvironment} PLAN_STORE_ROOT=/tmp/onemap-plan-playwright ADMIN_DATABASE_PATH=/tmp/onemap-admin-playwright.sqlite ADMIN_SECURE_COOKIES=0 ADMIN_PASSWORD_HASH='scrypt$v1$playwright-test-salt$h2xsKXSwyvwSJcOnD7jT1Rk_ZmaQsTCrbV_a4Hl8roNa_aXf0vca7ZiZv1So0degt4ElNIZPwUkPv6emJ4ZgAA' TELEGRAM_BOT_USERNAME=WhatsHereTestBot TELEGRAM_WEBHOOK_SECRET=test-secret node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${testPort} --strictPort`,
+        command: `AMBLE_BROWSER_TEST=1 VITE_AMBLE_E2E_BYPASS_INTRO=1 ${geometryEnvironment} PLAN_STORE_ROOT=/tmp/onemap-plan-playwright ADMIN_DATABASE_PATH=/tmp/onemap-admin-playwright.sqlite ADMIN_SECURE_COOKIES=0 ADMIN_PASSWORD_HASH='scrypt$v1$playwright-test-salt$h2xsKXSwyvwSJcOnD7jT1Rk_ZmaQsTCrbV_a4Hl8roNa_aXf0vca7ZiZv1So0degt4ElNIZPwUkPv6emJ4ZgAA' TELEGRAM_BOT_USERNAME=WhatsHereTestBot TELEGRAM_WEBHOOK_SECRET=test-secret node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${testPort} --strictPort`,
         url: `http://127.0.0.1:${testPort}`,
         reuseExistingServer,
         timeout: 30_000,

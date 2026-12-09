@@ -17,7 +17,7 @@ const requestedPoiIds = new Set(
     .map((id) => id.trim())
     .filter(Boolean),
 );
-const camera = process.env.PILOT_CAMERA ?? "#17.2/1.2902844/103.8515235/0/60";
+const camera = process.env.PILOT_CAMERA ?? "#17.2/1.2902844/103.8515235/0/45";
 const cameraCategory = process.env.PILOT_CAMERA_CATEGORY ?? "civic";
 const backgroundScreenSpaceError = Number(
   process.env.PILOT_BACKGROUND_SSE ?? "4",

@@ -11,11 +11,11 @@ This file is the human-readable source schedule. Executable adapter and window c
 
 | Source                         | Enabled | Adapter                              | Date filter   | Last successful use        |
 | ------------------------------ | ------- | ------------------------------------ | ------------- | -------------------------- |
-| Catch.sg                       | yes     | `catch-official-listing-v1`          | shared window | `2026-07-26T11:47:47.558Z` |
-| SISTIC                         | yes     | `sistic-official-listing-v1`         | shared window | `2026-07-26T11:51:38.603Z` |
-| Fever Singapore                | yes     | `fever-singapore-rendered-v1`        | shared window | `2026-07-26T11:53:12.124Z` |
-| Visit Singapore All Happenings | yes     | `visit-singapore-rendered-v1`        | shared window | `2026-07-26T11:54:51.170Z` |
-| Singapore Film Society         | yes     | `singapore-film-society-rendered-v1` | shared window | `2026-07-26T11:55:13.151Z` |
+| Catch.sg                       | yes     | `catch-official-listing-v1`          | shared window | `2026-11-15T17:35:01.395Z` |
+| SISTIC                         | yes     | `sistic-official-listing-v1`         | shared window | `2026-11-15T17:37:45.774Z` |
+| Fever Singapore                | yes     | `fever-singapore-rendered-v1`        | shared window | `2026-11-15T17:41:00.414Z` |
+| Visit Singapore All Happenings | yes     | `visit-singapore-rendered-v1`        | shared window | `2026-11-15T17:43:04.637Z` |
+| Singapore Film Society         | yes     | `singapore-film-society-rendered-v1` | shared window | `2026-11-15T17:43:34.395Z` |
 | Time Out Singapore             | pilot   | `time-out-singapore-discovery-v1`    | shared window | `2026-07-26T11:57:07.094Z` |
 
 Adapter definitions are in `data/event-pipeline-config.json`. Update `Last successful use` only after executable source collection completes every configured page and validation step successfully.

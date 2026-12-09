@@ -21,7 +21,7 @@ export function classifyAuthorityLink(value, registry) {
   }
   if (REJECTED_HOSTS.test(url.hostname))
     return { decision: "invalid_authority_link", authority: null };
-  if (EDITORIAL_HOSTS.test(url.hostname))
+  if (EDITORIAL_HOSTS.test(url.hostname) || url.hostname === "www.timeout.sg")
     return { decision: "invalid_authority_link", authority: null };
   if (url.pathname === "/" || url.pathname === "")
     return { decision: "generic_authority_page", authority: null };

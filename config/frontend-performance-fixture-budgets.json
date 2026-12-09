@@ -1,0 +1,222 @@
+{
+  "schemaVersion": "1.0",
+  "label": "Offline compact geometry fixture smoke guardrails; not evidence of production geometry latency or payload",
+  "profiles": {
+    "desktop-cold": {
+      "metrics": {
+        "uiReadyWallMs": {
+          "max": 5000,
+          "severity": "error",
+          "required": true
+        },
+        "network.totalBytes": {
+          "max": 33554432,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.scripts.bytes": {
+          "max": 25165824,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.api.bytes": {
+          "max": 262144,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.3d-tiles.bytes": {
+          "max": 65536,
+          "severity": "error",
+          "required": true
+        },
+        "memory.usedJsHeapBytes": {
+          "max": 268435456,
+          "severity": "error",
+          "required": true
+        },
+        "longTasks.totalDurationMs": {
+          "max": 5000,
+          "severity": "error",
+          "required": true
+        },
+        "longTasks.worstDurationMs": {
+          "max": 1000,
+          "severity": "error",
+          "required": true
+        },
+        "motion.averageFps": {
+          "min": 10,
+          "severity": "error",
+          "required": true
+        },
+        "motion.p95FrameMs": {
+          "max": 300,
+          "severity": "error",
+          "required": true
+        }
+      }
+    },
+    "desktop-warm": {
+      "metrics": {
+        "uiReadyWallMs": {
+          "max": 5000,
+          "severity": "error",
+          "required": true
+        },
+        "network.totalBytes": {
+          "max": 33554432,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.scripts.bytes": {
+          "max": 25165824,
+          "severity": "error",
+          "required": false
+        },
+        "network.groups.api.bytes": {
+          "max": 262144,
+          "severity": "error",
+          "required": false
+        },
+        "network.groups.3d-tiles.bytes": {
+          "max": 65536,
+          "severity": "error",
+          "required": false
+        },
+        "memory.usedJsHeapBytes": {
+          "max": 268435456,
+          "severity": "error",
+          "required": true
+        },
+        "longTasks.totalDurationMs": {
+          "max": 5000,
+          "severity": "error",
+          "required": true
+        },
+        "longTasks.worstDurationMs": {
+          "max": 1000,
+          "severity": "error",
+          "required": true
+        },
+        "motion.averageFps": {
+          "min": 10,
+          "severity": "error",
+          "required": true
+        },
+        "motion.p95FrameMs": {
+          "max": 300,
+          "severity": "error",
+          "required": true
+        }
+      }
+    },
+    "wide-area-cold": {
+      "metrics": {
+        "uiReadyWallMs": {
+          "max": 5000,
+          "severity": "error",
+          "required": true
+        },
+        "network.totalBytes": {
+          "max": 33554432,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.scripts.bytes": {
+          "max": 25165824,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.api.bytes": {
+          "max": 262144,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.3d-tiles.bytes": {
+          "max": 65536,
+          "severity": "error",
+          "required": true
+        },
+        "memory.usedJsHeapBytes": {
+          "max": 268435456,
+          "severity": "error",
+          "required": true
+        },
+        "longTasks.totalDurationMs": {
+          "max": 5000,
+          "severity": "error",
+          "required": true
+        },
+        "longTasks.worstDurationMs": {
+          "max": 1000,
+          "severity": "error",
+          "required": true
+        },
+        "motion.averageFps": {
+          "min": 10,
+          "severity": "error",
+          "required": true
+        },
+        "motion.p95FrameMs": {
+          "max": 300,
+          "severity": "error",
+          "required": true
+        }
+      }
+    },
+    "map-context-conversation-cold": {
+      "metrics": {
+        "uiReadyWallMs": {
+          "max": 5000,
+          "severity": "error",
+          "required": true
+        },
+        "network.totalBytes": {
+          "max": 33554432,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.scripts.bytes": {
+          "max": 25165824,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.api.bytes": {
+          "max": 262144,
+          "severity": "error",
+          "required": true
+        },
+        "network.groups.3d-tiles.bytes": {
+          "max": 65536,
+          "severity": "error",
+          "required": true
+        },
+        "memory.usedJsHeapBytes": {
+          "max": 268435456,
+          "severity": "error",
+          "required": true
+        },
+        "longTasks.totalDurationMs": {
+          "max": 5000,
+          "severity": "error",
+          "required": true
+        },
+        "longTasks.worstDurationMs": {
+          "max": 1000,
+          "severity": "error",
+          "required": true
+        },
+        "motion.averageFps": {
+          "min": 10,
+          "severity": "error",
+          "required": true
+        },
+        "motion.p95FrameMs": {
+          "max": 300,
+          "severity": "error",
+          "required": true
+        }
+      }
+    }
+  }
+}

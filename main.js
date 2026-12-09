@@ -1,7 +1,9 @@
 import "./style.css";
 
 import { AmbientLight, DirectionalLight, LightingEffect } from "@deck.gl/core";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
+import { installMapErrorReporting } from "./activity-scenes/map-error-reporting.js";
+import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { addEsplanadePerformanceScene } from "./activity-scenes/esplanade-performance";
 import { addRestaurantExplorer } from "./activity-scenes/restaurant-explorer";
 import { addPlanBuilder } from "./activity-scenes/plan-builder";
@@ -10,8 +12,14 @@ import { resetSavedMapView } from "./activity-scenes/map-initial-state";
 import { dismissOpenOverlaysFromMapClick } from "./activity-scenes/overlay-coordinator";
 import { createBuildingHighlightLayerManager } from "./map-layers/building-highlight-layers";
 import { loadPublicSnapshot } from "./activity-scenes/shared/api-client.js";
+import { withRequestDeadline } from "./activity-scenes/shared/request-deadline.js";
 import { createSnapshotStatus } from "./activity-scenes/snapshot-status.js";
+import { attachMapNotice } from "./activity-scenes/shared/map-notice-stack.js";
 import { createExperienceIntro } from "./activity-scenes/experience-intro.js";
+import {
+  createMapWithStartupErrors,
+  showMapStartupFailure,
+} from "./activity-scenes/map-startup-error.js";
 import { createFeatureTour } from "./activity-scenes/feature-tour.js";
 import { createAssistantController } from "./activity-scenes/assistant/assistant-controller.js";
 import { resolveVoiceUiEnabled } from "./activity-scenes/assistant/voice-ui-policy.js";
@@ -21,6 +29,7 @@ import { createDiscoveryAreaLayerManager } from "./map-layers/discovery-area-lay
 import discoveryAreasUrl from "./data/discovery-areas.geojson?url";
 import transitContextUrl from "./data/transit-context.geojson?url";
 import buildingAssetRelease from "./data/building-asset-release.json";
+import { selectBuildingAssetUrls } from "./activity-scenes/building-asset-selection.js";
 import { createLocationController } from "./activity-scenes/location/location-controller.js";
 import {
   createLocationModel,
@@ -33,6 +42,10 @@ import {
   loadLocalBuildingAssetManifest,
   planLocalOverlaySnapshotReconcile,
 } from "./activity-scenes/local-building-assets.js";
+
+// Bundle the worker together with its shared ESM imports. A plain asset URL
+// would leave relative imports pointing at files absent from Vite's output.
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 const INITIAL_CAMERA = {
   center: [103.857897, 1.285844],
@@ -50,6 +63,8 @@ const VOICE_UI_ENABLED = resolveVoiceUiEnabled({
   configuredValue: import.meta.env.VITE_VOICE_UI_ENABLED,
   development: import.meta.env.DEV,
 });
+const RESTAURANT_UI_ENABLED =
+  import.meta.env.VITE_RESTAURANT_UI_ENABLED !== "false";
 
 function normalizeInjectedActivityFixture(snapshot) {
   const canonical = snapshot.activities?.records ?? snapshot.activities;
@@ -209,9 +224,6 @@ async function bootstrapApplication() {
   });
   const experienceIntro = createExperienceIntro({
     skip: bypassIntroForE2E,
-    sceneReady: () =>
-      document.body.dataset.mapLoaded === "true" &&
-      Boolean(buildingHighlights?.isBackgroundViewLoaded()),
     onEnter: () => {
       if (!map || hasInitialCameraHash) {
         window.setTimeout(() => featureTour.start(), 850);
@@ -240,18 +252,39 @@ async function bootstrapApplication() {
   let transitContextAsset = { type: "FeatureCollection", features: [] };
   const loadContextAsset = async (url) => {
     try {
-      const response = await fetch(url);
-      return response.ok ? await response.json() : null;
+      return await withRequestDeadline(
+        async (signal) => {
+          const response = await fetch(url, { signal });
+          return response.ok ? await response.json() : null;
+        },
+        { timeoutMs: 6_000 },
+      );
     } catch {
       return null;
     }
   };
+  let contextNotice = null;
+  let contextNoticesActive = true;
   const contextAssetsPromise = Promise.all([
     loadContextAsset(discoveryAreasUrl),
     loadContextAsset(transitContextUrl),
   ]).then(([discoveryAreas, transitContext]) => {
+    if (!contextNoticesActive) return;
     if (discoveryAreas) discoveryAreaAsset = discoveryAreas;
     if (transitContext) transitContextAsset = transitContext;
+    document.body.dataset.mapContextState =
+      discoveryAreas && transitContext ? "ready" : "unavailable";
+    document.getElementById("map-context-status")?.__mapNotice?.destroy();
+    contextNotice = null;
+    if (contextNoticesActive && (!discoveryAreas || !transitContext)) {
+      const notice = document.createElement("p");
+      notice.id = "map-context-status";
+      notice.className = "map-context-notice";
+      notice.setAttribute("role", "status");
+      notice.textContent =
+        "Some area or transit information couldn't load. Reload to try again.";
+      contextNotice = attachMapNotice(notice);
+    }
   });
   const snapshotStatus = createSnapshotStatus();
   if (queryParams.has("emptyApprovedSnapshot")) {
@@ -294,7 +327,7 @@ async function bootstrapApplication() {
   }
   const localBuildingAssets = await loadLocalBuildingAssetManifest({
     enabled:
-      import.meta.env.DEV && import.meta.env.VITE_LOCAL_BUILDING_ASSETS !== "0",
+      import.meta.env.DEV && import.meta.env.VITE_LOCAL_BUILDING_ASSETS === "1",
     manifestUrl:
       import.meta.env.VITE_LOCAL_BUILDING_ASSET_MANIFEST_URL || undefined,
   });
@@ -305,13 +338,14 @@ async function bootstrapApplication() {
     localBuildingAssets.error ?? "";
   document.body.dataset.localBuildingAssetManifestUrl =
     localBuildingAssets.url ?? "";
-  const tilesetUrl =
-    injectedSnapshot?.backgroundTilesetUrl ??
-    buildingAssetRelease.background.tilesetUrl;
-  const poiTilesetUrl =
-    injectedSnapshot?.poiTilesetUrl ??
-    activeSnapshot?.metadata.tilesetRef ??
-    buildingAssetRelease.overlays.tilesetUrl;
+  const offlineE2eMap = import.meta.env.VITE_AMBLE_E2E_OFFLINE_MAP === "1";
+  const { background: tilesetUrl, overlays: poiTilesetUrl } =
+    selectBuildingAssetUrls({
+      release: buildingAssetRelease,
+      snapshot: injectedSnapshot,
+      activeMetadata: activeSnapshot?.metadata,
+      geometryFixture: import.meta.env.VITE_AMBLE_E2E_GEOMETRY_FIXTURE === "1",
+    });
   const assetManifest =
     injectedSnapshot?.buildingAssetManifest ?? localBuildingAssets.manifest;
   const builtInPoiTilesets = [
@@ -345,7 +379,6 @@ async function bootstrapApplication() {
   };
   let poiTilesets = composePoiTilesets(approvedLandmarks, approvedPois);
   const optimizedTilesMemoryMb = 192;
-  const offlineE2eMap = import.meta.env.VITE_AMBLE_E2E_OFFLINE_MAP === "1";
   const baseMapSource = offlineE2eMap
     ? {
         type: "geojson",
@@ -378,18 +411,23 @@ async function bootstrapApplication() {
           "https://b.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
           "https://c.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
           "https://d.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
-        ],
+        ].map((url) => {
+          const key = import.meta.env.VITE_CARTO_BASEMAP_API_KEY?.trim();
+          return key ? `${url}?key=${encodeURIComponent(key)}` : url;
+        }),
         tileSize: 256,
         attribution:
           '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> / <a href="https://carto.com/attributions">CARTO</a> / <a href="https://www.sla.gov.sg/">SLA</a> / <a href="https://www.onemap.gov.sg/legal/termsofuse.html">OneMap</a>',
       };
 
-  map = window._map = new maplibregl.Map({
+  map = window._map = createMapWithStartupErrors(maplibregl, {
     container: "map",
     attributionControl: false,
     style: {
       version: 8,
-      glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+      glyphs: offlineE2eMap
+        ? "/__fixture-fonts/{fontstack}/{range}.pbf"
+        : "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
       sources: {
         "carto-voyager-nolabels": baseMapSource,
       },
@@ -411,13 +449,15 @@ async function bootstrapApplication() {
     minZoom: 8,
     minPitch: 45,
     maxPitch: 45,
-    antialias: true,
+    canvasContextAttributes: { antialias: true },
     renderWorldCopies: false,
     hash: true,
     ...INITIAL_CAMERA,
   });
+  installMapErrorReporting(map);
   globalThis.__performanceDiagnostics?.attachMap?.(map);
   document.body.dataset.mapInitialized = "true";
+  document.body.dataset.mapInitializedAt = String(performance.now());
 
   const mapCanvas = map.getCanvas();
   const dismissPanelsFromMap = (event) => {
@@ -497,6 +537,14 @@ async function bootstrapApplication() {
       const geometry = buildingHighlights.reconcile({
         pois: overlayPlan.pois,
         poiTilesetUrl: overlayPlan.tilesetUrl,
+        backgroundTilesetUrl:
+          assetManifest?.background?.url ??
+          selectBuildingAssetUrls({
+            release: buildingAssetRelease,
+            activeMetadata: next.metadata,
+            geometryFixture:
+              import.meta.env.VITE_AMBLE_E2E_GEOMETRY_FIXTURE === "1",
+          }).background,
         snapshotId: overlayPlan.snapshotMismatch
           ? assetManifest.snapshotId
           : next.metadata.snapshotId,
@@ -558,6 +606,8 @@ async function bootstrapApplication() {
       requestSnapshotRefresh,
     );
     snapshotStatus.destroy();
+    contextNoticesActive = false;
+    contextNotice?.destroy();
     performanceVariantController?.destroy();
     buildingHighlights.destroy();
   };
@@ -568,12 +618,13 @@ async function bootstrapApplication() {
       "restaurant-search-button",
     );
     const planButton = document.getElementById("plan-builder-button");
-    if (!controls || !restaurantButton || !planButton) return;
+    if (!controls || !planButton) return;
 
     const actions = document.createElement("div");
     actions.className = "landmark-event-search__actions";
     actions.setAttribute("aria-label", "Map actions");
-    actions.append(restaurantButton, planButton);
+    if (restaurantButton) actions.append(restaurantButton);
+    actions.append(planButton);
     controls.appendChild(actions);
   };
 
@@ -689,16 +740,18 @@ async function bootstrapApplication() {
     }
 
     document.body.dataset.overlayLayersLoaded = "true";
+    document.body.dataset.overlayLayersLoadedAt = String(performance.now());
   };
 
   map.once("load", async () => {
     document.body.dataset.mapLoaded = "true";
     addOverlayLayers();
+    // Geometry and optional geographic context load in parallel, never serially.
+    buildingHighlights.start();
     await contextAssetsPromise;
 
     const start = async () => {
-      if (!map.getLayer("buildings-3d")) {
-        buildingHighlights.start();
+      if (document.body.dataset.landmarkEventPills !== "mounted") {
         const discoveryAreaLayers = createDiscoveryAreaLayerManager({
           map,
           featureCollection: discoveryAreaAsset,
@@ -781,9 +834,11 @@ async function bootstrapApplication() {
             transitLayers.destroy();
           },
         });
-        const restaurantController = addRestaurantExplorer(map);
+        const restaurantController = RESTAURANT_UI_ENABLED
+          ? addRestaurantExplorer(map)
+          : null;
         const planningController = addPlanBuilder({ map, locationController });
-        activityScenes.push(restaurantController);
+        if (restaurantController) activityScenes.push(restaurantController);
         activityScenes.push(planningController);
         let applicationControls = null;
         let assistantController = null;
@@ -820,7 +875,7 @@ async function bootstrapApplication() {
         });
         const dispatchRegisteredCapability = (actionId, argumentsValue) =>
           sharedActionDispatch(actionId, argumentsValue);
-        restaurantController.setDirectActionDispatcher?.(
+        restaurantController?.setDirectActionDispatcher?.(
           dispatchRegisteredCapability,
         );
         planningController.setDirectActionDispatcher?.(
@@ -847,7 +902,7 @@ async function bootstrapApplication() {
                 {
                   candidates: [
                     ...(eventSceneController?.getApprovedCandidates?.() || []),
-                    ...(restaurantController.getCandidates?.() || []),
+                    ...(restaurantController?.getCandidates?.() || []),
                     ...(planningController.getApprovedCandidates?.() || []),
                   ],
                 },
@@ -859,7 +914,7 @@ async function bootstrapApplication() {
             if (candidateId.startsWith("event:"))
               eventSceneController?.selectCandidate?.(candidateId);
             else if (candidateId.startsWith("restaurant:"))
-              restaurantController.selectCandidate?.(candidateId);
+              restaurantController?.selectCandidate?.(candidateId);
             else planningController.selectCandidate?.(candidateId);
           },
           map,
@@ -903,8 +958,8 @@ async function bootstrapApplication() {
 }
 
 bootstrapApplication().catch((error) => {
-  document.body.dataset.applicationState = "failed";
-  document.body.dataset.applicationError =
-    error?.code ?? "application_start_failed";
+  showMapStartupFailure(error, {
+    GPUInitializationError: maplibregl.GPUInitializationError,
+  });
   console.error("Amble could not start.", error);
 });

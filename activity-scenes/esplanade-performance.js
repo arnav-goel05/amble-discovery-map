@@ -243,6 +243,7 @@ export function addEsplanadePerformanceScene(
 
   document.body.dataset.esplanadeActivityScene = "event-pill";
   document.body.dataset.landmarkEventPills = "mounted";
+  document.body.dataset.landmarkEventPillsAt = String(performance.now());
   document.body.dataset.landmarkEventPillCount = String(landmarks.length);
 
   const eventSubscribers = new Set();

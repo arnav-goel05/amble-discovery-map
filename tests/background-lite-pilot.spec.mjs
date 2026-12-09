@@ -13,7 +13,7 @@ const manifest = enabled
 const screenshots = path.join(output, "screenshots");
 
 const cameraHash = ({ latitude, longitude }) =>
-  `#17/${latitude.toFixed(7)}/${longitude.toFixed(7)}/0/60`;
+  `#17/${latitude.toFixed(7)}/${longitude.toFixed(7)}/0/45`;
 
 async function installPilot(page, { mode, sse = 4, tileset = null }) {
   const selectedTileset =
@@ -310,7 +310,7 @@ test("background screen-space error 4, 6, 8, and 10 is measured independently", 
       { backgroundScreenSpaceError: sse },
     );
     const startedAt = performance.now();
-    await page.goto("/?performanceDiagnostics=1#17/1.285844/103.857897/0/60", {
+    await page.goto("/?performanceDiagnostics=1#17/1.285844/103.857897/0/45", {
       waitUntil: "domcontentloaded",
     });
     await expect

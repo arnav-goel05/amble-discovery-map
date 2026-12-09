@@ -37,7 +37,7 @@ Requirements:
 
 - Node.js 24 or newer
 - npm
-- A modern browser with WebGL support; phones, tablets, laptops, and desktops all load the 3D application
+- A modern browser and GPU with WebGL2 support (required by MapLibre GL JS 6); supported phones, tablets, laptops, and desktops load the 3D application. Devices without WebGL2 receive an explicit compatibility message.
 
 ```bash
 npm ci
@@ -45,7 +45,45 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open http://127.0.0.1:5173. To load production 3D geometry while developing, set `TILE_FALLBACK_ORIGIN=https://amble.project-hub-arnav.workers.dev` in `.env.local`.
+Set `VITE_CARTO_BASEMAP_API_KEY` in `.env.local` to your CARTO Basemaps key,
+then restart the dev server. For the live site, set the same name under the
+Cloudflare Worker's **Settings > Build > Build Variables and Secrets** before
+the next authorized release. A runtime-only Worker variable does not update the
+compiled frontend. This is a public browser key; restrict its allowed domains
+in CARTO and do not commit populated environment files.
+
+Open http://127.0.0.1:5173. Ordinary development uses the approved manifests and
+`https://amblefinds.com` for missing hosted geometry; it does not rebuild or hydrate
+production geometry. Set `TILE_FALLBACK_ORIGIN` to another approved origin when needed;
+an explicitly empty value disables fallback for isolated tests. Leave
+`VITE_LOCAL_BUILDING_ASSETS=0` for this normal startup. Opt into separately prepared
+local assets with `VITE_LOCAL_BUILDING_ASSETS=1`; run geometry preparation only through
+its documented workflow.
+
+Owner usage and cost observations are available through `npm run operations:costs`.
+See [cost monitoring](docs/cost-monitoring.md) for private billing imports, estimates,
+unknown charges and report-only alerts, and [weekly operations](docs/weekly-operations.md)
+for the prepared Monday refresh schedule and release handoff.
+
+## Event refresh
+
+Before starting or debugging a refresh, read the
+[event-pipeline-runner skill](skills/event-pipeline-runner/SKILL.md) and its
+[preflight and recovery checklist](skills/event-pipeline-runner/references/preflight-and-recovery.md).
+They cover frozen run inputs, source outages, venue evidence, source/render geometry,
+unchanged-highlight separation, storage, positive rendering and final freshness checks.
+
+Keep `TINYFISH_API_KEY` in ignored `.env.local` for the configured TinyFish sources;
+do not prefix this server-side secret with `VITE_` or paste it into logs. Then run:
+
+```bash
+npm run event-pipeline -- start
+```
+
+Follow each returned `next.command` until finalization; exit3 requests continuation.
+A finalized failed run does not update the active data. Verify the successful local
+snapshot and UI timestamp before reporting completion. Local activation does not
+commit, push, enable a schedule or deploy.
 
 ## Validation
 
@@ -53,7 +91,7 @@ Open http://127.0.0.1:5173. To load production 3D geometry while developing, set
 npm run ci:policy
 npm run geometry:fixture:verify
 npm run ci:local
-npm audit
+npm run security:audit
 ```
 
 Ordinary validation is offline with respect to Amble production services: it uses a compact

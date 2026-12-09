@@ -17,6 +17,60 @@ const PUBLIC_ACTIVITY_PROJECTION = "activity-ui-v1";
 const projectedRef = (reference) =>
   `${reference}?projection=${PUBLIC_ACTIVITY_PROJECTION}`;
 
+function serveGeometryAsset(request, response, file, asset) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.size !== asset.bytes)
+    throw new Error("Snapshot geometry asset is unavailable");
+  const etag = `"${asset.sha256}"`;
+  response.setHeader("Content-Type", "application/octet-stream");
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  response.setHeader("ETag", etag);
+  response.setHeader("Accept-Ranges", "bytes");
+  if (
+    String(request.headers["if-none-match"] ?? "")
+      .split(",")
+      .some(
+        (value) =>
+          value.trim() === "*" || value.trim().replace(/^W\//u, "") === etag,
+      )
+  ) {
+    response.statusCode = 304;
+    return response.end();
+  }
+  let start = 0;
+  let end = stat.size - 1;
+  const range =
+    request.method === "GET" &&
+    (!request.headers["if-range"] || request.headers["if-range"] === etag)
+      ? /^bytes=(\d*)-(\d*)$/u.exec(request.headers.range ?? "")
+      : null;
+  if (range && (range[1] || range[2])) {
+    start = range[1]
+      ? Number(range[1])
+      : Math.max(0, stat.size - Number(range[2]));
+    end = range[1] && range[2] ? Math.min(Number(range[2]), end) : end;
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start > end ||
+      start >= stat.size
+    ) {
+      response.statusCode = 416;
+      response.setHeader("Content-Range", `bytes */${stat.size}`);
+      return response.end();
+    }
+    response.statusCode = 206;
+    response.setHeader("Content-Range", `bytes ${start}-${end}/${stat.size}`);
+  } else response.statusCode = 200;
+  response.setHeader("Content-Length", String(end - start + 1));
+  if (request.method === "HEAD") return response.end();
+  const stream = fs.createReadStream(file, { start, end });
+  stream.on("error", () => response.destroy());
+  response.on("close", () => stream.destroy());
+  stream.pipe(response);
+}
+
 function publicTileset(tileset) {
   const copy = structuredClone(tileset);
   const visit = (tile) => {
@@ -72,7 +126,12 @@ function publicMetadata(snapshot) {
     sourceHealth,
     landmarksRef: projectedRef(snapshot.publicRefs.landmarks),
     poisRef: snapshot.publicRefs.pois,
-    tilesetRef: `/${buildingAssetRelease.overlays.tilesetUrl}`,
+    tilesetRef: snapshot.backgroundTilesetRef
+      ? snapshot.publicRefs.tileset
+      : `/${buildingAssetRelease.overlays.tilesetUrl}`,
+    ...(snapshot.publicRefs.backgroundTileset
+      ? { backgroundTilesetRef: snapshot.publicRefs.backgroundTileset }
+      : {}),
     ...(snapshot.publicRefs.activities
       ? { activitiesRef: projectedRef(snapshot.publicRefs.activities) }
       : {}),
@@ -109,7 +168,10 @@ function approvedSnapshotApiPlugin({
     }
     try {
       const snapshots = await snapshotModule;
-      const active = snapshots.loadApprovedSnapshot({ root, now: now() });
+      const loadSnapshot = /\/geometry\/[a-f0-9]{64}\.b3dm$/u.test(url.pathname)
+        ? snapshots.loadApprovedSnapshotGeometry
+        : snapshots.loadApprovedSnapshotPublic;
+      const active = loadSnapshot({ root, now: now() });
       const source = { id: "approved-snapshot", costClass: "free" };
       if (url.pathname === "/api/snapshot") {
         const envelope = successEnvelope(publicMetadata(active), {
@@ -133,11 +195,19 @@ function approvedSnapshotApiPlugin({
         root,
         snapshotId,
         reference,
+        active,
       });
-      if (reference === active.tilesetRef) {
-        const tileset = publicTileset(
-          JSON.parse(fs.readFileSync(file, "utf8")),
-        );
+      const geometryAsset = active.geometryInventory?.assets.find(
+        (asset) => asset.path === reference,
+      );
+      if (geometryAsset)
+        return serveGeometryAsset(request, response, file, geometryAsset);
+      if (
+        reference === active.tilesetRef ||
+        reference === active.backgroundTilesetRef
+      ) {
+        const raw = JSON.parse(fs.readFileSync(file, "utf8"));
+        const tileset = active.backgroundTilesetRef ? raw : publicTileset(raw);
         response.statusCode = 200;
         response.setHeader("Content-Type", "application/json; charset=utf-8");
         response.setHeader(
