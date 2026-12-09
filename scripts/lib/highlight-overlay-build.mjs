@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { b3dmIdentity, inspectGlb, readB3dm } from "./background-lite-b3dm.mjs";
 import { atomicWrite, sha256 } from "./background-lite-run.mjs";
-import { loadApprovedSnapshot } from "./approved-snapshot.mjs";
+import { loadApprovedSnapshotPublic } from "./approved-snapshot.mjs";
 import { deriveHighlightEvidence } from "./highlight-overlay-evidence.mjs";
 import { extractOverlayFragment } from "./highlight-overlay-fragment.mjs";
 import {
@@ -30,7 +30,7 @@ export {
 };
 
 export function loadActiveHighlightInputs({ root, sourceRoot } = {}) {
-  const snapshot = loadApprovedSnapshot({ root });
+  const snapshot = loadApprovedSnapshotPublic({ root });
   const pois = JSON.parse(
     fs.readFileSync(path.join(snapshot.directory, snapshot.poisRef), "utf8"),
   );

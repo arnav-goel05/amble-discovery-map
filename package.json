@@ -133,7 +133,7 @@
     "prettier": "^3.9.5",
     "sharp": "0.35.5",
     "vite": "8.1.7",
-    "wrangler": "4.110.0"
+    "wrangler": "4.172.1"
   },
   "dependencies": {
     "@deck.gl/core": "~8.5.10",
@@ -148,7 +148,7 @@
     "maplibre-gl": "6.4.1",
     "osm-pbf-parser": "^2.3.0",
     "three": "^0.161.0",
-    "ws": "^8.21.0"
+    "ws": "^8.23.0"
   },
   "optionalDependencies": {
     "fs-extra": "~10.0.0",
@@ -161,6 +161,9 @@
     "sharp": "$sharp",
     "miniflare": {
       "undici": "7.30.2"
+    },
+    "archiver-utils": {
+      "glob": "14.0.6"
     }
   }
 }

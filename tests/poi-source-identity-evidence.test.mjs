@@ -49,8 +49,26 @@ test("checked-in source identity evidence exactly covers the active POI catalogu
       );
     }
   }
+  const manifest = JSON.parse(
+    await readFile(path.join(active.directory, "manifest.json"), "utf8"),
+  );
+  if (manifest.backgroundTilesetRef) {
+    const background = JSON.parse(
+      await readFile(
+        path.join(active.directory, manifest.backgroundTilesetRef),
+        "utf8",
+      ),
+    );
+    const visit = (tile) => {
+      if (tile.extras?.snapshotBackgroundSource)
+        expectedSources.add(
+          normalizeSourceTile(`tiles/${tile.extras.snapshotBackgroundSource}`),
+        );
+      for (const child of tile.children ?? []) visit(child);
+    };
+    visit(background.root);
+  }
   assert.equal(records.size, expectedSources.size);
-  assert.equal(records.size, 665);
 });
 
 test("source identity evidence rejects snapshot, hash, and coverage drift", async () => {

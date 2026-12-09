@@ -47,3 +47,33 @@ An offline engineering replay may read an exact failed candidate with its origin
 - `complete:true` means finalized, not necessarily successful. Verify final run status, publication decision and complete accounting. For the normal fresh-publication path, require the new immutable active snapshot and the local UI's matching snapshot ID, updated Singapore timestamp, event details and positive geometry. If the CLI explicitly documents a successful no-change/retained-pointer path, verify that decision and its freshness evidence; a stale retained pointer cannot be described as updated merely because collection completed. Report unavailable-source, held/off-map and actual-billing limitations explicitly.
 - An authorized local refresh includes immediate local snapshot-pointer activation after all gates pass. A local snapshot or `uploaded:false` geometry plan is not production publication. Ordinary Git commits/pushes need the user's corresponding instructions; remote uploads, recurring schedule activation and production deployment need their own authority. Production release follows the canonical release workflow; local activation does not invoke it.
 - For a genuine unresolved external blocker, record the failed operation and evidence, report the terminal result and stop repeated requests. Do not fabricate success or continue automatically around the blocker. If work remains meaningfully possible through the documented scoped recovery, continue that work; respect the goal tool's rules when setting goal status.
+
+## Missing private catalogue rebootstrap
+
+If the exact hash-bound private catalogue is irrecoverable, an explicitly authorized
+`start --rebuild-missing-catalogue` (or `run --rebuild-missing-catalogue`) creates a
+fresh-only recovery run. This flag is never automatic. Admission requires the sole
+recoverable condition to be a missing declared private catalogue and validates the
+complete public snapshot before any provider request. Corruption is not admitted.
+The run pins the old snapshot ID, manifest hash, missing reference and recorded
+private hash; changing that baseline rejects recovery.
+
+Recovery does not reconstruct lost occurrence provenance or guess public anchors.
+It collects fresh sources and resolves their identities normally; public activity
+identities may therefore change. Every prior public activity is retained, with
+its original public ID, metadata and hash-bound baseline, in the private
+`recoveryHolds` review queue; no guessed occurrence IDs are added. These held
+records are not fresh events and are not silently expired, merged or deleted.
+Later normal refreshes preserve this queue until an evidence-backed reconciliation
+is implemented. The frontend plan reports `recoveryHoldCount`. Prior public geometry remains in the removal and
+restoration inventory. Every enabled source, including editorial and pilot sources,
+must succeed: without the private catalogue, safe stale contribution carry-forward
+cannot be established. An unavailable source blocks recovery publication and keeps
+the previous active pointer. Restore the original file or rerun fresh recovery when
+that source is available; never relabel a partial capture as a complete rebuild.
+
+All ordinary geometry, asset, build, event UI, staged browser and atomic activation
+gates still apply. Publication writes a new immutable snapshot, new private file
+and legitimate hash, with recovery lineage; it never fills or edits the old
+snapshot. Normal runs and strict full-snapshot readers continue rejecting the
+missing file. Follow the CLI's exact returned continuation commands as usual.

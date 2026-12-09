@@ -39,6 +39,30 @@ for (const poi of pois) {
   }
 }
 
+// Restored background fragments are release inputs even after their POI expires.
+const manifest = JSON.parse(
+  await readFile(path.join(active.directory, "manifest.json"), "utf8"),
+);
+if (manifest.backgroundTilesetRef) {
+  const bytes = await readFile(
+    path.join(active.directory, manifest.backgroundTilesetRef),
+  );
+  if (
+    createHash("sha256").update(bytes).digest("hex") !==
+    manifest.artifactHashes[manifest.backgroundTilesetRef]
+  )
+    throw new Error("Active background manifest hash mismatch");
+  const visit = (tile) => {
+    if (tile.extras?.snapshotBackgroundSource) {
+      const sourceTile = normalizeSourceTile(
+        `tiles/${tile.extras.snapshotBackgroundSource}`,
+      );
+      if (!sources.has(sourceTile)) sources.set(sourceTile, null);
+    }
+    for (const child of tile.children ?? []) visit(child);
+  };
+  visit(JSON.parse(bytes).root);
+}
 const records = [];
 for (const [sourceTile, sourceSha256] of [...sources].sort(([left], [right]) =>
   left.localeCompare(right),
@@ -47,13 +71,13 @@ for (const [sourceTile, sourceSha256] of [...sources].sort(([left], [right]) =>
     path.join(sourceRoot, sourceTile.replace(/^tiles\//u, "")),
   );
   const actualSha256 = createHash("sha256").update(bytes).digest("hex");
-  if (actualSha256 !== sourceSha256)
+  if (sourceSha256 && actualSha256 !== sourceSha256)
     throw new Error(
       `Pristine source hash mismatch for ${sourceTile}: expected ${sourceSha256}, received ${actualSha256}`,
     );
   records.push({
     sourceTile,
-    sourceSha256,
+    sourceSha256: actualSha256,
     gmlIds: parseB3dmGmlIds(bytes),
   });
 }

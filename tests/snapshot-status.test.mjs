@@ -36,14 +36,12 @@ function mount(t) {
   return createSnapshotStatus();
 }
 
-test("stale snapshots display a Singapore-time last-update warning and recover in place", (t) => {
+test("stale snapshots retain their state without displaying the removed warning", (t) => {
   const status = mount(t);
   status.update({ state: "stale", fetchedAt: "2026-11-13T18:00:00.000Z" });
-  assert.equal(status.root.hidden, false);
+  assert.equal(status.root.hidden, true);
   assert.equal(status.root.dataset.state, "stale");
-  assert.match(status.root.children[0].textContent, /may be outdated/);
-  assert.match(status.root.children[0].textContent, /14 Nov 2026/);
-  assert.match(status.root.children[0].textContent, /Singapore time/);
+  assert.equal(status.root.children[0].textContent, "");
   assert.equal(createSnapshotStatus(), status);
   status.update({ state: "fresh" });
   assert.equal(status.root.hidden, true);
@@ -54,10 +52,8 @@ test("missing or invalid snapshot dates never fabricate an update time", (t) => 
   const status = mount(t);
   for (const fetchedAt of [undefined, null, "not-a-date"]) {
     status.update({ state: "stale", fetchedAt });
-    assert.equal(
-      status.root.children[0].textContent,
-      "Event information may be outdated.",
-    );
+    assert.equal(status.root.hidden, true);
+    assert.equal(status.root.children[0].textContent, "");
   }
   status.update({ state: "unavailable" });
   assert.equal(status.root.hidden, false);

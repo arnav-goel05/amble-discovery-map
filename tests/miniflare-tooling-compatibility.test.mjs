@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
-import { Miniflare } from "miniflare";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import sharp from "sharp";
 
 // Test-process setting only: no Wrangler configuration or provider policy changes.
@@ -45,19 +45,30 @@ test(
     let runtime;
     try {
       await new Promise((resolve) => backend.listen(0, "127.0.0.1", resolve));
-      runtime = new Miniflare({
-        modules: true,
-        script: worker,
-        compatibilityDate: "2026-07-08",
-        bindings: {
-          BACKEND_URL: `http://127.0.0.1:${backend.address().port}/echo`,
-        },
-        // Every permitted outbound destination is loopback; no provider/account access.
-        outboundService: { network: { allow: ["127.0.0.0/8"] } },
-        images: { binding: "IMAGES" },
-        imagesPersist: false,
-        cachePersist: false,
-      });
+      runtime = new Miniflare(
+        convertV4MiniflareOptions({
+          modules: true,
+          script: worker,
+          compatibilityDate: "2026-07-08",
+          bindings: {
+            BACKEND_URL: `http://127.0.0.1:${backend.address().port}/echo`,
+          },
+          // Every permitted outbound destination is loopback; no provider/account access.
+          outboundService: async (request) => {
+            const url = new URL(request.url);
+            assert.equal(url.hostname, "127.0.0.1");
+            assert.equal(url.port, String(backend.address().port));
+            return fetch(url, {
+              method: request.method,
+              headers: request.headers,
+              body: await request.arrayBuffer(),
+            });
+          },
+          images: { binding: "IMAGES" },
+          imagesPersist: false,
+          cachePersist: false,
+        }),
+      );
       const readyUrl = await runtime.ready;
       const health = await fetch(new URL("/health", readyUrl), {
         signal: AbortSignal.timeout(5000),
@@ -81,8 +92,8 @@ test(
 
       const input = await sharp({
         create: {
-          width: 4,
-          height: 3,
+          width: 16,
+          height: 12,
           channels: 4,
           background: { r: 255, g: 0, b: 0, alpha: 1 },
         },
@@ -96,8 +107,8 @@ test(
       assert.equal(infoResponse.status, 200, await infoResponse.clone().text());
       const info = await infoResponse.json();
       assert.equal(info.format, "image/png");
-      assert.equal(info.width, 4);
-      assert.equal(info.height, 3);
+      assert.equal(info.width, 16);
+      assert.equal(info.height, 12);
       assert.equal(info.fileSize, input.length);
       const transformed = await runtime.dispatchFetch(
         "http://worker.test/transform",

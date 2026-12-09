@@ -11,7 +11,10 @@ test("the complete lockfile rejects vulnerable nested copies and removal of requ
   const lock = read("package-lock.json");
   assert.ok(verifyDevelopmentDependencies(manifest, lock).checkedCopies >= 10);
   for (const [name, version] of Object.entries({
-    dompurify: "3.4.16",
+    dompurify: "3.4.18",
+    "cross-spawn": "7.1.0",
+    glob: "14.0.5",
+    ws: "8.22.2",
     sharp: "0.34.5",
     vite: "8.1.5",
     undici: "7.30.0",
@@ -44,7 +47,7 @@ test("the complete lockfile rejects vulnerable nested copies and removal of requ
     /single registry/,
   );
   for (const [name, versions] of Object.entries({
-    "brace-expansion": ["3.0.0", "4.0.0", "5.0.0"],
+    "brace-expansion": ["3.0.0", "4.0.0", "6.0.0"],
     vite: ["8.2.0", "8.3.0"],
     undici: ["8.0.0", "8.12.1"],
   })) {

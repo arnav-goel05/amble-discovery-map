@@ -1,4 +1,8 @@
 import {
+  loadCatalogueRecoveryData,
+  assertCatalogueRecoverySources,
+} from "./lib/event-pipeline/catalogue-recovery.mjs";
+import {
   existsSync,
   mkdirSync,
   readFileSync,
@@ -134,7 +138,9 @@ export function hydrateInternalLandmarks(landmarks, catalogue) {
   });
 }
 
-export function loadCurrentApprovedData(root) {
+export function loadCurrentApprovedData(root, catalogueRecovery = null) {
+  if (catalogueRecovery)
+    return loadCatalogueRecoveryData(root, catalogueRecovery);
   try {
     const active = loadApprovedSnapshot({ root });
     const landmarks = JSON.parse(
@@ -365,6 +371,7 @@ export async function prepareFrontendSnapshot({
   currentLandmarks = APPROVED_LANDMARKS,
   currentEventsCatalogue = null,
 }) {
+  assertCatalogueRecoverySources(state);
   const currentEvents = JSON.parse(
     readFileSync(join(runDir, "normalized/events.json"), "utf8"),
   ).records;
@@ -532,6 +539,12 @@ export async function prepareFrontendSnapshot({
     currentEventsCatalogue?.activities?.records ?? [],
     mappedLocations,
   );
+  // Unrecoverable prior occurrence evidence is kept as a separate review queue,
+  // never merged into fresh occurrences or silently discarded on later runs.
+  if (currentEventsCatalogue?.recoveryHolds)
+    projectedEvents.recoveryHolds = structuredClone(
+      currentEventsCatalogue.recoveryHolds,
+    );
   const projectedActivities = projectPublicActivityCatalogue(
     projectedEvents.activities,
     { snapshotId: run.runId },
@@ -616,6 +629,7 @@ export async function prepareFrontendSnapshot({
       publicLandmarks: contentHash(projectedLandmarks),
     },
     eventCounts: projectedEvents.counts,
+    recoveryHoldCount: projectedEvents.recoveryHolds?.records?.length ?? 0,
   };
   writeJson(join(frontendDir, "plan.json"), plan);
   return plan;
@@ -725,6 +739,7 @@ export function commitFrontendSnapshot({
   commitEligibility = { eligible: true },
   preparePublication = null,
 }) {
+  assertCatalogueRecoverySources(state);
   const frontendDir = join(runDir, "frontend");
   const plan = JSON.parse(readFileSync(join(frontendDir, "plan.json"), "utf8"));
   if (plan.status !== "verified")
@@ -789,7 +804,10 @@ export function commitFrontendSnapshot({
       journal.push({ destination, backup, existed });
     }
     const publishedAt = new Date().toISOString();
-    const current = loadCurrentApprovedData(root).snapshot;
+    const current = loadCurrentApprovedData(
+      root,
+      state?.catalogueRecovery,
+    ).snapshot;
     const candidateTileset = join(
       assets,
       "public/poi-tiles/event-venues/tileset.json",
@@ -861,6 +879,9 @@ export function commitFrontendSnapshot({
       activitiesRef: "activities.json",
       internalEventsRef: "internal-events.json",
       eventPipelineProvenance: {
+        ...(state?.catalogueRecovery
+          ? { catalogueRecovery: state.catalogueRecovery }
+          : {}),
         normalizationArtifacts: state?.normalization?.artifactRefs ?? [],
         deduplicationArtifacts: state?.deduplication?.artifactRefs ?? [],
         deduplicationCounts: state?.deduplication?.counts ?? null,

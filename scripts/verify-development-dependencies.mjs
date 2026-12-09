@@ -3,7 +3,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const minimums = {
-  dompurify: "3.4.18",
+  dompurify: "3.5.0",
+  "cross-spawn": "7.1.1",
+  glob: "14.0.6",
+  ws: "8.23.0",
   sharp: "0.35.5",
   vite: "8.1.6",
   undici: "7.30.1",
@@ -15,7 +18,7 @@ const minimums = {
   "source-map-js": "1.2.2",
 };
 const reviewedBranches = {
-  "brace-expansion": { 1: "1.1.21", 2: "2.1.7" },
+  "brace-expansion": { 1: "1.1.21", 2: "2.1.7", 5: "5.1.4" },
   vite: { 8.1: "8.1.6" },
   undici: { 7: "7.30.1" },
 };

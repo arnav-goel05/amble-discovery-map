@@ -93,7 +93,8 @@ export default defineConfig({
   webServer: externalBaseUrl
     ? undefined
     : {
-        command: `AMBLE_BROWSER_TEST=1 VITE_AMBLE_E2E_BYPASS_INTRO=1 ${geometryEnvironment} PLAN_STORE_ROOT=/tmp/onemap-plan-playwright ADMIN_DATABASE_PATH=/tmp/onemap-admin-playwright.sqlite ADMIN_SECURE_COOKIES=0 ADMIN_PASSWORD_HASH='scrypt$v1$playwright-test-salt$h2xsKXSwyvwSJcOnD7jT1Rk_ZmaQsTCrbV_a4Hl8roNa_aXf0vca7ZiZv1So0degt4ElNIZPwUkPv6emJ4ZgAA' TELEGRAM_BOT_USERNAME=WhatsHereTestBot TELEGRAM_WEBHOOK_SECRET=test-secret node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${testPort} --strictPort`,
+        // Exercise retained optional features explicitly; production defaults stay disabled.
+        command: `AMBLE_BROWSER_TEST=1 VITE_RESTAURANT_UI_ENABLED=true VITE_PLAN_UI_ENABLED=true VITE_AMBLE_E2E_BYPASS_INTRO=1 ${geometryEnvironment} PLAN_STORE_ROOT=/tmp/onemap-plan-playwright ADMIN_DATABASE_PATH=/tmp/onemap-admin-playwright.sqlite ADMIN_SECURE_COOKIES=0 ADMIN_PASSWORD_HASH='scrypt$v1$playwright-test-salt$h2xsKXSwyvwSJcOnD7jT1Rk_ZmaQsTCrbV_a4Hl8roNa_aXf0vca7ZiZv1So0degt4ElNIZPwUkPv6emJ4ZgAA' TELEGRAM_BOT_USERNAME=WhatsHereTestBot TELEGRAM_WEBHOOK_SECRET=test-secret node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${testPort} --strictPort`,
         url: `http://127.0.0.1:${testPort}`,
         reuseExistingServer,
         timeout: 30_000,

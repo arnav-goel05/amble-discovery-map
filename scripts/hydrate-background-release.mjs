@@ -13,6 +13,11 @@ import {
   reconcileReleaseEntries,
 } from "./lib/background-release-hydration.mjs";
 import { fetchReleaseBytes } from "./lib/background-release-fetch.mjs";
+import buildingRelease from "../data/building-asset-release.json" with { type: "json" };
+import {
+  activeSnapshotGeometry,
+  hydrateActiveSnapshotGeometry,
+} from "./lib/active-snapshot-geometry-release.mjs";
 import { loadApprovedSnapshot } from "./lib/approved-snapshot.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -163,83 +168,97 @@ async function mapLimit(items, operation) {
   );
 }
 
-const tilesetBytes = await fetchBytes(releaseUrl(release.tilesetUrl));
-const tilesetSha256 = createHash("sha256").update(tilesetBytes).digest("hex");
-if (tilesetSha256 !== release.manifestSha256)
-  throw new Error(
-    `Background release manifest hash mismatch: expected ${release.manifestSha256}, received ${tilesetSha256}`,
-  );
-const tileset = JSON.parse(tilesetBytes.toString("utf8"));
-const active = loadApprovedSnapshot({ root });
-if (active.snapshotId !== release.snapshotId) {
-  throw new Error(
-    `Background release snapshot mismatch: expected ${release.snapshotId}, received ${active.snapshotId}`,
-  );
-}
-const pois = JSON.parse(
-  await readFile(path.join(active.directory, active.poisRef), "utf8"),
-);
-const extractionManifests = new Map();
-for (const poi of pois) {
-  const manifestPath = path.join(
+if (activeSnapshotGeometry({ root })) {
+  const report = await hydrateActiveSnapshotGeometry({
     root,
-    "public",
-    path.dirname(poi.data),
-    "extraction-manifest.json",
+    baseRelease: buildingRelease,
+    origin: origin.href,
+    concurrency,
+    fetchBytes,
+    verifyRemote: true,
+  });
+  console.log(
+    JSON.stringify({ ...report, retryGets: 32 - retryBudget.remaining }),
   );
-  extractionManifests.set(
-    poi.id,
-    JSON.parse(await readFile(manifestPath, "utf8")),
+} else {
+  const tilesetBytes = await fetchBytes(releaseUrl(release.tilesetUrl));
+  const tilesetSha256 = createHash("sha256").update(tilesetBytes).digest("hex");
+  if (tilesetSha256 !== release.manifestSha256)
+    throw new Error(
+      `Background release manifest hash mismatch: expected ${release.manifestSha256}, received ${tilesetSha256}`,
+    );
+  const tileset = JSON.parse(tilesetBytes.toString("utf8"));
+  const active = loadApprovedSnapshot({ root });
+  if (active.snapshotId !== release.snapshotId) {
+    throw new Error(
+      `Background release snapshot mismatch: expected ${release.snapshotId}, received ${active.snapshotId}`,
+    );
+  }
+  const pois = JSON.parse(
+    await readFile(path.join(active.directory, active.poisRef), "utf8"),
+  );
+  const extractionManifests = new Map();
+  for (const poi of pois) {
+    const manifestPath = path.join(
+      root,
+      "public",
+      path.dirname(poi.data),
+      "extraction-manifest.json",
+    );
+    extractionManifests.set(
+      poi.id,
+      JSON.parse(await readFile(manifestPath, "utf8")),
+    );
+  }
+  const approvedEntries = collectApprovedBackgroundEntries({
+    pois,
+    origin,
+    readExtractionManifest: (poi) => extractionManifests.get(poi.id),
+  });
+  const releaseEntries = reconcileReleaseEntries({
+    servedEntries: collectTilesetReleaseEntries({ tileset, origin }),
+    approvedEntries,
+    expectedCount: release.objectCount,
+  });
+  const entries = releaseEntries;
+
+  await mapLimit(entries, async (entry) => {
+    const existingPath = path.join(outputRoot, entry.pathname);
+    try {
+      const existing = await readFile(existingPath);
+      const existingHash = entry.sha256
+        ? createHash("sha256").update(existing).digest("hex")
+        : null;
+      if (
+        existing.toString("ascii", 0, 4) === "b3dm" &&
+        (!entry.sha256 || existingHash === entry.sha256)
+      ) {
+        return;
+      }
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
+    const bytes = await fetchBytes(entry.url);
+    if (bytes.toString("ascii", 0, 4) !== "b3dm") {
+      throw new Error(`Invalid B3DM release object: ${entry.pathname}`);
+    }
+    if (entry.sha256) {
+      const actualSha256 = createHash("sha256").update(bytes).digest("hex");
+      if (actualSha256 !== entry.sha256) {
+        throw new Error(
+          `Background release hash mismatch for ${entry.pathname}: expected ${entry.sha256}, received ${actualSha256}`,
+        );
+      }
+    }
+    await persist(outputRoot, entry.pathname, bytes);
+  });
+
+  const normalizedTilesetBytes = Buffer.from(
+    `${JSON.stringify(localTileset(tileset), null, 2)}\n`,
+  );
+  await persist(outputRoot, "tileset.json", normalizedTilesetBytes);
+  const poiFragmentCount = await hydratePoiFragments(pois);
+  console.log(
+    `Hydrated immutable release ${release.releaseId} with ${releaseEntries.length} verified background objects, ${entries.length} required source fragments, and ${poiFragmentCount} POI fragments (${32 - retryBudget.remaining}/32 retry GETs used).`,
   );
 }
-const approvedEntries = collectApprovedBackgroundEntries({
-  pois,
-  origin,
-  readExtractionManifest: (poi) => extractionManifests.get(poi.id),
-});
-const releaseEntries = reconcileReleaseEntries({
-  servedEntries: collectTilesetReleaseEntries({ tileset, origin }),
-  approvedEntries,
-  expectedCount: release.objectCount,
-});
-const entries = releaseEntries;
-
-await mapLimit(entries, async (entry) => {
-  const existingPath = path.join(outputRoot, entry.pathname);
-  try {
-    const existing = await readFile(existingPath);
-    const existingHash = entry.sha256
-      ? createHash("sha256").update(existing).digest("hex")
-      : null;
-    if (
-      existing.toString("ascii", 0, 4) === "b3dm" &&
-      (!entry.sha256 || existingHash === entry.sha256)
-    ) {
-      return;
-    }
-  } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
-  }
-  const bytes = await fetchBytes(entry.url);
-  if (bytes.toString("ascii", 0, 4) !== "b3dm") {
-    throw new Error(`Invalid B3DM release object: ${entry.pathname}`);
-  }
-  if (entry.sha256) {
-    const actualSha256 = createHash("sha256").update(bytes).digest("hex");
-    if (actualSha256 !== entry.sha256) {
-      throw new Error(
-        `Background release hash mismatch for ${entry.pathname}: expected ${entry.sha256}, received ${actualSha256}`,
-      );
-    }
-  }
-  await persist(outputRoot, entry.pathname, bytes);
-});
-
-const normalizedTilesetBytes = Buffer.from(
-  `${JSON.stringify(localTileset(tileset), null, 2)}\n`,
-);
-await persist(outputRoot, "tileset.json", normalizedTilesetBytes);
-const poiFragmentCount = await hydratePoiFragments(pois);
-console.log(
-  `Hydrated immutable release ${release.releaseId} with ${releaseEntries.length} verified background objects, ${entries.length} required source fragments, and ${poiFragmentCount} POI fragments (${32 - retryBudget.remaining}/32 retry GETs used).`,
-);

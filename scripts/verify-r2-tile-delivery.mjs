@@ -17,6 +17,12 @@ import {
   fetchR2BindingInventory,
 } from "./lib/r2-binding-inventory.mjs";
 import { collectTilesetReleaseEntries } from "./lib/background-release-hydration.mjs";
+import {
+  activeSnapshotGeometry,
+  assertSnapshotHydrationReceipt,
+} from "./lib/active-snapshot-geometry-release.mjs";
+import buildingRelease from "../data/building-asset-release.json" with { type: "json" };
+import { resolveActiveSnapshotAsset } from "./lib/approved-snapshot.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -64,6 +70,87 @@ const releaseDescriptor = JSON.parse(
     "utf8",
   ),
 );
+const snapshotGeometry = activeSnapshotGeometry({ root });
+if (snapshotGeometry && !deployment) {
+  if (objectHeads)
+    throw Error(
+      "Immutable snapshot verification uses hash-verified release hydration, not object HEAD probes",
+    );
+  const { active } = snapshotGeometry;
+  if (!localOnly) {
+    const receipt = JSON.parse(
+      await readFile(
+        path.join(root, "outputs/release-geometry/hydration-receipt.json"),
+        "utf8",
+      ),
+    );
+    assertSnapshotHydrationReceipt({
+      receipt,
+      active,
+      baseRelease: buildingRelease,
+    });
+  }
+  let verifiedBytes = 0;
+  for (const asset of active.geometryInventory.assets) {
+    const file = resolveActiveSnapshotAsset({
+      root,
+      snapshotId: active.snapshotId,
+      reference: asset.path,
+      active,
+    });
+    const bytes = await readFile(file);
+    if (
+      bytes.length !== asset.bytes ||
+      createHash("sha256").update(bytes).digest("hex") !== asset.sha256
+    )
+      throw Error(`Snapshot geometry hash/size mismatch: ${asset.path}`);
+    verifiedBytes += bytes.length;
+  }
+  const verificationId = createIntegrityVerificationId();
+  const binding = localOnly
+    ? null
+    : await fetchR2BindingInventory({
+        origin: inventoryOrigin,
+        scope: "poi",
+        releaseId: releaseDescriptor.releaseId,
+        verificationId,
+      });
+  if (binding) {
+    const background = binding.tilesets?.find(
+      (item) => item.id === "background",
+    );
+    if (
+      !binding.complete ||
+      !background?.complete ||
+      background.objectCount !== releaseDescriptor.objectCount
+    )
+      throw Error(
+        "Pinned base R2 inventory is incomplete or has an unexpected object count",
+      );
+  }
+  const report = {
+    schemaVersion: 1,
+    complete: true,
+    mode: localOnly
+      ? "snapshot-local"
+      : "snapshot-release-r2-binding-inventory",
+    snapshotId: active.snapshotId,
+    manifestHash: active.manifestHash,
+    geometryObjects: active.geometryInventory.assets.length,
+    verifiedBytes,
+    requestBudget: {
+      publicIntegrityRequests: localOnly ? 0 : 1,
+      publicObjectRequests: 0,
+    },
+    checkedAt: new Date().toISOString(),
+    publicationEvidence:
+      "Immutable content-addressed objects are SHA256 verified by the preceding release hydration; legacy background inventory is retained separately, and pinned building manifests have their own release gate.",
+  };
+  await mkdir(path.dirname(reportPath), { recursive: true });
+  await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
+  console.log(JSON.stringify({ ...report, reportPath }, null, 2));
+  process.exit(0);
+}
 const backgroundTileset = deployment
   ? null
   : JSON.parse(

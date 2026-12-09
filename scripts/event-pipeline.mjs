@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 import {
+  missingCatalogueBaseline,
+  assertCatalogueRecoverySources,
+} from "./lib/event-pipeline/catalogue-recovery.mjs";
+import {
   geometryDependencyClosure,
   stagedBackgroundUris,
 } from "./lib/event-pipeline/geometry-dependencies.mjs";
@@ -1249,6 +1253,14 @@ function start(options) {
   const manifest = { timezone: config.timezone, sources: config.sources };
   if (!manifest.sources.some((source) => source.enabled))
     fail("Pipeline configuration contains no enabled sources");
+  const catalogueRecovery = options["rebuild-missing-catalogue"]
+    ? missingCatalogueBaseline(frontendRoot()).proof
+    : null;
+  // Admit the baseline before creating a run or making any provider requests.
+  const initialApproved = loadCurrentApprovedData(
+    frontendRoot(),
+    catalogueRecovery,
+  );
   const window = singaporeWindow(options.date, config.windowDaysAfterStart);
   const timestamp = new Date()
     .toISOString()
@@ -1303,6 +1315,7 @@ function start(options) {
       createdAt: now,
       updatedAt: now,
       overallStatus: "pending",
+      ...(catalogueRecovery ? { catalogueRecovery } : {}),
       sources: Object.fromEntries(
         manifest.sources.map((source) => [
           source.name,
@@ -1358,8 +1371,7 @@ function start(options) {
         decision: "none",
         reasonCodes: [],
         candidateSnapshotId: runId,
-        activeSnapshotId:
-          loadCurrentApprovedData(frontendRoot()).snapshot?.snapshotId ?? null,
+        activeSnapshotId: initialApproved.snapshot?.snapshotId ?? null,
       },
       finalizedAt: null,
     });
@@ -3022,6 +3034,7 @@ async function normalize(options) {
     )
   )
     fail("Cannot normalize until every source is terminally accounted for");
+  assertCatalogueRecoverySources(state);
   await recoverMissingVenues(options);
   const refreshedState = loadState(options.run);
   const resultPath = join(runDir, "normalization-result.json");
@@ -3049,6 +3062,7 @@ function finalizeDedupCommand(options) {
     fail(
       "Cannot finalize duplicates before every venue resolution is terminal",
     );
+  assertCatalogueRecoverySources(state);
   const eventsPath = join(runDir, "normalized/events.json"),
     envelope = readJson(eventsPath),
     originalEvents = envelope.records;
@@ -3065,7 +3079,7 @@ function finalizeDedupCommand(options) {
   );
   const approved = overriddenLandmarks
     ? null
-    : loadCurrentApprovedData(frontendRoot());
+    : loadCurrentApprovedData(frontendRoot(), state.catalogueRecovery);
   const priorEvents = overriddenLandmarks
     ? overriddenLandmarks.flatMap((landmark) => landmark.events ?? [])
     : [
@@ -5720,7 +5734,7 @@ async function prepareFrontendPlan(runId) {
   const approved =
     currentPois || currentLandmarks
       ? null
-      : loadCurrentApprovedData(frontendRoot());
+      : loadCurrentApprovedData(frontendRoot(), state.catalogueRecovery);
   return prepareFrontendSnapshot({
     runDir,
     state,
@@ -5949,7 +5963,7 @@ function status(options) {
 
 function usage() {
   process.stdout.write(
-    `Usage:\n  npm run event-pipeline -- run [--date YYYY-MM-DD]\n  npm run event-pipeline -- start [--date YYYY-MM-DD]\n  npm run event-pipeline -- resume --run <run-id>\n  npm run event-pipeline -- advance --run <run-id>\n  npm run event-pipeline -- status --run <run-id>\n  npm run event-pipeline -- collect-source --run <run-id> --source <name>\n  npm run event-pipeline -- record-source --run <run-id> --source <name> --result <json>\n  npm run event-pipeline -- recover-missing-venues --run <run-id> [--force]\n  npm run event-pipeline -- normalize --run <run-id>\n  npm run event-pipeline -- record-normalization --run <run-id> --result <json>\n  npm run event-pipeline -- prepare-venues --run <run-id>\n  npm run event-pipeline -- resolve-local --run <run-id>\n  npm run event-pipeline -- finalize-dedup --run <run-id>\n  npm run event-pipeline -- reprocess-unresolved --run <run-id>\n  npm run event-pipeline -- record-venue-recovery --run <run-id> --venue <id> --evidence <json>\n  npm run event-pipeline -- reuse-resolution-cache --run <run-id>\n  npm run event-pipeline -- plan-frontend --run <run-id>\n  npm run event-pipeline -- stage-frontend --run <run-id>\n  npm run event-pipeline -- record-stage --run <run-id> --venue <id> --stage <stage> --result <json>\n  npm run event-pipeline -- verify --run <run-id>\n  npm run event-pipeline -- finalize --run <run-id>\n`,
+    `Usage:\n  npm run event-pipeline -- run [--date YYYY-MM-DD]\n  npm run event-pipeline -- start [--date YYYY-MM-DD] [--rebuild-missing-catalogue]\n  npm run event-pipeline -- resume --run <run-id>\n  npm run event-pipeline -- advance --run <run-id>\n  npm run event-pipeline -- status --run <run-id>\n  npm run event-pipeline -- collect-source --run <run-id> --source <name>\n  npm run event-pipeline -- record-source --run <run-id> --source <name> --result <json>\n  npm run event-pipeline -- recover-missing-venues --run <run-id> [--force]\n  npm run event-pipeline -- normalize --run <run-id>\n  npm run event-pipeline -- record-normalization --run <run-id> --result <json>\n  npm run event-pipeline -- prepare-venues --run <run-id>\n  npm run event-pipeline -- resolve-local --run <run-id>\n  npm run event-pipeline -- finalize-dedup --run <run-id>\n  npm run event-pipeline -- reprocess-unresolved --run <run-id>\n  npm run event-pipeline -- record-venue-recovery --run <run-id> --venue <id> --evidence <json>\n  npm run event-pipeline -- reuse-resolution-cache --run <run-id>\n  npm run event-pipeline -- plan-frontend --run <run-id>\n  npm run event-pipeline -- stage-frontend --run <run-id>\n  npm run event-pipeline -- record-stage --run <run-id> --venue <id> --stage <stage> --result <json>\n  npm run event-pipeline -- verify --run <run-id>\n  npm run event-pipeline -- finalize --run <run-id>\n`,
   );
 }
 

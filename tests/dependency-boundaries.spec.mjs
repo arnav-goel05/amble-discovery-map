@@ -19,6 +19,13 @@ test("untrusted source attribution cannot invoke MapLibre HTML rendering or repl
     "data-map-initialized",
     "true",
   );
+  // The product no longer mounts this retained control. Exercise its security
+  // boundary in isolation rather than restoring the removed production UI.
+  await page.evaluate(async () => {
+    const { addMapGuidanceControls } =
+      await import("/activity-scenes/map-guidance-controls.js");
+    addMapGuidanceControls(window._map);
+  });
   await expect(page.locator(".map-attribution-button")).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => Boolean(window._map?.isStyleLoaded())))

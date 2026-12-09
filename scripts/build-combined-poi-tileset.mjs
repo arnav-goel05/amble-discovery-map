@@ -3,7 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadApprovedSnapshot } from "./lib/approved-snapshot.mjs";
+import { loadApprovedSnapshotPublic } from "./lib/approved-snapshot.mjs";
 import {
   buildSpatialHighlightTileset,
   validateSpatialHighlightTileset,
@@ -157,7 +157,7 @@ export function buildCombinedPoiTileset({
 }
 
 export function loadActivePoiCatalogue(root = ROOT) {
-  const active = loadApprovedSnapshot({ root });
+  const active = loadApprovedSnapshotPublic({ root });
   const pois = readJson(
     path.join(active.directory, active.poisRef),
     `Unable to read ${active.snapshotId} POIs`,

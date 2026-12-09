@@ -26,7 +26,7 @@ test("installed DOMPurify neutralizes template fragments merged inside attached 
       forbidden: shadow.querySelectorAll("object,script").length,
     };
   });
-  expect(result.version).toMatch(/^3\.4\.(?:1[89]|[2-9]\d)$/);
+  expect(result.version).toMatch(/^3\.(?:[5-9]|[1-9]\d)\.\d+$/);
   expect(result.text).not.toContain("${19*23}");
   expect(result.forbidden).toBe(0);
 });
@@ -76,3 +76,24 @@ for (const removedRelationship of ["parent", "sibling"]) {
     expect(result.executions).toBe(0);
   });
 }
+
+// https://github.com/advisories/GHSA-hrxw-jjj6-2g2j
+// Inert arithmetic checks parse stability without a template engine or execution.
+test("installed DOMPurify keeps split template braces inert after nested forms are reparsed", async ({
+  page,
+}) => {
+  await page.goto("/test-harness.html");
+  const result = await page.evaluate(async () => {
+    const { default: purifier } =
+      await import("/node_modules/dompurify/dist/purify.es.mjs");
+    const clean = purifier.sanitize(
+      "<form><div>{</form><form>{19*23}</form>}",
+      { SAFE_FOR_TEMPLATES: true },
+    );
+    const reparsed = document.createElement("div");
+    reparsed.innerHTML = clean;
+    return { text: reparsed.textContent, html: reparsed.innerHTML };
+  });
+  expect(result.text).not.toContain("{{19*23}}");
+  expect(result.html).not.toContain("{{19*23}}");
+});

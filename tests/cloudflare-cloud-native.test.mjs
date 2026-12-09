@@ -99,8 +99,17 @@ test("cloud runtime publishes distinct activities and landmark references", asyn
   const mappedLandmark = landmarks.data.find(
     (landmark) => landmark.activityRefs.length,
   );
-  assert.ok(mappedLandmark);
-  assert.equal("events" in mappedLandmark, false);
+  if (payload.data.counts.mappedActivities > 0) assert.ok(mappedLandmark);
+  for (const landmark of landmarks.data) {
+    assert.equal("events" in landmark, false);
+    for (const activityId of landmark.activityRefs)
+      assert.ok(
+        payload.data.records.some(
+          (activity) => activity.activityId === activityId,
+        ),
+        `Landmark references an unpublished activity: ${activityId}`,
+      );
+  }
 });
 
 test("cloud snapshot tilesets preserve immutable geometry and legacy site-root children", async () => {
