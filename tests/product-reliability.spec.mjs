@@ -256,7 +256,7 @@ test("phone service notices stack without covering detail actions and release th
       import("/activity-scenes/restaurants/restaurant-detail.js"),
     ]);
     const snapshot = createSnapshotStatus();
-    snapshot.update({ state: "stale", fetchedAt: "2026-11-14T15:59:00Z" });
+    snapshot.update({ state: "unavailable" });
     const geometry = createGeometryLoadStatus();
     geometry.update({ failed: true });
     const contextNode = document.createElement("p");

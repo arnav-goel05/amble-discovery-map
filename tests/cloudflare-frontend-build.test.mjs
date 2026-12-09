@@ -36,11 +36,11 @@ const validEntry = [
   'import("./application.js")',
 ].join(";");
 
-test("production build and Worker explicitly enable the guarded voice surface", () => {
+test("production build hides voice controls while preserving the Worker capability", () => {
   const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
   const prepare = packageJson.scripts["cloudflare:prepare"];
   const workerConfig = fs.readFileSync("wrangler.cloud.jsonc", "utf8");
-  assert.match(prepare, /VITE_VOICE_UI_ENABLED=true/u);
+  assert.match(prepare, /VITE_VOICE_UI_ENABLED=false/u);
   assert.match(workerConfig, /"REALTIME_ENABLED"\s*:\s*"true"/u);
 });
 

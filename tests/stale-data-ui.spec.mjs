@@ -13,7 +13,7 @@ for (const [name, size] of [
   ["desktop", { width: 1280, height: 800 }],
   ["mobile", { width: 390, height: 760 }],
 ]) {
-  test(`${name} labels stale snapshot metadata and shows an explicit unavailable state`, async ({
+  test(`${name} hides the stale notice and shows an explicit unavailable state`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
@@ -25,10 +25,8 @@ for (const [name, size] of [
       }),
     );
     const indicator = page.locator("#snapshot-status");
-    await expect(indicator).toBeVisible();
-    await expect(indicator).toContainText("Event information may be outdated");
-    await expect(indicator).toContainText("14 Jul 2026");
-    await expect(indicator).toContainText("Singapore time");
+    await expect(indicator).toBeHidden();
+    await expect(indicator).toHaveAttribute("data-state", "stale");
     await expect(page.locator("#snapshot-status")).toHaveCount(1);
 
     await page.evaluate(() =>
@@ -234,9 +232,10 @@ test("a recovered active snapshot reconciles events in place and later outages p
   await page.evaluate(() =>
     window.dispatchEvent(new CustomEvent("whats-here:snapshot-refresh")),
   );
-  await expect(page.locator("#snapshot-status")).toBeVisible();
-  await expect(page.locator("#snapshot-status")).toContainText(
-    "Event information may be outdated",
+  await expect(page.locator("#snapshot-status")).toBeHidden();
+  await expect(page.locator("#snapshot-status")).toHaveAttribute(
+    "data-state",
+    "stale",
   );
   await expect(page.locator(".landmark-event-pill")).toHaveCount(1);
 });

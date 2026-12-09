@@ -1,4 +1,5 @@
 import "@phosphor-icons/web/bold";
+import { PLAN_UI_ENABLED } from "./plan-feature.js";
 import { projectEventDetails } from "./event-detail-projection.js";
 import { resolveEventDetailSelection } from "./events/event-detail-selection.js";
 import {
@@ -142,7 +143,8 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
   closeButton.type = "button";
   closeButton.title = "Close";
   closeButton.setAttribute("aria-label", "Close event details");
-  headerActions.append(addToPlan, viewEvent, getDirections, closeButton);
+  if (PLAN_UI_ENABLED) headerActions.append(addToPlan);
+  headerActions.append(viewEvent, getDirections, closeButton);
   header.append(backButton, headingGroup, headerActions);
 
   const eventList = makeElement("nav", "landmark-event-panel__events");
@@ -581,6 +583,7 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
     } else if (actionId === "event.closedetail") {
       if (!closePanel(args)) return false;
     } else if (actionId === "event.addtoplan") {
+      if (!PLAN_UI_ENABLED) return false;
       const event = selectedOccurrence();
       if (
         panel.hidden ||

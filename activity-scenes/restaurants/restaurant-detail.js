@@ -1,3 +1,5 @@
+import { PLAN_UI_ENABLED } from "../plan-feature.js";
+
 function element(tag, className, content) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -212,7 +214,8 @@ export function createRestaurantDetail({ dispatchAction = null } = {}) {
     "x",
     "Close restaurant details",
   );
-  actions.append(addToPlan, viewRestaurant, getDirections, closeButton);
+  if (PLAN_UI_ENABLED) actions.append(addToPlan);
+  actions.append(viewRestaurant, getDirections, closeButton);
   header.append(backButton, headingGroup, actions);
   const body = element("div", "restaurant-detail__body");
   root.append(header, body);
@@ -361,6 +364,7 @@ export function createRestaurantDetail({ dispatchAction = null } = {}) {
     if (root.hidden || (args.restaurantId && args.restaurantId !== currentId))
       return false;
     if (actionId === "restaurant.addtoplan") {
+      if (!PLAN_UI_ENABLED) return false;
       if (!activeRestaurant) return false;
       window.dispatchEvent(
         new CustomEvent("whats-here:add-to-plan", {

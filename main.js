@@ -7,7 +7,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 import { addEsplanadePerformanceScene } from "./activity-scenes/esplanade-performance";
 import { addRestaurantExplorer } from "./activity-scenes/restaurant-explorer";
 import { addPlanBuilder } from "./activity-scenes/plan-builder";
-import { addMapGuidanceControls } from "./activity-scenes/map-guidance-controls";
+import { PLAN_UI_ENABLED } from "./activity-scenes/plan-feature.js";
 import { resetSavedMapView } from "./activity-scenes/map-initial-state";
 import { dismissOpenOverlaysFromMapClick } from "./activity-scenes/overlay-coordinator";
 import { createBuildingHighlightLayerManager } from "./map-layers/building-highlight-layers";
@@ -64,7 +64,7 @@ const VOICE_UI_ENABLED = resolveVoiceUiEnabled({
   development: import.meta.env.DEV,
 });
 const RESTAURANT_UI_ENABLED =
-  import.meta.env.VITE_RESTAURANT_UI_ENABLED !== "false";
+  import.meta.env.VITE_RESTAURANT_UI_ENABLED === "true";
 
 function normalizeInjectedActivityFixture(snapshot) {
   const canonical = snapshot.activities?.records ?? snapshot.activities;
@@ -837,12 +837,14 @@ async function bootstrapApplication() {
         const restaurantController = RESTAURANT_UI_ENABLED
           ? addRestaurantExplorer(map)
           : null;
-        const planningController = addPlanBuilder({ map, locationController });
+        const planningController = PLAN_UI_ENABLED
+          ? addPlanBuilder({ map, locationController })
+          : null;
         if (restaurantController) activityScenes.push(restaurantController);
-        activityScenes.push(planningController);
+        if (planningController) activityScenes.push(planningController);
         let applicationControls = null;
         let assistantController = null;
-        let mapGuidanceController = null;
+        const mapGuidanceController = null;
         sharedActionDispatch = createRuntimeActionDispatcher({
           map,
           initialCamera: INITIAL_CAMERA,
@@ -878,18 +880,13 @@ async function bootstrapApplication() {
         restaurantController?.setDirectActionDispatcher?.(
           dispatchRegisteredCapability,
         );
-        planningController.setDirectActionDispatcher?.(
+        planningController?.setDirectActionDispatcher?.(
           dispatchRegisteredCapability,
         );
         applicationControls = createApplicationActionControls({
           dispatch: dispatchRegisteredCapability,
         });
         activityScenes.push(applicationControls);
-        mapGuidanceController = addMapGuidanceControls(map, {
-          onShowTour: () => featureTour.start({ force: true }),
-          executeCapability: dispatchRegisteredCapability,
-        });
-        activityScenes.push(mapGuidanceController);
         assistantController = createAssistantController({
           voiceUiEnabled: VOICE_UI_ENABLED,
           getCandidateEnvelope: () =>
@@ -903,7 +900,7 @@ async function bootstrapApplication() {
                   candidates: [
                     ...(eventSceneController?.getApprovedCandidates?.() || []),
                     ...(restaurantController?.getCandidates?.() || []),
-                    ...(planningController.getApprovedCandidates?.() || []),
+                    ...(planningController?.getApprovedCandidates?.() || []),
                   ],
                 },
                 discoveryAreaAsset,
@@ -915,7 +912,7 @@ async function bootstrapApplication() {
               eventSceneController?.selectCandidate?.(candidateId);
             else if (candidateId.startsWith("restaurant:"))
               restaurantController?.selectCandidate?.(candidateId);
-            else planningController.selectCandidate?.(candidateId);
+            else planningController?.selectCandidate?.(candidateId);
           },
           map,
           areaLayerManager: discoveryAreaLayers,

@@ -13,27 +13,13 @@ export function createSnapshotStatus() {
   message.id = "snapshot-freshness";
   root.appendChild(message);
   const notice = attachMapNotice(root);
-  const update = ({ state, fetchedAt } = {}) => {
+  const update = ({ state } = {}) => {
     root.dataset.state = state || "fresh";
-    root.hidden = !["stale", "unavailable"].includes(state);
+    root.hidden = state !== "unavailable";
     if (state === "unavailable")
       message.textContent =
         "Event information unavailable. Please try again later.";
-    else if (state === "stale") {
-      const updated = new Date(fetchedAt);
-      const lastUpdated =
-        fetchedAt && Number.isFinite(updated.getTime())
-          ? ` Last updated ${new Intl.DateTimeFormat("en-SG", {
-              timeZone: "Asia/Singapore",
-              day: "numeric",
-              month: "short",
-              year: "numeric",
-              hour: "numeric",
-              minute: "2-digit",
-            }).format(updated)} (Singapore time).`
-          : "";
-      message.textContent = `Event information may be outdated.${lastUpdated}`;
-    } else message.textContent = "";
+    else message.textContent = "";
     notice.refresh();
   };
   const api = { root, update, destroy: () => notice.destroy() };

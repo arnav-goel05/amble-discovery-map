@@ -124,7 +124,12 @@ test("dragging, rotating, zooming and returning retain visible loaded buildings"
     await page.evaluate(() => window._map.getCenter().toArray()),
   ).not.toEqual(before.center);
 
-  await page.getByRole("button", { name: "Rotate map", exact: true }).click();
+  await page.evaluate(() => {
+    window._map.easeTo({
+      bearing: window._map.getBearing() + 45,
+      duration: 450,
+    });
+  });
   for (let frame = 0; frame < 12; frame++) {
     await page.evaluate(() => new Promise(requestAnimationFrame));
     await expectContinuous(page);
@@ -135,7 +140,10 @@ test("dragging, rotating, zooming and returning retain visible loaded buildings"
 
   for (const name of ["Zoom in", "Zoom out"]) {
     const zoomBefore = await page.evaluate(() => window._map.getZoom());
-    await page.getByRole("button", { name, exact: true }).click();
+    await page.evaluate((direction) => {
+      if (direction === "Zoom in") window._map.zoomIn({ duration: 300 });
+      else window._map.zoomOut({ duration: 300 });
+    }, name);
     for (let frame = 0; frame < 8; frame++) {
       await page.evaluate(() => new Promise(requestAnimationFrame));
       await expectContinuous(page);
