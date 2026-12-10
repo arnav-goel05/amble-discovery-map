@@ -58,7 +58,7 @@ test("saved-evidence repair expands enumerated dates and enriches approved coars
       kind: "range",
       start: "Sun, 26 Jul 2026",
       end: "Sun, 02 Aug 2026",
-      displayText: "26 Jul & 2 Aug 2026, Sun, 9am",
+      displayText: "26 Jul 2026 9am & 2 Aug 2026 9am",
     },
   });
   const catchEvents = ["2026-07-26", "2026-08-02"].map((day) =>
@@ -154,4 +154,21 @@ test("saved-evidence repair preserves unrelated identity while normalizing its b
   assert.equal(repaired.events[0].schedule.start, "2026-08-08T20:00:00+08:00");
   assert.equal(repaired.events[0].schedule.end, "2026-08-08T20:00:00+08:00");
   assert.equal(repaired.audit.enumeratedActivities, 0);
+});
+
+test("saved-evidence repair does not infer a shared clock or enrich siblings", () => {
+  const source = event({ id: "SISTIC:ambiguous", source: "SISTIC", venue: "Museum", schedule: {
+    kind: "range", start: "2026-07-26", end: "2026-08-02",
+    displayText: "26 Jul & 2 Aug 2026, Sun, 9am",
+  } });
+  const sibling = event({ id: "Catch:date", source: "Catch.sg", venue: "Museum", schedule: {
+    kind: "selectable", start: "2026-07-26", end: "2026-07-26", displayText: "26 Jul 2026",
+  } });
+  const result = repairScheduleEvents({ events: [source, sibling], previousActivities: [
+    { activityId: "activity:ambiguous", occurrenceIds: [source.id, sibling.id] },
+  ] });
+  assert.equal(result.audit.enumeratedActivities, 0);
+  assert.equal(result.audit.coarseOccurrencesEnriched, 0);
+  assert.equal(result.events.length, 2);
+  assert.ok(result.events.every(({ schedule }) => schedule.startPrecision !== "time"));
 });

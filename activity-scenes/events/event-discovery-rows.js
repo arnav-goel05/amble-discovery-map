@@ -1,5 +1,6 @@
 import {
   sessionDateLabel,
+  sessionTimeLabel,
   sessionWindow,
   summarizeSessions,
 } from "./event-session-projection.js";
@@ -35,27 +36,10 @@ function rowStart(session) {
   return date.getTime() - 8 * 60 * 60 * 1000;
 }
 
-const startTime = new Intl.DateTimeFormat("en-SG", {
-  hour: "numeric",
-  minute: "2-digit",
-  hour12: true,
-  timeZone: "Asia/Singapore",
-});
-
 function rowSchedule(session) {
   const date = sessionDateLabel(session);
-  const { start, kind } = sessionWindow(session);
-  if (kind !== "exact" || !Number.isFinite(start)) return date;
-  const approvedLabel = session.schedule?.displayText;
-  if (
-    /\b\d{1,2}(?::\d{2}\b|[.:]\d{2}\s*[ap]m\b|\s*[ap]m\b)/i.test(
-      approvedLabel ?? "",
-    )
-  )
-    return approvedLabel;
-  // The catalogue also uses Singapore midnight for date-only records.
-  if ((start + 8 * 60 * 60 * 1000) % 86_400_000 === 0) return date;
-  return `${date} · ${startTime.format(start)}`;
+  const time = sessionTimeLabel(session);
+  return time ? `${date} · ${time}` : date;
 }
 
 export function hasDiscoveryMapTarget(event) {
@@ -71,11 +55,7 @@ export function hasDiscoveryMapTarget(event) {
 export function discoveryRows(occurrences, { includeOffMap = false } = {}) {
   return occurrences
     .flatMap((event) => {
-      if (
-        !hasDiscoveryMapTarget(event) &&
-        !(includeOffMap && event.publicPlacement === "off_map")
-      )
-        return [];
+      if (!hasDiscoveryMapTarget(event)) return [];
       const matchingIds = new Set(event.matchingSessionIds);
       const sessions = event.sessions
         .filter(({ sessionId }) => matchingIds.has(sessionId))

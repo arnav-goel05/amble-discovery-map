@@ -476,3 +476,40 @@ test("drawn coarse background coverage allows finer requests to finish after ent
   traversal.selectedTiles = [];
   assert.equal(backgroundStatus(), "loading");
 });
+
+test("revealed background can enter during refinement only with current drawn coverage", () => {
+  const viewport = { id: "map", equals: (candidate) => candidate === viewport };
+  const visibleTile = (id) => ({
+    id,
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: true,
+    content: {},
+  });
+  const drawn = visibleTile("drawn");
+  const refining = visibleTile("refining");
+  const tileset = {
+    frameNumber: 1,
+    lastUpdatedVieports: [viewport],
+    frameStateData: { map: { selectedTiles: [drawn, refining] } },
+  };
+  const capture = {
+    viewport,
+    frame: new Set(),
+    errors: new WeakSet(),
+    pending: new Set(),
+  };
+  const failures = { metadata: false, tiles: new Set() };
+  const status = (allowDrawnCoverage) =>
+    initialLayerStatus(tileset, capture, failures, true, allowDrawnCoverage)
+      .status;
+
+  assert.equal(status(true), "loading");
+  capture.frame.add(drawn);
+  assert.equal(status(false), "loading");
+  assert.equal(status(true), "ready");
+  failures.tiles.add(refining);
+  assert.equal(status(true), "failed");
+  failures.tiles.clear();
+  failures.metadata = true;
+  assert.equal(status(true), "failed");
+});

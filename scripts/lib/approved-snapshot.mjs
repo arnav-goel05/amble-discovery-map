@@ -350,7 +350,7 @@ function readApprovedSnapshot({
       ),
       { baseReleaseId: baseBuildingRelease.releaseId },
     );
-  const stale = new Date(now) > new Date(manifest.staleAfter);
+  const stale = manifest.freshness === "potentially_outdated" || new Date(now) > new Date(manifest.staleAfter);
   const publicBase = `/api/snapshot/assets/${encodeURIComponent(snapshotId)}/`;
   const active = {
     ...manifest,

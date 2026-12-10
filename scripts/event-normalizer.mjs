@@ -111,8 +111,14 @@ export function buildActivityHierarchy(input = {}) {
           address: venue.address ?? null,
           postalCode: venue.postalCode ?? null,
           unit: venue.unit ?? null,
-          publicPlacement: subtype ? "off_map" : "none",
-          mappingStatus: subtype ? "not_required" : "pending_review",
+          publicPlacement:
+            subtype === "broad_area" || subtype === "geometry_unavailable"
+              ? "off_map"
+              : "none",
+          mappingStatus:
+            subtype === "broad_area" || subtype === "geometry_unavailable"
+              ? "not_required"
+              : "pending_review",
           offMapSubtype: subtype,
           approvedLocationId: venue.approvedLocationId ?? null,
         };
@@ -227,8 +233,29 @@ export function migrateNormalizedArtifactV2(artifact) {
 }
 
 function sourceOccurrenceId(record, performance, index) {
-  if (performance.startDateTime)
-    return `${record.sourceId}#${performance.startDateTime}`;
+  const providerId =
+    performance.sourceOccurrenceId ?? performance.sourceSessionId;
+  if (typeof providerId === "string" && providerId.trim()) {
+    // Providers sometimes reuse a session identifier for simultaneous
+    // activations at different venues. Scope it consistently, even when only
+    // one activation appears in a later capture.
+    const venue = normalizeText(performance.venue ?? record.venue ?? "");
+    return `${record.sourceId}#provider-${providerId.trim()}${venue ? `#venue-${sha(venue).slice(0, 12)}` : ""}`;
+  }
+  if (performance.startDateTime) {
+    const base = `${record.sourceId}#${performance.startDateTime}`;
+    // A timestamp identifies a showing only within a venue. This must not
+    // depend on which siblings happen to be present in this capture.
+    const venue = normalizeText(performance.venue ?? record.venue ?? "");
+    const scoped = venue ? `${base}#venue-${sha(venue).slice(0, 12)}` : base;
+    const detail = [
+      performance.endDateTime ?? null,
+      performance.detailUrl ?? performance.officialUrl ?? null,
+    ];
+    return detail.some(Boolean)
+      ? `${scoped}#detail-${sha(JSON.stringify(detail)).slice(0, 12)}`
+      : scoped;
+  }
   const dateText = performance.dateText ?? record.dateText;
   const parsed = parseBoundary(String(dateText ?? "").split(/\s+to\s+/i)[0]);
   const date =
@@ -240,15 +267,23 @@ function sourceOccurrenceId(record, performance, index) {
           month: "2-digit",
           day: "2-digit",
         }).format(new Date(parsed));
-  return date
-    ? `${record.sourceId}#${date}#${index + 1}`
-    : `${record.sourceId}#${index + 1}`;
+  const discriminator = sha(
+    JSON.stringify({
+      date: date ?? normalizeText(dateText ?? ""),
+      time: normalizeText(performance.timeText ?? record.timeText ?? ""),
+      venue: normalizeText(performance.venue ?? record.venue ?? ""),
+      schedule: performance.schedule ?? null,
+      end: performance.endDateTime ?? null,
+      detailUrl: performance.detailUrl ?? performance.officialUrl ?? null,
+    }),
+  ).slice(0, 16);
+  return `${record.sourceId}#${date ? `${date}#` : ""}occ-${discriminator}`;
 }
 
 const qualifiedOccurrenceId = (sourceName, sourceId) =>
   `${sourceName}:${sourceId}`;
 
-function visibleContentHash(event) {
+export function visibleContentHash(event) {
   return sha(
     JSON.stringify({
       title: event.title,
@@ -361,6 +396,18 @@ function canonicalEvent(sourceName, recordRef, record, performance, index) {
     sourceName,
     sourceEventId: sourceId,
     sourceOccurrenceIds: [occurrenceId],
+    stableSourceOccurrenceIds:
+      performance.sourceOccurrenceId || performance.sourceSessionId
+        ? [
+            ...new Set([
+              occurrenceId,
+              qualifiedOccurrenceId(
+                sourceName,
+                `${record.sourceId}#provider-${String(performance.sourceOccurrenceId ?? performance.sourceSessionId).trim()}`,
+              ),
+            ]),
+          ]
+        : [],
     title:
       typeof (performance.title ?? record.title) === "string"
         ? (performance.title ?? record.title).trim()
@@ -400,10 +447,20 @@ function canonicalEvent(sourceName, recordRef, record, performance, index) {
       : null,
     category: record.category ?? null,
     price: record.price ?? null,
-    description: record.description ?? null,
+    description: performance.description ?? record.description ?? null,
     organizer: record.organizer ?? null,
-    officialUrl: record.officialUrl ?? record.detailUrl ?? null,
-    eventUrl: record.officialUrl ?? record.detailUrl ?? null,
+    officialUrl:
+      performance.officialUrl ??
+      performance.detailUrl ??
+      record.officialUrl ??
+      record.detailUrl ??
+      null,
+    eventUrl:
+      performance.officialUrl ??
+      performance.detailUrl ??
+      record.officialUrl ??
+      record.detailUrl ??
+      null,
     fieldCompleteness: record.fieldCompleteness ?? null,
     extractionContractVersion: record.extractionContractVersion ?? null,
     isOnline: record.mode === "online",
@@ -426,7 +483,9 @@ function canonicalEvent(sourceName, recordRef, record, performance, index) {
         (item) => item.publicPlacement === "off_map",
       )?.offMapSubtype ?? null,
     publicPlacement:
-      record.publicPlacement ??
+      (["secret_tba", "mobile_route"].includes(record.offMapSubtype)
+        ? null
+        : record.publicPlacement) ??
       (hierarchy.venueOccurrences.some(
         (item) => item.publicPlacement === "off_map",
       )
@@ -434,14 +493,15 @@ function canonicalEvent(sourceName, recordRef, record, performance, index) {
         : "none"),
     mappingStatus:
       record.mappingStatus ??
-      (hierarchy.venueOccurrences.some(
+      (!venue ||
+      hierarchy.venueOccurrences.some(
         (item) => item.mappingStatus === "pending_review",
       )
         ? "pending_review"
         : "not_required"),
     lifecycleState:
       record.lifecycleState ??
-      (schedule.kind === "unverified" ? "held" : "active"),
+      (!venue || schedule.kind === "unverified" ? "held" : "active"),
     freshness: "current",
     fieldFreshness: {
       title: "current",
@@ -453,19 +513,101 @@ function canonicalEvent(sourceName, recordRef, record, performance, index) {
       (record.recordType === "discovery" ? [record.discoveryRecordId] : []),
     evidenceLevel: record.evidenceLevel ?? "direct",
     primaryEvidenceId: record.primaryEvidenceId ?? occurrenceId,
-    sourceContributions: record.sourceContributions ?? [
-      {
-        sourceRecordId: occurrenceId,
-        freshness: "current",
-        fields: ["title", "schedule", "location"],
-      },
-    ],
+    sourceContributions: (
+      record.sourceContributions ?? [
+        {
+          sourceRecordId: occurrenceId,
+          freshness: "current",
+          fields: ["title", "schedule", "location"],
+          fieldValues: {
+            title:
+              typeof (performance.title ?? record.title) === "string"
+                ? (performance.title ?? record.title).trim()
+                : "",
+            description: performance.description ?? record.description ?? null,
+            category: record.category ?? null,
+            price: record.price ?? null,
+            organizer: record.organizer ?? null,
+            location: { venue, venueName: venue, address },
+            occurrence: {
+              startsAt,
+              endsAt,
+              startDateTime: startsAt,
+              endDateTime: endsAt,
+              dateText: performance.dateText ?? record.dateText ?? null,
+              timeText: performance.timeText ?? record.timeText ?? null,
+              allDay: /^full day$/i.test(
+                performance.timeText ?? record.timeText ?? "",
+              ),
+              schedule,
+            },
+            sessions: hierarchy.sessions,
+            venueOccurrences: hierarchy.venueOccurrences,
+          },
+        },
+      ]
+    ).map((contribution) => {
+      // The input record is one source's observation. Do not attribute its
+      // values to contributions from a different source or to unspecified
+      // fields in an editorial observation.
+      if (
+        (contribution.sourceName && contribution.sourceName !== sourceName) ||
+        (!contribution.sourceName &&
+          (record.sourceContributions?.length ?? 1) > 1)
+      )
+        return contribution;
+      const fields = new Set(contribution.fields ?? []);
+      const values = { ...(contribution.fieldValues ?? {}) };
+      if (fields.has("title"))
+        values.title ??=
+          typeof (performance.title ?? record.title) === "string"
+            ? (performance.title ?? record.title).trim()
+            : "";
+      for (const field of ["description", "category", "price", "organizer"])
+        if (fields.has(field))
+          values[field] ??=
+            (field === "description" ? performance.description : undefined) ??
+            record[field] ??
+            null;
+      if (fields.has("location")) {
+        values.location ??= { venue, venueName: venue, address };
+        values.venueOccurrences ??= hierarchy.venueOccurrences;
+      }
+      if (fields.has("schedule")) {
+        values.occurrence ??= {
+          startsAt,
+          endsAt,
+          startDateTime: startsAt,
+          endDateTime: endsAt,
+          dateText: performance.dateText ?? record.dateText ?? null,
+          timeText: performance.timeText ?? record.timeText ?? null,
+          allDay: /^full day$/i.test(
+            performance.timeText ?? record.timeText ?? "",
+          ),
+          schedule,
+        };
+        values.sessions ??= hierarchy.sessions;
+      }
+      return { ...contribution, fieldValues: values };
+    }),
     sources: [
       {
         source: sourceName,
         sourceId,
-        sourceUrl: record.detailUrl ?? null,
-        ...(record.verifiedEventUrl ? { verifiedEventUrl: record.verifiedEventUrl } : {}),
+        sourceUrl:
+          performance.officialUrl ??
+          performance.detailUrl ??
+          record.detailUrl ??
+          null,
+        ...((performance.verifiedEventUrl ??
+        (performance.detailUrl || performance.officialUrl
+          ? null
+          : record.verifiedEventUrl))
+          ? {
+              verifiedEventUrl:
+                performance.verifiedEventUrl ?? record.verifiedEventUrl,
+            }
+          : {}),
         recordRef,
         authorityRefs: record.authorityRefs ?? [],
       },
@@ -515,28 +657,56 @@ function exclusionReason(record, event, recordType, asOf) {
     { ...record, ...event, schedule: event.schedule },
     { asOf },
   );
-  return record.reasonCode ??
+  const priorReason = [
+    "secret_tba",
+    "mobile_route",
+    "missing_venue",
+    "structural_venue_label",
+  ].includes(record.reasonCode)
+    ? null
+    : record.reasonCode;
+  return (
+    priorReason ??
     normalizationReason(record, event) ??
-    (recordType === "membership_offer" ? "membership_offer"
-      : !event.title ? "missing_title"
-      : record.mode === "online" ? "online"
-      : !event.venue ? (event.locationEvidenceIssue ? "structural_venue_label" : "missing_venue")
-      : !policy.eligible ? policy.reasonCode : null);
+    (recordType === "membership_offer"
+      ? "membership_offer"
+      : !event.title
+        ? "missing_title"
+        : record.mode === "online"
+          ? "online"
+          : !policy.eligible
+            ? policy.reasonCode
+            : null)
+  );
 }
 
 export function assessDirectSourceRecord(sourceName, record, asOf) {
   const event = canonicalEvent(sourceName, null, record, record, 0);
-  const reason = exclusionReason(record, event, record.recordType ?? "event", asOf);
+  const reason = exclusionReason(
+    record,
+    event,
+    record.recordType ?? "event",
+    asOf,
+  );
   if (reason) return { outcome: "excluded", reason };
   const assessment = assessEventDateQuality(event, { asOf });
   return assessment.status === "questionable"
-    ? { outcome: "date_review", reasons: assessment.reasons.map(({ code }) => code) }
+    ? {
+        outcome: "date_review",
+        reasons: assessment.reasons.map(({ code }) => code),
+      }
     : { outcome: "eligible" };
 }
 
-function sameEvent(a, b) {
+function sameEvent(a, b, eligible) {
   const ai = interval(a),
     bi = interval(b);
+  const sameProviderOccurrence =
+    a.stableSourceOccurrenceIds?.length &&
+    b.stableSourceOccurrenceIds?.length &&
+    a.stableSourceOccurrenceIds.some((id) =>
+      b.stableSourceOccurrenceIds.includes(id),
+    );
   const sameSingaporeDay =
     String(a.startsAt ?? a.dateText ?? "").slice(0, 10) ===
     String(b.startsAt ?? b.dateText ?? "").slice(0, 10);
@@ -545,16 +715,77 @@ function sameEvent(a, b) {
     b.allDay ||
     [a, b].some(
       (event) =>
+        event.schedule?.startPrecision !== "time" &&
         !event.timeText &&
         /^\d{4}-\d{2}-\d{2}(?:T00:00:00\+08:00)?$/.test(
           String(event.startsAt ?? event.dateText ?? ""),
         ),
     );
+  // A day-wide observation can describe multiple sessions. Only attach it
+  // to a timed occurrence when the source establishes a relationship and
+  // there is at most one concrete schedule in that relationship.
+  const related = (x, y) =>
+    x.parentListingId === y.parentListingId ||
+    Boolean(x.eventUrl && y.eventUrl && x.eventUrl === y.eventUrl);
+  const relatedTimedSchedules = new Set(
+    (coarseDayEvidence && related(a, b) && !sameProviderOccurrence
+      ? eligible
+      : []
+    )
+      .filter(
+        (event) =>
+          event.sourceName === a.sourceName &&
+          related(a, event) &&
+          related(b, event) &&
+          normalizeText(event.title) === normalizeText(a.title) &&
+          normalizeText(event.venue) === normalizeText(a.venue) &&
+          String(event.startsAt ?? event.dateText ?? "").slice(0, 10) ===
+            String(a.startsAt ?? a.dateText ?? "").slice(0, 10) &&
+          schedulePrecision(event) >= 4,
+      )
+      .map((event) =>
+        JSON.stringify([event.startsAt, event.endsAt, event.timeText]),
+      ),
+  );
+  const safeCoarseMatch =
+    coarseDayEvidence &&
+    (sameProviderOccurrence ||
+      (related(a, b) && relatedTimedSchedules.size <= 1));
   return (
+    (!coarseDayEvidence || safeCoarseMatch) &&
     normalizeText(a.title) === normalizeText(b.title) &&
     normalizeText(a.venue) === normalizeText(b.venue) &&
     ai &&
     bi &&
+    !(
+      a.stableSourceOccurrenceIds?.length &&
+      b.stableSourceOccurrenceIds?.length &&
+      !a.stableSourceOccurrenceIds.some((id) =>
+        b.stableSourceOccurrenceIds.includes(id),
+      )
+    ) &&
+    !(a.endsAt && b.endsAt && a.endsAt !== b.endsAt && !coarseDayEvidence) &&
+    !(
+      a.eventUrl &&
+      b.eventUrl &&
+      a.eventUrl !== b.eventUrl &&
+      a.parentListingId === b.parentListingId &&
+      !sameProviderOccurrence
+    ) &&
+    // Two concrete performances from the same source are siblings when
+    // their starts or stated times differ, even if their intervals overlap.
+    !(
+      a.startsAt &&
+      b.startsAt &&
+      a.startsAt !== b.startsAt &&
+      !coarseDayEvidence
+    ) &&
+    !(
+      a.timeText &&
+      b.timeText &&
+      !coarseDayEvidence &&
+      normalizeText(a.timeText) !== normalizeText(b.timeText)
+    ) &&
     ((ai.start <= bi.end && bi.start <= ai.end) ||
       (coarseDayEvidence && sameSingaporeDay))
   );
@@ -563,8 +794,10 @@ function sameEvent(a, b) {
 function schedulePrecision(event) {
   const explicitClock =
     !event.allDay &&
-    (/\b\d{1,2}(?::\d{2})\b/.test(event.timeText ?? "") ||
-      /T(?!00:00:00)\d{2}:\d{2}/.test(event.startsAt ?? ""));
+    (event.schedule?.startPrecision === "time" ||
+      (event.schedule?.startPrecision !== "date" &&
+        (/\b\d{1,2}(?::\d{2})\b/.test(event.timeText ?? "") ||
+          /T\d{2}:\d{2}/.test(event.startsAt ?? ""))));
   return (
     Number(explicitClock) * 4 +
     Number(Boolean(event.startsAt)) * 2 +
@@ -573,13 +806,18 @@ function schedulePrecision(event) {
 }
 
 function mergedId(sources) {
-  const identity = sources
-    .map(({ source, sourceId }) => ({ source, sourceId }))
-    .sort(
-      (a, b) =>
-        codePointCompare(a.source, b.source) ||
-        codePointCompare(a.sourceId, b.sourceId),
-    );
+  const identity = [
+    ...new Map(
+      sources.map(({ source, sourceId }) => [
+        `${source}\0${sourceId}`,
+        { source, sourceId },
+      ]),
+    ).values(),
+  ].sort(
+    (a, b) =>
+      codePointCompare(a.source, b.source) ||
+      codePointCompare(a.sourceId, b.sourceId),
+  );
   return `merged:${sha(JSON.stringify(identity))}`;
 }
 
@@ -751,7 +989,12 @@ export function normalizeRun({
             occurrenceIndex: performanceIndex,
             ...event.locationEvidenceIssue,
           });
-        const reasonCode = exclusionReason(effectiveRecord, event, recordType, run.window.start);
+        const reasonCode = exclusionReason(
+          { ...effectiveRecord, ...performance },
+          event,
+          recordType,
+          run.window.start,
+        );
         if (reasonCode) {
           sourceAccounting[sourceName].excludedOccurrences += 1;
           excluded.push({
@@ -761,6 +1004,15 @@ export function normalizeRun({
             event,
           });
         } else {
+          if (!event.venue && !event.address)
+            diagnostics.push({
+              stage: "normalization",
+              sourceName,
+              sourceRecordRef: recordRef,
+              occurrenceIndex: performanceIndex,
+              reasonCode: "missing_venue",
+              action: "eligible_for_venue_research",
+            });
           let dateAssessment;
           try {
             dateAssessment = assessDateQuality(event, {
@@ -802,7 +1054,7 @@ export function normalizeRun({
     const existing = events.find(
       (event) =>
         event.sourceName === candidate.sourceName &&
-        sameEvent(event, candidate),
+        sameEvent(event, candidate, eligible),
     );
     if (!existing) {
       candidate.mergedEventId = mergedId(candidate.sources);
@@ -817,10 +1069,28 @@ export function normalizeRun({
       });
       continue;
     }
-    const combinedSources = [...existing.sources, ...candidate.sources];
+    sourceAccounting[candidate.sourceName].duplicateCollapsed += 1;
+    const combinedSources = [
+      ...new Map(
+        [...existing.sources, ...candidate.sources].map((source) => [
+          JSON.stringify([
+            source.source,
+            source.sourceId,
+            source.sourceUrl,
+            source.verifiedEventUrl,
+            source.recordRef,
+          ]),
+          source,
+        ]),
+      ).values(),
+    ];
     const combinedOccurrenceIds = [
       ...existing.sourceOccurrenceIds,
       ...candidate.sourceOccurrenceIds,
+    ];
+    const combinedStableOccurrenceIds = [
+      ...(existing.stableSourceOccurrenceIds ?? []),
+      ...(candidate.stableSourceOccurrenceIds ?? []),
     ];
     const combinedProvenanceRefs = [
       ...existing.provenanceRefs,
@@ -830,6 +1100,10 @@ export function normalizeRun({
       ...(existing.sourceParentActivities ?? []),
       ...(candidate.sourceParentActivities ?? []),
     ];
+    const combinedContributions = [
+      ...existing.sourceContributions,
+      ...candidate.sourceContributions,
+    ];
     const previousMergedEventId = existing.mergedEventId;
     const retained =
       schedulePrecision(candidate) > schedulePrecision(existing)
@@ -837,8 +1111,12 @@ export function normalizeRun({
         : existing;
     retained.sources = combinedSources;
     retained.sourceOccurrenceIds = combinedOccurrenceIds;
+    retained.stableSourceOccurrenceIds = [
+      ...new Set(combinedStableOccurrenceIds),
+    ];
     retained.provenanceRefs = combinedProvenanceRefs;
     retained.sourceParentActivities = combinedParentActivities;
+    retained.sourceContributions = combinedContributions;
     retained.mergedEventId = mergedId(combinedSources);
     decisions.push({
       inputIds: [previousMergedEventId, ...candidate.sourceOccurrenceIds],
@@ -863,9 +1141,13 @@ export function normalizeRun({
         sourceOrder.get(a.source) - sourceOrder.get(b.source) ||
         codePointCompare(a.sourceId, b.sourceId),
     );
-    event.sourceOccurrenceIds = event.sources.map((source) =>
-      qualifiedOccurrenceId(source.source, source.sourceId),
-    );
+    event.sourceOccurrenceIds = [
+      ...new Set(
+        event.sources.map((source) =>
+          qualifiedOccurrenceId(source.source, source.sourceId),
+        ),
+      ),
+    ];
     event.provenanceRefs = [
       ...new Set([
         ...event.sources.map((source) => source.recordRef),
@@ -891,19 +1173,17 @@ export function normalizeRun({
     );
     event.mergedEventId = mergedId(event.sources);
     event.eventUrl =
-      event.sources.map((source) => source.verifiedEventUrl ?? source.sourceUrl).find((url) => {
-        try {
-          return ["http:", "https:"].includes(
-            new URL(url).protocol,
-          );
-        } catch {
-          return false;
-        }
-      }) ?? null;
+      event.sources
+        .map((source) => source.verifiedEventUrl ?? source.sourceUrl)
+        .find((url) => {
+          try {
+            return ["http:", "https:"].includes(new URL(url).protocol);
+          } catch {
+            return false;
+          }
+        }) ?? null;
     event.officialUrl = event.eventUrl;
     sourceAccounting[event.sources[0].source].acceptedPrimary += 1;
-    for (const duplicate of event.sources.slice(1))
-      sourceAccounting[duplicate.source].duplicateCollapsed += 1;
   }
 
   const venues = new Map(),

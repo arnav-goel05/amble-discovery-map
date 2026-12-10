@@ -109,15 +109,27 @@ function validCalendarDate(year, month, day) {
   );
 }
 
-function parseClock(value) {
+export function parseClock(value) {
   if (typeof value !== "string") return null;
-  const match = value.match(/\b(\d{1,2})(?:(?::|\.)(\d{2}))?\s*(am|pm)\b/i);
+  // A clock before a shared meridiem is ambiguous (7–8 pm may span AM/PM).
+  if (
+    /\b\d{1,2}(?:(?::|\.)\d{2})?\s*[-–—]\s*\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)\b/i.test(
+      value,
+    )
+  )
+    return null;
+  const match = value.match(
+    /(?<![\d:.])(\d{1,2})(?:(?::|\.)(\d{2}))?\s*(am|pm)\b|(?<![\d:.])(\d{1,2}):(\d{2})(?![\d:.])/i,
+  );
   if (!match) return null;
-  let hour = Number(match[1]);
-  const minute = Number(match[2] ?? 0);
-  if (hour < 1 || hour > 12 || minute > 59) return null;
-  if (hour === 12) hour = 0;
-  if (match[3].toLowerCase() === "pm") hour += 12;
+  let hour = Number(match[1] ?? match[4]);
+  const minute = Number(match[2] ?? match[5] ?? 0);
+  if (minute > 59) return null;
+  if (match[3]) {
+    if (hour < 1 || hour > 12) return null;
+    if (hour === 12) hour = 0;
+    if (match[3].toLowerCase() === "pm") hour += 12;
+  } else if (hour > 23) return null;
   return `${pad(hour)}:${pad(minute)}`;
 }
 
@@ -135,32 +147,27 @@ function dateMatches(text) {
     raw: match[0],
   }));
 
-  // Handles source forms such as "Thu & Sun, 27 & 30 Aug 2026".
-  const shared = new RegExp(
-    `\\b(\\d{1,2})\\s*&\\s*(\\d{1,2})\\s+(${MONTH_PATTERN})\\s+(\\d{4})\\b`,
-    "i",
-  ).exec(text);
-  if (shared) {
-    const secondIndex = (shared.index ?? 0) + shared[0].lastIndexOf(shared[2]);
-    const month = MONTHS.get(shared[3].toLowerCase());
-    matches.push(
-      {
-        day: Number(shared[1]),
+  // A trailing month and year can qualify any number of explicitly listed days.
+  const sharedPattern = new RegExp(
+    `(?<![\\d:.])\\b((?:\\d{1,2}\\s*(?:,|&|and)\\s*)+\\d{1,2})\\s+(${MONTH_PATTERN})\\s+(\\d{4})\\b`,
+    "gi",
+  );
+  for (const shared of text.matchAll(sharedPattern)) {
+    const month = MONTHS.get(shared[2].toLowerCase());
+    for (const day of shared[1].matchAll(/\d{1,2}/g)) {
+      const index = shared.index + day.index;
+      const last = day.index + day[0].length === shared[1].length;
+      matches.push({
+        day: Number(day[0]),
         month,
-        year: Number(shared[4]),
-        index: shared.index ?? 0,
-        endIndex: secondIndex,
-        raw: shared[1],
-      },
-      {
-        day: Number(shared[2]),
-        month,
-        year: Number(shared[4]),
-        index: secondIndex,
-        endIndex: (shared.index ?? 0) + shared[0].length,
-        raw: `${shared[2]} ${shared[3]} ${shared[4]}`,
-      },
-    );
+        year: Number(shared[3]),
+        index,
+        endIndex: last
+          ? shared.index + shared[0].length
+          : index + day[0].length,
+        raw: last ? `${day[0]} ${shared[2]} ${shared[3]}` : day[0],
+      });
+    }
   }
 
   return [
@@ -177,50 +184,128 @@ export function parseEnumeratedSchedule(displayText) {
     typeof displayText === "string"
       ? displayText.replace(/\s+/g, " ").trim()
       : "";
-  const rangeConnector = /\s[-–—]\s|\b(?:to|until|through)\b/i.test(text);
+  // Shorthand ranges are bounds, not evidence of individual performances.
+  if (
+    new RegExp(
+      `\\b\\d{1,2}\\s*(?:[-–—]|to|until|through)\\s*\\d{1,2}\\s+(?:${MONTH_PATTERN})\\s+\\d{4}\\b`,
+      "i",
+    ).test(text)
+  )
+    return { performances: [], reasonCode: "date_range" };
   const years = text.match(/\b20\d{2}\b/g) ?? [];
-  const timedClauses =
-    text.match(/\b\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)\b/gi) ?? [];
-  const enumerationEvidence = text.includes("&") || years.length >= 2;
-  if (!text || rangeConnector || !enumerationEvidence)
+  const enumerationEvidence =
+    text.includes("&") || /\band\b/i.test(text) || years.length >= 2 ||
+    new RegExp(`\\b\\d{1,2}\\s*,\\s*\\d{1,2}(?:\\s*,\\s*\\d{1,2})*\\s+(?:${MONTH_PATTERN})\\s+\\d{4}\\b`, "i").test(text);
+  if (!text || !enumerationEvidence)
     return { performances: [], reasonCode: "not_enumerated" };
 
   const matches = dateMatches(text);
   if (matches.length < 2)
     return { performances: [], reasonCode: "enumeration_not_parsed" };
+  // Date ranges are not enumerated sessions; clock ranges within a date are.
+  if (
+    matches
+      .slice(0, -1)
+      .some((item, index) =>
+        /^\s*(?:,?\s*\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm|:\d{2}))?\s*(?:[-–—]|to|until|through)\s*$/i.test(
+          text.slice(item.endIndex, matches[index + 1].index),
+        ),
+      )
+  )
+    return { performances: [], reasonCode: "date_range" };
   const globalYear = matches.findLast((item) => item.year)?.year;
   if (!globalYear)
     return { performances: [], reasonCode: "enumeration_missing_year" };
-  for (let index = matches.length - 1; index >= 0; index -= 1)
-    matches[index].year ??= matches[index + 1]?.year ?? globalYear;
+  for (let index = matches.length - 1; index >= 0; index -= 1) {
+    if (matches[index].year == null) {
+      const next = matches[index + 1];
+      matches[index].year = next
+        ? next.year - (matches[index].month > next.month ? 1 : 0)
+        : globalYear;
+    }
+  }
 
-  const globalClock = parseClock(text);
-  const performances = matches.map((item, index) => {
-    const next = matches[index + 1];
-    const localText = text.slice(item.endIndex, next?.index ?? text.length);
-    const clock = parseClock(localText) ?? globalClock ?? "00:00";
+  // Bind each explicit clock or fully specified range to its preceding date.
+  // Do not infer a meridiem for either side of a partially specified range.
+  const clockToken =
+    "(?:\\d{1,2}(?:(?::|\\.)\\d{2})?\\s*(?:am|pm)|\\d{1,2}:\\d{2})";
+  const tokenPattern = new RegExp(
+    `\\b${clockToken}\\b(?:\\s*(?:[-–—]|to)\\s*\\b${clockToken}\\b)?`,
+    "gi",
+  );
+  const ambiguousRange =
+    /\b(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:[-–—]|to)\s*\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)|\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)\s*(?:[-–—]|to)\s*\d{1,2}(?![\d:.]|\s*(?:am|pm)\b))\b/gi;
+  const clauses = matches.map((item, index) =>
+    text.slice(item.endIndex, matches[index + 1]?.index ?? text.length),
+  );
+  // A clock-shaped token that cannot be interpreted must not silently turn
+  // into a date-only session (or leave another clock in its range intact).
+  const clockCandidates = /\b\d+(?:(?::|\.)\d+)?\s*(?:am|pm)\b|\b\d+:\d+\b/gi;
+  if (clauses.some((clause) =>
+    [...clause.matchAll(clockCandidates)].some(([token]) =>
+      !/^(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})$/i.test(token) || !parseClock(token)),
+  )) return { performances: [], reasonCode: "enumeration_invalid_time" };
+  const readTimes = (clause) => {
+    const safe = clause.replace(ambiguousRange, (value) =>
+      " ".repeat(value.length),
+    );
+    return [...safe.matchAll(tokenPattern)]
+      .map(([raw]) => {
+        const parts = raw.split(/\s*(?:[-–—]|\bto\b)\s*/i);
+        const start = parseClock(parts[0]);
+        const end = parts.length === 2 ? parseClock(parts[1]) : null;
+        return start && (parts.length === 1 || end) ? { start, end } : null;
+      })
+      .filter(Boolean);
+  };
+  const times = clauses.map(readTimes);
+  // A trailing clock after a shorthand date list does not say which dates it
+  // belongs to. Keep the dates, but send the association for review.
+  const hasAmbiguousRange = clauses.map((clause) => {
+    ambiguousRange.lastIndex = 0;
+    return ambiguousRange.test(clause);
+  });
+  const ambiguousSharedTimes =
+    times.slice(0, -1).every((entries) => entries.length === 0) &&
+    hasAmbiguousRange.slice(0, -1).every((value) => !value) &&
+    (times.at(-1).length > 0 || hasAmbiguousRange.at(-1));
+  const performances = matches.flatMap((item, index) => {
     if (!item.month || !validCalendarDate(item.year, item.month, item.day))
-      return null;
+      return [null];
     const date = `${item.year}-${pad(item.month)}-${pad(item.day)}`;
-    return {
-      startDateTime: `${date}T${clock}:00+08:00`,
-      endDateTime: null,
-      dateText: date,
-      timeText: clock,
-      schedule: {
-        kind: "exact",
-        displayText: item.raw,
-        evidenceReasonCode: "enumerated_dates_parsed",
-      },
-    };
+    const needsReview = ambiguousSharedTimes || hasAmbiguousRange[index];
+    const entries = needsReview ? [{ start: null, end: null }] : times[index].length
+      ? times[index]
+      : [{ start: null, end: null }];
+    return entries.map(({ start, end }) => {
+      let endDate = date;
+      if (end && end < start) {
+        const next = new Date(
+          Date.UTC(item.year, item.month - 1, item.day + 1),
+        );
+        endDate = `${next.getUTCFullYear()}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`;
+      }
+      return {
+        startDateTime: start ? `${date}T${start}:00+08:00` : date,
+        endDateTime: end ? `${endDate}T${end}:00+08:00` : null,
+        dateText: date,
+        timeText: start ? (end ? `${start} - ${end}` : start) : null,
+        schedule: {
+          kind: "exact",
+          startPrecision: start ? "time" : "date",
+          displayText: needsReview ? text : item.raw,
+          evidenceReasonCode: needsReview ? "ambiguous_date_time_association" : "enumerated_dates_parsed",
+        },
+      };
+    });
   });
   if (performances.some((item) => item == null))
     return { performances: [], reasonCode: "enumeration_invalid_date" };
   const unique = [
-    ...new Map(performances.map((item) => [item.startDateTime, item])).values(),
+    ...new Map(performances.map((item) => [JSON.stringify([item.startDateTime, item.endDateTime]), item])).values(),
   ];
   return unique.length >= 2
-    ? { performances: unique, reasonCode: "enumerated_dates_parsed" }
+    ? { performances: unique, reasonCode: unique.some((item) => item.schedule.evidenceReasonCode === "ambiguous_date_time_association") ? "ambiguous_date_time_association" : "enumerated_dates_parsed" }
     : { performances: [], reasonCode: "enumeration_not_distinct" };
 }
 

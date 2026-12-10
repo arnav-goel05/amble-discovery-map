@@ -36,12 +36,12 @@ function mount(t) {
   return createSnapshotStatus();
 }
 
-test("stale snapshots retain their state without displaying the removed warning", (t) => {
+test("stale snapshots display an accessible warning", (t) => {
   const status = mount(t);
   status.update({ state: "stale", fetchedAt: "2026-11-13T18:00:00.000Z" });
-  assert.equal(status.root.hidden, true);
+  assert.equal(status.root.hidden, false);
   assert.equal(status.root.dataset.state, "stale");
-  assert.equal(status.root.children[0].textContent, "");
+  assert.match(status.root.children[0].textContent, /may be outdated/);
   assert.equal(createSnapshotStatus(), status);
   status.update({ state: "fresh" });
   assert.equal(status.root.hidden, true);
@@ -52,8 +52,8 @@ test("missing or invalid snapshot dates never fabricate an update time", (t) => 
   const status = mount(t);
   for (const fetchedAt of [undefined, null, "not-a-date"]) {
     status.update({ state: "stale", fetchedAt });
-    assert.equal(status.root.hidden, true);
-    assert.equal(status.root.children[0].textContent, "");
+    assert.equal(status.root.hidden, false);
+    assert.match(status.root.children[0].textContent, /may be outdated/);
   }
   status.update({ state: "unavailable" });
   assert.equal(status.root.hidden, false);

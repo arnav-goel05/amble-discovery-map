@@ -15,12 +15,7 @@ export function getEventDiscoveryMode() {
 const WORDMARK = `<img class="event-discovery__wordmark" src="/brand/amble-wordmark.png"
   width="144" height="45" alt="Amble" decoding="async">`;
 
-const CATEGORY_ART = new Map([
-  ["Exhibitions", ["exhibitions", "images-square"]],
-  ["Performances", ["performances", "microphone-stage"]],
-  ["Workshops & Classes", ["workshops-classes", "paint-brush"]],
-  ["Tours & Experiences", ["tours-experiences", "map-trifold"]],
-]);
+import { CATEGORY_ART } from "./event-category-art.js";
 
 function icon(name) {
   return `<i class="ph-bold ph-${name}" aria-hidden="true"></i>`;
@@ -36,6 +31,7 @@ function makeRow() {
         <strong class="event-discovery__row-title"></strong>
         <span class="event-discovery__row-date"></span>
         <span class="event-discovery__row-venue">${icon("map-pin")}<span></span></span>
+        <span class="event-discovery__freshness" hidden>May be outdated</span>
       </span>
       ${icon("caret-right")}
     </button>
@@ -46,7 +42,9 @@ function makeRow() {
     art: item.querySelector(".event-discovery__art"),
     title: item.querySelector(".event-discovery__row-title"),
     schedule: item.querySelector(".event-discovery__row-date"),
+    venueLine: item.querySelector(".event-discovery__row-venue"),
     venue: item.querySelector(".event-discovery__row-venue span"),
+    freshness: item.querySelector(".event-discovery__freshness"),
     row: null,
   };
 }
@@ -73,9 +71,14 @@ function paintRow(entry, row) {
   if (entry.row?.title !== row.title) entry.title.textContent = row.title;
   if (entry.row?.schedule !== row.schedule || !entry.row)
     entry.schedule.textContent = row.schedule || "Schedule unavailable";
-  if (entry.row?.venue !== row.venue || !entry.row)
-    entry.venue.textContent = row.venue || "Venue unavailable";
+  if (
+    entry.row?.venue !== row.venue ||
+    entry.row?.locationKind !== row.locationKind ||
+    !entry.row
+  )
+    entry.venue.textContent = `${row.venue || "Venue unavailable"}${row.locationKind === "area" ? " · Approximate location" : ""}`;
   entry.button.dataset.rowId = row.id;
+  entry.freshness.hidden = row.freshness !== "stale";
   entry.row = row;
 }
 
@@ -114,6 +117,9 @@ export function createEventDiscoveryView({
     </nav>
     <section class="event-discovery__list-panel" id="event-discovery-list"
       aria-labelledby="event-discovery-heading">
+      <div class="event-discovery__venue-toolbar" hidden>
+        <button class="event-discovery__venue-back" type="button" aria-label="Back to events list">← Back to events</button>
+      </div>
       <div class="event-discovery__list-header">
         <div>
           <h1 id="event-discovery-heading" tabindex="-1">Events</h1>
@@ -187,6 +193,9 @@ export function createEventDiscoveryView({
   const filterHost = find(".event-discovery__filter-groups");
   const panel = find(".event-discovery__list-panel");
   const results = find(".event-discovery__results");
+  const venueToolbar = find(".event-discovery__venue-toolbar");
+  const venueBack = find(".event-discovery__venue-back");
+  const resultHeading = find("#event-discovery-heading");
   const resultCount = find(".event-discovery__count");
   const empty = find(".event-discovery__empty");
   const emptyMessage = find(".event-discovery__empty-message");
@@ -218,6 +227,9 @@ export function createEventDiscoveryView({
   let activeFilterCount = 0;
   let selectedRowId = null;
   let selectedVenueId = null;
+  let selectedVenueLabel = null;
+  let venueScroll = 0;
+  let venueTrigger = null;
   let mode = getEventDiscoveryMode();
   let currentView = "list";
   let visible = true;
@@ -259,25 +271,27 @@ export function createEventDiscoveryView({
   }
 
   function refreshSelection() {
-    for (const { button, row } of entries.values()) {
+    for (const { button, row, venueLine } of entries.values()) {
       const selected = row.id === selectedRowId;
       if (selected) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
-      button.classList.toggle(
-        "is-venue-match",
-        Boolean(selectedVenueId && row.landmarkId === selectedVenueId),
-      );
+      const venueMatch = Boolean(selectedVenueId && row.landmarkId === selectedVenueId);
+      button.classList.toggle("is-venue-match", venueMatch);
+      venueLine.hidden =
+        venueMatch && row.venue === selectedVenueLabel && row.locationKind !== "area";
     }
   }
 
   function renderRows() {
-    const ordered = [...rows].sort(
-      sort.value === "name"
-        ? (first, second) => nameOrder.compare(first.title, second.title)
-        : (first, second) =>
-            (first.scheduleValue ?? Infinity) -
-            (second.scheduleValue ?? Infinity),
-    );
+    const ordered = rows
+      .filter((row) => !selectedVenueId || row.landmarkId === selectedVenueId)
+      .sort(
+        sort.value === "name"
+          ? (first, second) => nameOrder.compare(first.title, second.title)
+          : (first, second) =>
+              (first.scheduleValue ?? Infinity) -
+              (second.scheduleValue ?? Infinity),
+      );
     const active = document.activeElement;
     const retained = new Set(ordered.map(({ id }) => id));
     for (const [id, entry] of entries) {
@@ -297,8 +311,16 @@ export function createEventDiscoveryView({
       active.focus({ preventScroll: true });
     }
     const count = ordered.length;
-    const countText = `${count} ${count === 1 ? "result" : "results"}`;
     const dialogText = `${count} matching ${count === 1 ? "event" : "events"}`;
+    const countText = selectedVenueId
+      ? dialogText
+      : `${count} ${count === 1 ? "result" : "results"}`;
+    resultHeading.textContent = selectedVenueLabel ?? "Events";
+    const venueScoped = Boolean(selectedVenueId);
+    venueToolbar.hidden = !venueScoped;
+    sort.closest("label").hidden = venueScoped;
+    const countHost = venueScoped ? venueToolbar : resultHeading.parentElement;
+    if (resultCount.parentElement !== countHost) countHost.append(resultCount);
     if (resultCount.textContent !== countText)
       resultCount.textContent = countText;
     if (dialogCount.textContent !== dialogText)
@@ -383,6 +405,14 @@ export function createEventDiscoveryView({
   });
   clearFilters.addEventListener("click", () => onResetFilters?.());
   sort.addEventListener("change", renderRows);
+  venueBack.addEventListener("click", () => {
+    selectedVenueId = null;
+    selectedVenueLabel = null;
+    renderRows();
+    results.scrollTop = venueScroll;
+    if (venueTrigger?.isConnected) venueTrigger.focus({ preventScroll: true });
+    venueTrigger = null;
+  });
   results.addEventListener("click", (event) => {
     const button = event.target.closest(".event-discovery__row");
     const row = entries.get(button?.dataset.rowId)?.row;
@@ -440,7 +470,9 @@ export function createEventDiscoveryView({
   return {
     element: shell,
     filterHost,
+    detailHost: panel,
     getMode: () => mode,
+    hasVenue: () => Boolean(selectedVenueId),
     isMapVisible: () => mapVisible,
     replaceMapElement(nextMapElement) {
       mapElement = nextMapElement;
@@ -469,14 +501,16 @@ export function createEventDiscoveryView({
     },
     setSelectedRow(id) {
       selectedRowId = id;
-      selectedVenueId = null;
       refreshSelection();
     },
-    revealVenue(landmarkId) {
-      if (!landmarkId) return;
-      selectedVenueId = landmarkId;
+    revealVenue(landmark, trigger) {
+      if (!landmark?.id) return;
+      if (!selectedVenueId) venueScroll = results.scrollTop;
+      selectedVenueId = landmark.id;
+      selectedVenueLabel = landmark.label;
+      venueTrigger = trigger;
       selectedRowId = null;
-      refreshSelection();
+      renderRows();
       const firstMatch = results.querySelector(".is-venue-match");
       if (!firstMatch) return;
       changeView("list");

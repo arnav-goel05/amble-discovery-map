@@ -285,12 +285,29 @@ function cardRecord(card, source, listingUrl, index) {
     description,
     organizer: null,
     performances: start
-      ? [{ startDateTime, endDateTime, dateText, timeText: null }]
+      ? [
+          {
+            startDateTime,
+            endDateTime,
+            dateText,
+            timeText: null,
+            schedule: {
+              kind: scheduleKind,
+              start: startDateTime,
+              startPrecision: "date",
+              end: endDateTime,
+              endPrecision: "date",
+              displayText: dateText,
+            },
+          },
+        ]
       : [],
     schedule: normalizeSchedule({
       kind: scheduleKind,
       start: startDateTime,
+      startPrecision: "date",
       end: endDateTime,
+      endPrecision: "date",
       sessionRefs: start ? [`${listingUrl}#${sourceId}`] : [],
       displayText: dateText,
     }),

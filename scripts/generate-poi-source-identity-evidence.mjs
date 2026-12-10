@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
 
 import {
   loadApprovedPoiCatalogue,
@@ -12,8 +13,17 @@ import {
 } from "./lib/poi-source-identity-evidence.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const outputPath = path.join(root, "data/poi-source-identity-evidence.json");
-const sourceRoot = path.join(root, "public/poi-tiles/source");
+const { values } = parseArgs({
+  options: {
+    "source-cache": { type: "string", default: "public/poi-tiles/source" },
+    output: {
+      type: "string",
+      default: "data/poi-source-identity-evidence.json",
+    },
+  },
+});
+const outputPath = path.resolve(root, values.output);
+const sourceRoot = path.resolve(root, values["source-cache"]);
 const active = loadApprovedPoiCatalogue({ root });
 const pois = active.pois;
 const sources = new Map();

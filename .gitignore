@@ -1,5 +1,6 @@
 .DS_Store
 /.codex-attachments/
+/.scratch/
 .env*
 !.env.example
 node_modules/

@@ -12,6 +12,13 @@ import {
   parseB3dmGmlIds,
 } from "./poi-source-identity-evidence.mjs";
 
+import { capHighlightedTextures } from "./highlighted-textures.mjs";
+
+// This immutable manifest predates the texture cap. New manifests must prove the capped bytes.
+const legacyUncappedManifest =
+  "29b080eda4748d975882ff3545f52382f5deef2579032f0172d1d514232c3a37";
+const maximumHighlightDimension = 512;
+
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const same = (a, b) => isDeepStrictEqual([...a].sort(), [...b].sort());
 const walk = (node, visit, anchor = "root") => {
@@ -57,7 +64,7 @@ export function activeSnapshotGeometry({ root }) {
   };
 }
 
-export function verifyActiveSnapshotGeometry({
+export async function verifyActiveSnapshotGeometry({
   root,
   baseTileset,
   baseRelease,
@@ -114,14 +121,14 @@ export function verifyActiveSnapshotGeometry({
   const selected = new Map(),
     expectedOverlay = new Map();
   for (const poi of pois) {
+    const extractionDirectory = path.join(
+      root,
+      "public",
+      path.dirname(poi.data),
+    );
     const manifest = JSON.parse(
       fs.readFileSync(
-        path.join(
-          root,
-          "public",
-          path.dirname(poi.data),
-          "extraction-manifest.json",
-        ),
+        path.join(extractionDirectory, "extraction-manifest.json"),
       ),
     );
     if (manifest.poiId !== poi.id || !manifest.tiles?.length)
@@ -159,13 +166,49 @@ export function verifyActiveSnapshotGeometry({
           level: Number(match[2]),
           tile,
           hash: entry.poiSha256,
+          file: entry.poiFile,
           ids,
         });
     }
     if (covered.size !== Object.keys(poi.tiles).length)
       throw Error(`Incomplete extraction coverage for ${poi.id}`);
-    for (const fragment of finest.values())
+    for (const fragment of finest.values()) {
+      if (active.manifestHash !== legacyUncappedManifest) {
+        if (
+          typeof fragment.file !== "string" ||
+          !/^[^/\\]+\.b3dm$/.test(fragment.file)
+        )
+          throw Error(
+            `Invalid extraction fragment path for ${poi.id}:${fragment.tile}`,
+          );
+        if (!/^[a-f0-9]{64}$/.test(fragment.hash))
+          throw Error(
+            `Invalid extraction fragment digest for ${poi.id}:${fragment.tile}`,
+          );
+        const proofRef = `geometry-extraction-proof/${fragment.hash}.b3dm`;
+        const sealedProof = active.artifactHashes[proofRef];
+        if (sealedProof !== undefined && sealedProof !== fragment.hash)
+          throw Error(
+            `Invalid sealed extraction proof for ${poi.id}:${fragment.tile}`,
+          );
+        const originalReference = `geometry/${fragment.hash}.b3dm`;
+        const original = sealedProof
+          ? fs.readFileSync(path.join(active.directory, proofRef))
+          : (verified.get(originalReference) ??
+            fs.readFileSync(path.join(extractionDirectory, fragment.file)));
+        if (
+          sha(original) !== fragment.hash ||
+          !same(parseB3dmGmlIds(original), fragment.ids)
+        )
+          throw Error(
+            `Extraction fragment bytes differ for ${poi.id}:${fragment.tile}`,
+          );
+        fragment.hash = sha(
+          await capHighlightedTextures(original, maximumHighlightDimension),
+        );
+      }
       expectedOverlay.set(`${poi.id}\0${fragment.tile}`, fragment);
+    }
   }
   const overlaySeen = new Set();
   walk(overlay.root, (tile) => {
@@ -358,7 +401,7 @@ export async function hydrateActiveSnapshotGeometry({
     current.manifestHash !== active.manifestHash
   )
     throw Error("Active snapshot changed during geometry hydration");
-  const verification = verifyActiveSnapshotGeometry({
+  const verification = await verifyActiveSnapshotGeometry({
     root,
     baseTileset,
     baseRelease,

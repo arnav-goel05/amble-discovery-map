@@ -345,6 +345,7 @@ export async function prepareSnapshotGeometry({
     return actual;
   };
   const highlightedCache = new Map();
+  const extractionProofRefs = new Set();
   const highlightedGeometry = async (source) => {
     if (!highlightedCache.has(source)) {
       const stat = fs.lstatSync(source);
@@ -355,6 +356,14 @@ export async function prepareSnapshotGeometry({
         bytes,
         maximumTextureDimension,
       );
+      if (capped !== bytes) {
+        const reference = `geometry-extraction-proof/${hash(bytes)}.b3dm`;
+        const destination = path.join(outputRoot, reference);
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        if (!extractionProofRefs.has(reference))
+          fs.writeFileSync(destination, bytes);
+        extractionProofRefs.add(reference);
+      }
       highlightedCache.set(
         source,
         storeGeometry(capped, capped === bytes ? source : null),
@@ -422,6 +431,7 @@ export async function prepareSnapshotGeometry({
     snapshotId,
     geometryAssets,
     highlightedTextureMaxPx: maximumTextureDimension,
+    extractionProofRefs: [...extractionProofRefs].sort(),
     renderBase: {
       releaseId: base.releaseId,
       path: base.file,
@@ -484,6 +494,20 @@ export function loadPreparedSnapshotGeometry(runDir) {
   return {
     descriptor,
     geometryAssets: descriptor.geometryAssets,
+    extractionProofArtifacts: () =>
+      Object.fromEntries(
+        (descriptor.extractionProofRefs ?? []).map((reference) => {
+          const digest =
+            /^geometry-extraction-proof\/([a-f0-9]{64})\.b3dm$/.exec(
+              reference,
+            )?.[1];
+          if (!digest) throw Error("Invalid prepared extraction proof path");
+          const bytes = fs.readFileSync(path.join(root, reference));
+          if (hash(bytes) !== digest)
+            throw Error("Prepared extraction proof changed");
+          return [reference, bytes];
+        }),
+      ),
     background: fs.readFileSync(
       path.join(root, "background-tileset.json"),
       "utf8",

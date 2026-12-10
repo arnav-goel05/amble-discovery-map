@@ -14,6 +14,7 @@ export const DATE_QUALITY_REASON_CODES = Object.freeze([
   "known_placeholder_year",
   "waitlist_placeholder_date",
   "date_assessment_failed",
+  "ambiguous_date_time_association",
 ]);
 
 function clean(value) {
@@ -110,6 +111,8 @@ export function assessEventDateQuality(
   const start = firstParsed(startFields);
   const end = firstParsed(endFields, { endOfDay: true }) ?? start;
   const reasons = [];
+  if (record.schedule?.evidenceReasonCode === "ambiguous_date_time_association")
+    addReason(reasons, "ambiguous_date_time_association", "The source lists multiple dates and times without establishing which times belong to each date.");
 
   const intentionalFlexibleSchedule =
     ["anytime", "selectable"].includes(record.schedule?.kind) ||

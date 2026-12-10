@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { hydrateInternalLandmarks } from "../scripts/event-frontend-snapshot.mjs";
+import { normalizeSchedule } from "../scripts/lib/event-sources/activity-policy.mjs";
+import { createSessionProjector, isCurrentSession } from "../activity-scenes/events/event-session-projection.js";
 import {
   ApiClientError,
   loadPublicSnapshot,
@@ -32,6 +34,7 @@ function internalActivities() {
         sessions: [
           {
             sessionId: "session:one",
+            freshness: "stale",
             occurrenceIds: ["source:one"],
             sourceSessionIds: ["source-session"],
             schedule: {
@@ -85,6 +88,7 @@ test("projects one compact activity and strips internal occurrence evidence", ()
   assert.equal(projected.counts.activities, 1);
   assert.equal(projected.counts.sessions, 1);
   assert.equal(projected.records[0].sessions[0].sessionId, "session:one");
+  assert.equal(projected.records[0].sessions[0].freshness, "stale");
   const serialized = JSON.stringify(projected);
   for (const forbidden of [
     "occurrenceIds",
@@ -93,6 +97,20 @@ test("projects one compact activity and strips internal occurrence evidence", ()
     "groupingDecision",
   ])
     assert.equal(serialized.includes(forbidden), false);
+});
+
+test("source schedule precision survives publication and browser projection", () => {
+  const input = internalActivities();
+  const schedule = normalizeSchedule({ start: "2026-07-24" });
+  input.records[0].sessions[0].schedule = { ...schedule, endPrecision: "date", endInferred: true };
+  const activity = projectPublicActivityCatalogue(input).records[0];
+  const session = createSessionProjector()(activity).sessions[0];
+  assert.equal(session.schedule.startPrecision, "date");
+  assert.equal(session.schedule.endPrecision, "date");
+  assert.equal(session.schedule.endInferred, true);
+  assert.equal(session.time, null);
+  assert.equal(isCurrentSession(session, Date.parse("2026-07-24T20:00:00+08:00")), true);
+  assert.equal(isCurrentSession(session, Date.parse("2026-07-25T00:00:00+08:00")), false);
 });
 
 test("landmarks reference canonical activities and mapped venue groups", () => {
@@ -205,4 +223,46 @@ test("browser rejects the removed occurrence contract without fallback", async (
       error instanceof ApiClientError &&
       error.code === "activity_snapshot_contract_unsupported",
   );
+});
+
+test("approved point and area records do not require building references", () => {
+  for (const locationKind of ["fixed_point", "area"]) {
+    const input = internalActivities();
+    input.records[0].venueGroups[0].locationKind = locationKind;
+    const catalogue = projectPublicActivityCatalogue(input);
+    assert.equal(
+      catalogue.records[0].venueGroups[0].locationKind,
+      locationKind,
+    );
+    assert.deepEqual(projectPublicLandmarks([], catalogue), []);
+  }
+  const input = internalActivities();
+  input.records[0].venueGroups[0].locationKind = "unknown";
+  assert.throws(
+    () => projectPublicActivityCatalogue(input),
+    /location_kind_invalid/,
+  );
+});
+
+test("public gate rejects remote approved point and area coordinates", () => {
+  for (const locationKind of ["fixed_point", "area"]) {
+    const input = internalActivities();
+    const group = input.records[0].venueGroups[0];
+    group.locationKind = locationKind;
+    group.coordinates = { lng: 0, lat: 0 };
+    assert.throws(
+      () => projectPublicActivityCatalogue(input),
+      /public_activity_mapped_geometry_invalid/,
+    );
+  }
+});
+
+
+test("public projection retains field and venue freshness", () => {
+  const input = internalActivities();
+  input.records[0].fieldFreshness = { title: "current", description: "stale" };
+  input.records[0].venueGroups[0].freshness = "stale";
+  const [activity] = projectPublicActivityCatalogue(input).records;
+  assert.equal(activity.fieldFreshness.description, "stale");
+  assert.equal(activity.venueGroups[0].freshness, "stale");
 });

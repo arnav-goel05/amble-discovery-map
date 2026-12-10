@@ -35,3 +35,31 @@ export function venueEvidencePayload({ venue, eventIds, events = [], enrichmentR
 export function computeVenueEvidenceHash(input) {
   return createHash("sha256").update(JSON.stringify(venueEvidencePayload(input))).digest("hex");
 }
+
+// Approval follows distinct location facts, not event membership or provider IDs.
+export function computePointLocationEvidenceHash(input) {
+  const payload = venueEvidencePayload(input);
+  const facts = [];
+  for (const event of payload.events) {
+    if (event.address) facts.push(["address", normalizeText(event.address)]);
+    if (event.coordinates) facts.push(["coordinates", event.coordinates]);
+  }
+  const selectedIds = new Set(input.eventIds);
+  for (const record of input.enrichmentRecords ?? []) {
+    if (!selectedIds.has(record.eventId)) continue;
+    for (const address of record.addressCandidates ?? []) facts.push(["address", normalizeText(address)]);
+    for (const postal of record.postalCodes ?? []) facts.push(["postal", String(postal)]);
+  }
+  for (const point of payload.sourceCoordinates ?? [])
+    facts.push(["coordinates", { lat: point.lat, lng: point.lng }]);
+  for (const recovery of [payload.recoveryEvidence, payload.deterministicRecovery]) {
+    if (!recovery) continue;
+    for (const address of recovery.addressCandidates ?? []) facts.push(["address", normalizeText(address)]);
+    if (recovery.verifiedAddress) facts.push(["address", normalizeText(recovery.verifiedAddress)]);
+    for (const postal of recovery.postalCodes ?? []) facts.push(["postal", String(postal)]);
+    for (const point of recovery.coordinateCandidates ?? [])
+      facts.push(["coordinates", { lat: Number(point.lat), lng: Number(point.lng) }]);
+  }
+  const unique = [...new Set(facts.map((fact) => JSON.stringify(fact)))].sort();
+  return createHash("sha256").update(JSON.stringify({ venue: payload.venue, facts: unique })).digest("hex");
+}

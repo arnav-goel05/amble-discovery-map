@@ -24,7 +24,7 @@ if (activeSnapshotGeometry({ root })) {
   );
   console.log(
     JSON.stringify(
-      verifyActiveSnapshotGeometry({
+      await verifyActiveSnapshotGeometry({
         root,
         baseTileset,
         baseRelease: buildingRelease,

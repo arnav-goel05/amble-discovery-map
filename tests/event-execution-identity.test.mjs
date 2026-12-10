@@ -80,6 +80,21 @@ test("chat attachment changes do not invalidate a snapshot candidate", (t) => {
   assert.equal(assertExecutionIdentity(root, identity), true);
 });
 
+test("ignored scratch repositories do not affect execution identity", (t) => {
+  const root = repository(t);
+  write(root, ".gitignore", fs.readFileSync(path.join(ROOT, ".gitignore")));
+  const scratch = path.join(root, ".scratch", "diagnostic-baseline");
+  fs.mkdirSync(scratch, { recursive: true });
+  git(scratch, "init", "-q");
+  write(scratch, "notes.txt", "local diagnostics");
+  write(root, "new-input.js", "export const value = 1;\n");
+  const identity = capture(root);
+  write(scratch, "notes.txt", "updated diagnostics");
+  assert.equal(assertExecutionIdentity(root, identity), true);
+  write(root, "new-input.js", "export const value = 2;\n");
+  assert.throws(() => assertExecutionIdentity(root, identity), /new-input\.js/);
+});
+
 test("two exact source success ledger receipts retain immutable code identity and reject external telemetry", (t) => {
   const root = repository(t);
   let identity = capture(root);

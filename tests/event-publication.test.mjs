@@ -18,6 +18,7 @@ import {
   deriveTerminalStatus,
   evaluateCommitEligibility,
 } from "../scripts/lib/event-pipeline/run-state.mjs";
+import { prepareFrontendSnapshot, commitFrontendSnapshot } from "../scripts/event-frontend-snapshot.mjs";
 import { reconcileSourceAvailability } from "../scripts/reconcile-event-content.mjs";
 
 const artifacts = {
@@ -652,4 +653,34 @@ test("explicitly disabled source remains accounted without blocking publication"
     reasons: [],
   });
   assert.equal(deriveTerminalStatus(state), "success");
+});
+
+test("retained-only publication preserves the prior freshness deadline", async () => {
+  const temp = temporaryState();
+  try {
+    const prior = stageImmutableSnapshot({ root: temp.root, snapshot: approvedSnapshot({ snapshotId: "prior", publishedAt: "2026-07-14T00:00:00.000Z", staleAfter: "2026-07-21T00:00:00.000Z" }), artifacts, commitEligibility: { eligible: true } });
+    activateStagedSnapshot({ root: temp.root, staged: prior });
+    const runDir = path.join(temp.root, "run");
+    fs.mkdirSync(path.join(runDir, "normalized"), { recursive: true });
+    fs.writeFileSync(path.join(runDir, "normalized/events.json"), JSON.stringify({ records: [] }));
+    const run = { runId: "retained-repair", timezone: "Asia/Singapore", window: { start: "2026-07-14T00:00:00+08:00", end: "2026-07-21T23:59:59+08:00" } };
+    const state = { sources: { SISTIC: { status: "retained" } }, venues: {} };
+    const plan = await prepareFrontendSnapshot({ root: temp.root, runDir, run, state, currentPois: [], currentLandmarks: [], currentEventsCatalogue: { mapped: [], offMap: [] } });
+    plan.status = "verified";
+    fs.writeFileSync(path.join(runDir, "frontend/plan.json"), JSON.stringify(plan));
+    commitFrontendSnapshot({ root: temp.root, runDir, run, state, commitEligibility: { eligible: true } });
+    const active = loadApprovedSnapshot({ root: temp.root });
+    assert.equal(active.staleAfter, "2026-07-21T00:00:00.000Z");
+    assert.equal(active.freshness, "potentially_outdated");
+    assert.equal(active.previousSnapshotId, "prior");
+  } finally { temp.cleanup(); }
+});
+
+test("snapshot freshness advances only when a source successfully refreshes", async () => {
+  const { snapshotFreshness } = await import("../scripts/event-frontend-snapshot.mjs");
+  const prior = { freshness: "fresh", staleAfter: "2026-12-15T00:00:00.000Z" };
+  assert.deepEqual(snapshotFreshness(prior, { A: { status: "failed" }, B: { status: "retained" } }, "2026-12-10T00:00:00.000Z"), { freshness: "potentially_outdated", staleAfter: prior.staleAfter });
+  assert.deepEqual(snapshotFreshness(prior, { A: { status: "failed" }, B: { status: "success", sourceRole: "discovery", operatingMode: "pilot" } }, "2026-12-10T00:00:00.000Z"), { freshness: "potentially_outdated", staleAfter: prior.staleAfter });
+  assert.deepEqual(snapshotFreshness(prior, { A: { status: "failed" }, B: { status: "retained" } }, "2026-12-16T00:00:00.000Z"), { freshness: "potentially_outdated", staleAfter: prior.staleAfter });
+  assert.deepEqual(snapshotFreshness(prior, { A: { status: "success" }, B: { status: "failed" } }, "2026-12-16T00:00:00.000Z"), { freshness: "fresh", staleAfter: "2026-12-23T00:00:00.000Z" });
 });

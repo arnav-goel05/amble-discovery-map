@@ -25,6 +25,7 @@ import {
   reconcilePublishedLandmarks,
   reconcilePoi,
   reconcileSourceAvailability,
+  normalizeVenue,
 } from "./reconcile-event-content.mjs";
 import {
   restorePoiBackgrounds,
@@ -36,6 +37,20 @@ import {
   stageImmutableSnapshot,
 } from "./lib/approved-snapshot.mjs";
 import { projectEventActivities } from "./lib/event-pipeline/activity-projection.mjs";
+import { createOccurrenceMatcher } from "./lib/event-occurrence-matching.mjs";
+import {
+  approvedPointLocation,
+  pointApprovalEvidenceValid,
+} from "./lib/event-pipeline/approved-point.mjs";
+import {
+  computePointLocationEvidenceHash,
+  computeVenueEvidenceHash,
+} from "./lib/event-pipeline/evidence-hash.mjs";
+import { fileURLToPath } from "node:url";
+
+const approvalAssetRoot = () =>
+  process.env.EVENT_PIPELINE_ASSET_ROOT ??
+  fileURLToPath(new URL("..", import.meta.url));
 
 const require = createRequire(import.meta.url);
 const {
@@ -53,6 +68,31 @@ const writeJson = (path, value) =>
   atomicWrite(path, `${JSON.stringify(value, null, 2)}\n`);
 const moduleText = (name, records) =>
   `export const ${name} = ${JSON.stringify(records, null, 2)};\n`;
+
+export function snapshotFreshness(current, sources, publishedAt) {
+  const required = Object.values(sources ?? {}).filter(
+    (source) =>
+      (source.operatingMode ?? "required") === "required" &&
+      (source.sourceRole ?? "authoritative") === "authoritative",
+  );
+  const refreshed = required.some(({ status }) => status === "success");
+  if (!refreshed && current)
+    return {
+      freshness:
+        required.some(({ status }) => status === "failed") ||
+        Date.parse(current.staleAfter) <= Date.parse(publishedAt)
+          ? "potentially_outdated"
+          : current.freshness,
+      staleAfter: current.staleAfter,
+    };
+  return {
+    freshness:
+      !refreshed && required.some(({ status }) => status === "failed")
+        ? "potentially_outdated"
+        : "fresh",
+    staleAfter: new Date(Date.parse(publishedAt) + 7 * 86400000).toISOString(),
+  };
+}
 
 export function makeTilesetUrisDurable(tileset) {
   const rewrite = (tile) => {
@@ -191,6 +231,7 @@ export function projectEventCatalogue(
   mappedEventIds = new Set(),
   previousActivities = [],
   mappedLocations = new Map(),
+  approvedAliases = [],
 ) {
   const byId = new Map(
     events.map((event) => [event.id, structuredClone(event)]),
@@ -230,11 +271,13 @@ export function projectEventCatalogue(
           ? {
               approvedLocationId: location.approvedLocationId,
               coordinates: location.coordinates,
+              locationKind: location.locationKind ?? "building",
               venue: location.label ?? event.venue,
               venueOccurrences: [
                 {
                   ...(event.venueOccurrences?.[0] ?? {}),
                   approvedLocationId: location.approvedLocationId,
+                  locationKind: location.locationKind ?? "building",
                   publishedVenueName: location.label ?? event.venue,
                   address:
                     event.venueOccurrences?.[0]?.address ??
@@ -247,6 +290,8 @@ export function projectEventCatalogue(
             }
           : {}),
       });
+    if (event && location)
+      bindApprovedSourceLocations(event, location, approvedAliases);
   }
   for (const venue of Object.values(state.venues ?? {})) {
     const resolution = venue.stages?.resolve;
@@ -312,9 +357,187 @@ export function projectEventCatalogue(
   };
 }
 
+// Bind each source independently. A branch's aggregated evidence alone does
+// not establish which of its constituent sources supports its selected pin.
+export function bindApprovedSourceLocations(event, location, aliases) {
+  const coordinates = (value) => {
+    const lng = Array.isArray(value) ? value[0] : value?.lng;
+    const lat = Array.isArray(value) ? value[1] : value?.lat;
+    return Number.isFinite(lng) && Number.isFinite(lat) ? [lng, lat] : null;
+  };
+  event.sourceContributions = (event.sourceContributions ?? []).map((item) => {
+    const fieldValues = { ...item.fieldValues };
+    delete fieldValues.approvedLocation;
+    const unbound = { ...item, fieldValues };
+    const raw = item.fieldValues?.location;
+    const name = normalizeVenue(raw?.venue ?? raw?.venueName ?? "");
+    if (!name) return unbound;
+    const matches = aliases.filter((entry) => {
+      const prior = item.fieldValues?.approvedLocation;
+      const priorEvidence = prior?.registryEvidence;
+      const priorBound =
+        prior?.approvedLocationId === location.approvedLocationId &&
+        JSON.stringify(prior.rawLocation) === JSON.stringify(raw) &&
+        priorEvidence?.registryHash === contentHash(entry);
+      const branchBound = (location.sourceEvidence ?? []).some(
+        (proof) =>
+          proof.registryHash === contentHash(entry) &&
+          normalizeVenue(proof.venue) === name &&
+          normalizeVenue(proof.address ?? "") ===
+            normalizeVenue(raw.address ?? ""),
+      );
+      if (["fixed_point", "area"].includes(entry.locationKind)) {
+        const point = approvedPointLocation({
+          ...entry,
+          approvalStatus: entry.status,
+        });
+        const evidenceHash = computePointLocationEvidenceHash({
+          venue: raw.venue ?? raw.venueName,
+          eventIds: ["source"],
+          events: [
+            {
+              id: "source",
+              address: raw.address ?? null,
+              coordinates: raw.coordinates ?? null,
+            },
+          ],
+        });
+        return Boolean(
+          point &&
+          pointApprovalEvidenceValid(entry, approvalAssetRoot()) &&
+          (entry.locationEvidenceHash === evidenceHash ||
+            priorBound ||
+            branchBound) &&
+          normalizeVenue(entry.rawVenue) === name,
+        );
+      }
+      if (
+        entry.status !== "approved" ||
+        !(entry.gmlId || entry.gmlIds?.length) ||
+        !entry.sourceTiles?.length ||
+        !entry.sourceTiles.every(
+          (tile) => tile.path && tile.batchIds?.length,
+        ) ||
+        !entry.coordinates ||
+        !entry.poiId
+      )
+        return false;
+      if (
+        ![entry.rawVenue, entry.normalizedVenue].some(
+          (value) => value && normalizeVenue(value) === name,
+        )
+      )
+        return false;
+      if (
+        raw.address &&
+        entry.verifiedAddress &&
+        normalizeVenue(raw.address) !== normalizeVenue(entry.verifiedAddress)
+      )
+        return false;
+      return true;
+    });
+    const identities = new Set(
+      matches.map((entry) =>
+        JSON.stringify([
+          entry.poiId ?? entry.approvedLocationId,
+          coordinates(
+            entry.locationKind === "area"
+              ? approvedPointLocation({ ...entry, approvalStatus: entry.status })
+                  .coordinates
+              : entry.coordinates,
+          ),
+        ]),
+      ),
+    );
+    if (identities.size !== 1) return unbound;
+    const entry = matches[0];
+    if (
+      !["fixed_point", "area"].includes(entry.locationKind) &&
+      raw.address &&
+      !entry.verifiedAddress
+    ) {
+      const prior = item.fieldValues?.approvedLocation;
+      const priorBound =
+        prior?.approvedLocationId === location.approvedLocationId &&
+        JSON.stringify(prior.rawLocation) === JSON.stringify(raw) &&
+        prior.registryEvidence?.registryHash === contentHash(entry);
+      const branchBound = (location.sourceEvidence ?? []).some(
+        (proof) =>
+          proof.registryHash === contentHash(entry) &&
+          normalizeVenue(proof.venue) === name &&
+          normalizeVenue(proof.address ?? "") ===
+            normalizeVenue(raw.address ?? ""),
+      );
+      if (!priorBound && !branchBound) return unbound;
+    }
+    const point = ["fixed_point", "area"].includes(entry.locationKind)
+      ? approvedPointLocation({ ...entry, approvalStatus: entry.status })
+      : null;
+    const entryCoordinates = coordinates(point?.coordinates ?? entry.coordinates);
+    const locationCoordinates = coordinates(location.coordinates);
+    if (
+      (point?.approvedLocationId ?? entry.poiId) !==
+        location.approvedLocationId ||
+      !entryCoordinates ||
+      !locationCoordinates ||
+      entryCoordinates[0] !== locationCoordinates[0] ||
+      entryCoordinates[1] !== locationCoordinates[1]
+    )
+      return unbound;
+    return {
+      ...item,
+      fieldValues: {
+        ...item.fieldValues,
+        approvedLocation: {
+          approvedLocationId: location.approvedLocationId,
+          coordinates: location.coordinates,
+          venueId: event.venueId ?? null,
+          rawLocation: raw,
+          canonicalVenue: location.label ?? event.venue,
+          registryEvidence: {
+            poiId: entry.poiId,
+            gmlId: entry.gmlId,
+            gmlIds: entry.gmlIds,
+            sourceTiles: entry.sourceTiles,
+            evidenceSha256: entry.evidenceSha256,
+            locationEvidenceHash: entry.locationEvidenceHash,
+            registryHash: contentHash(entry),
+          },
+        },
+      },
+    };
+  });
+}
+
 function readResolve(runDir, venueId, stage) {
   if (stage.status !== "success" || !stage.outputRef) return null;
   return JSON.parse(readFileSync(join(runDir, stage.outputRef), "utf8")).result;
+}
+
+// Annotate only uniquely bound occurrences. These temporary values support
+// continuity matching; placement still follows the normal resolution gates.
+function annotateOccurrenceLocations(events, bindings) {
+  const byId = new Map();
+  for (const [ids, location] of bindings) {
+    if (!location) continue;
+    for (const id of ids.filter(Boolean)) {
+      if (!byId.has(id)) byId.set(id, new Set());
+      byId.get(id).add(location);
+    }
+  }
+  return events.map((event) => {
+    const ids = [
+      event.id,
+      event.occurrenceId,
+      event.identityAnchor,
+      event.publishedEventId,
+      ...(event.sourceOccurrenceIds ?? []),
+    ].filter(Boolean);
+    const locations = new Set(ids.flatMap((id) => [...(byId.get(id) ?? [])]));
+    return locations.size === 1
+      ? { ...event, _occurrenceApprovedLocationId: [...locations][0] }
+      : event;
+  });
 }
 
 function poiFromResolution(resolution) {
@@ -370,26 +593,133 @@ export async function prepareFrontendSnapshot({
   currentPois = APPROVED_POIS,
   currentLandmarks = APPROVED_LANDMARKS,
   currentEventsCatalogue = null,
+  approvedAliases = JSON.parse(
+    readFileSync(
+      new URL("../data/venue-alias-registry.json", import.meta.url),
+      "utf8",
+    ),
+  ).entries ?? [],
 }) {
   assertCatalogueRecoverySources(state);
   const currentEvents = JSON.parse(
     readFileSync(join(runDir, "normalized/events.json"), "utf8"),
   ).records;
+  const excludedPath = join(runDir, "normalized/excluded.json");
+  const newlyExcluded = existsSync(excludedPath)
+    ? (JSON.parse(readFileSync(excludedPath, "utf8")).records ?? [])
+    : [];
+  const dateReviewsPath = join(runDir, "normalized/date-reviews.json");
+  const dateReviews = existsSync(dateReviewsPath)
+    ? (JSON.parse(readFileSync(dateReviewsPath, "utf8")).records ?? [])
+    : [];
   const sourceStatuses = Object.fromEntries(
     Object.entries(state.sources ?? {}).map(([name, source]) => [
       name,
       source.status,
     ]),
   );
-  const sourceReconciliation = reconcileSourceAvailability({
-    previousEvents: catalogueEvents(currentEventsCatalogue).length
+  // Keep decisions across runs, including retained-source replay. A fresh
+  // successful observation of the same occurrence can supersede an old hold.
+  const historicalExclusions =
+    currentEventsCatalogue?.excludedOccurrences ?? [];
+  const freshEvents = currentEvents.filter((event) =>
+    (event.sources ?? []).some(
+      ({ source }) => sourceStatuses[source] === "success",
+    ),
+  );
+  const exclusions = [
+    ...historicalExclusions.filter((entry) => {
+      const excluded = entry.event ?? entry;
+      const names = new Set(
+        (excluded.sources ?? []).map(({ source }) => source),
+      );
+      const sameSource = freshEvents.filter((event) =>
+        (event.sources ?? []).some(
+          ({ source }) =>
+            names.has(source) && sourceStatuses[source] === "success",
+        ),
+      );
+      return !createOccurrenceMatcher(sameSource, [excluded]).priorFor(
+        excluded,
+      );
+    }),
+    ...newlyExcluded,
+  ];
+  const excludedOccurrences = [
+    ...new Map(
+      exclusions.map((entry, index) => {
+        const event = entry.event ?? entry;
+        return [
+          event.sourceOccurrenceIds?.[0] ??
+            event.occurrenceId ??
+            event.id ??
+            `unknown:${index}`,
+          entry,
+        ];
+      }),
+    ).values(),
+  ];
+  const previousEvents = (
+    catalogueEvents(currentEventsCatalogue).length
       ? catalogueEvents(currentEventsCatalogue)
-      : currentLandmarks.flatMap(({ events = [] }) => events),
-    currentEvents,
+      : currentLandmarks.flatMap(({ events = [] }) => events)
+  ).map((event) => {
+    const copy = structuredClone(event);
+    if (
+      copy.mappingStatus === "approved" &&
+      copy.approvedLocationId &&
+      copy.coordinates
+    )
+      bindApprovedSourceLocations(
+        copy,
+        {
+          approvedLocationId: copy.approvedLocationId,
+          coordinates: copy.coordinates,
+          label: copy.venue,
+        },
+        approvedAliases,
+      );
+    return copy;
+  });
+  const priorBindings = currentLandmarks.flatMap((landmark) =>
+    (landmark.events ?? []).map((event) => [
+      [
+        event.id,
+        event.occurrenceId,
+        event.identityAnchor,
+        event.publishedEventId,
+        ...(event.sourceOccurrenceIds ?? []),
+      ],
+      landmark.id,
+    ]),
+  );
+  const currentBindings = Object.entries(state.venues ?? {}).flatMap(
+    ([venueId, venue]) => {
+      const resolution = readResolve(runDir, venueId, venue.stages.resolve);
+      if (
+        !resolution ||
+        (resolution.resolutionStatus &&
+          resolution.resolutionStatus !== "approved")
+      )
+        return [];
+      const location = ["fixed_point", "area"].includes(resolution.locationKind)
+        ? resolution.approvedLocationId
+        : resolution.poiId;
+      return [[venue.eventIds ?? [], location]];
+    },
+  );
+  const sourceReconciliation = reconcileSourceAvailability({
+    previousEvents: annotateOccurrenceLocations(previousEvents, priorBindings),
+    currentEvents: annotateOccurrenceLocations(currentEvents, currentBindings),
+    excludedOccurrences,
+    heldOccurrences: dateReviews.map(({ event }) => event).filter(Boolean),
+    previousLocationHolds: currentEventsCatalogue?.locationHolds ?? [],
     sourceStatuses,
     asOf: run.window.start,
   });
-  const events = sourceReconciliation.events;
+  const events = sourceReconciliation.events.map(
+    ({ _occurrenceApprovedLocationId, ...event }) => event,
+  );
   const landmarkReconciliation = reconcilePublishedLandmarks({
     landmarks: currentLandmarks,
     events,
@@ -421,15 +751,91 @@ export async function prepareFrontendSnapshot({
     pruned.landmarks.map((landmark) => [landmark.id, landmark]),
   );
   const groups = new Map();
+  const optionalRecords = (name) => {
+    const path = join(runDir, name);
+    return existsSync(path)
+      ? (JSON.parse(readFileSync(path, "utf8")).records ?? [])
+      : [];
+  };
+  const localReportPath = join(runDir, "local-venue-resolution.json");
+  const localRows = existsSync(localReportPath)
+    ? (JSON.parse(readFileSync(localReportPath, "utf8")).results ?? [])
+    : [];
   for (const [venueId, venue] of Object.entries(state.venues)) {
     const resolution = readResolve(runDir, venueId, venue.stages.resolve);
     if (!resolution) continue;
-    const group = groups.get(resolution.poiId) ?? {
+    const locationId =
+      resolution.locationKind === "fixed_point" ||
+      resolution.locationKind === "area"
+        ? resolution.approvedLocationId
+        : resolution.poiId;
+    if (!locationId)
+      throw new Error("Approved resolution has no location identity");
+    const group = groups.get(locationId) ?? {
       resolution,
       venueIds: [],
       sourceVenues: [],
       eventIds: [],
+      sourceEvidence: [],
     };
+    const row = localRows.find((item) => item.venueId === venueId);
+    const input = {
+      venue: venue.venue,
+      eventIds: venue.eventIds,
+      events: currentEvents,
+      enrichmentRecords: optionalRecords("normalized/location-enrichment.json"),
+      recoveryRecords: optionalRecords(
+        "normalized/venue-recovery-evidence.json",
+      ),
+      deterministicRecoveryRecords: optionalRecords(
+        "normalized/deterministic-location-recovery.json",
+      ),
+    };
+    const registryEntry = approvedAliases.find(
+      (entry) => JSON.stringify(entry) === JSON.stringify(row?.alias),
+    );
+    if (
+      row?.status === "candidate_matched" &&
+      registryEntry &&
+      row.branchEvidenceHash === computeVenueEvidenceHash(input) &&
+      JSON.stringify(row.eventIds) === JSON.stringify(venue.eventIds) &&
+      (!["fixed_point", "area"].includes(registryEntry.locationKind) ||
+        (row.reasonCode === "approved_point_revalidated" &&
+          registryEntry.locationEvidenceHash ===
+            computePointLocationEvidenceHash(input) &&
+          JSON.stringify(resolution.approvalRecord) ===
+            JSON.stringify(registryEntry)))
+    ) {
+      for (const id of venue.eventIds) {
+        const sourceEvent = currentEvents.find((event) => event.id === id);
+        if (
+          sourceEvent &&
+          normalizeVenue(sourceEvent.venue) === normalizeVenue(venue.venue)
+        )
+          group.sourceEvidence.push({
+            venue: venue.venue,
+            address: sourceEvent.address,
+            eventId: id,
+            registryHash: contentHash(registryEntry),
+          });
+      }
+    }
+    if (groups.has(locationId)) {
+      const existing = group.resolution;
+      const kind = (value) => value.locationKind ?? "building";
+      if (
+        kind(existing) !== kind(resolution) ||
+        existing.coordinates?.lng !== resolution.coordinates?.lng ||
+        existing.coordinates?.lat !== resolution.coordinates?.lat ||
+        (kind(existing) === "area" &&
+          JSON.stringify(existing.approvalRecord?.boundary ?? null) !==
+            JSON.stringify(resolution.approvalRecord?.boundary ?? null))
+      ) {
+        throw new Error(
+          `Conflicting approved location evidence for ${locationId}`,
+        );
+      }
+    }
     group.venueIds.push(venueId);
     group.sourceVenues.push(venue.venue);
     group.eventIds.push(
@@ -437,12 +843,13 @@ export async function prepareFrontendSnapshot({
         (eventId) => eventMap.get(eventId)?.lifecycleState === "active",
       ),
     );
-    groups.set(resolution.poiId, group);
+    groups.set(locationId, group);
   }
 
   const classifications = [];
   const mappedEventIds = new Set();
   const mappedLocations = new Map();
+  const movedFromLandmarkIds = new Set();
   for (const [poiId, group] of groups) {
     group.eventIds = [...new Set(group.eventIds)];
     if (!group.eventIds.length) continue;
@@ -451,6 +858,7 @@ export async function prepareFrontendSnapshot({
       approvedLocationId: poiId,
       coordinates: resolution.coordinates,
       label: resolution.canonicalVenue,
+      locationKind: resolution.locationKind ?? "building",
     };
     for (const eventId of group.eventIds) {
       const event = eventMap.get(eventId);
@@ -464,18 +872,48 @@ export async function prepareFrontendSnapshot({
         ...(event.sourceOccurrenceIds ?? []),
       ])
         if (alias && !mappedLocations.has(alias))
-          mappedLocations.set(alias, location);
+          mappedLocations.set(alias, {
+            ...location,
+            sourceEvidence: group.sourceEvidence.filter(
+              (proof) => proof.eventId === eventId,
+            ),
+          });
     }
-    const nextPoi = poiFromResolution(resolution);
-    const poiResult = reconcilePoi(pois.get(poiId), nextPoi);
-    pois.set(poiId, poiResult.poi);
+    const isPoint = ["fixed_point", "area"].includes(resolution.locationKind);
+    const poiResult = isPoint
+      ? { action: "noop" }
+      : reconcilePoi(pois.get(poiId), poiFromResolution(resolution));
+    if (!isPoint) pois.set(poiId, poiResult.poi);
+    // A newly approved destination supersedes the same source occurrence at
+    // its former location. Never move unrelated sibling occurrences.
+    const incoming = group.eventIds.map((id) => eventMap.get(id));
+    for (const [oldId, old] of landmarks) {
+      if (oldId === poiId) continue;
+      const matcher = createOccurrenceMatcher(old.events ?? [], incoming);
+      const moved = new Set(
+        incoming.map((event) => matcher.priorFor(event)).filter(Boolean),
+      );
+      if (!moved.size) continue;
+      const remaining = old.events.filter((event) => !moved.has(event));
+      if (remaining.length) landmarks.set(oldId, { ...old, events: remaining });
+      else {
+        landmarks.delete(oldId);
+        movedFromLandmarkIds.add(oldId);
+        // Building POIs belong to their landmark and must be removed when
+        // its last occurrence moves, allowing geometry reconciliation to
+        // restore the former building to the background.
+        pois.delete(oldId);
+      }
+    }
     const nextLandmark = {
       id: poiId,
       label: resolution.canonicalVenue,
       anchor: resolution.coordinates,
+      locationKind: resolution.locationKind ?? "building",
       events: group.eventIds.map((id) => ({
         ...eventMap.get(id),
         coordinates: resolution.coordinates,
+        locationKind: resolution.locationKind ?? "building",
         venueVerified: true,
         publicPlacement: "mapped",
         mappingStatus: "approved",
@@ -497,6 +935,7 @@ export async function prepareFrontendSnapshot({
       panelAction: landmarkResult.action,
       canonicalVenue: resolution.canonicalVenue,
       anchor: resolution.coordinates,
+      locationKind: resolution.locationKind ?? "building",
     });
   }
 
@@ -521,6 +960,7 @@ export async function prepareFrontendSnapshot({
         approvedLocationId: landmark.id,
         coordinates: landmark.anchor,
         label: landmark.label,
+        locationKind: landmark.locationKind ?? "building",
       };
       for (const alias of [
         event?.id,
@@ -538,7 +978,10 @@ export async function prepareFrontendSnapshot({
     mappedEventIds,
     currentEventsCatalogue?.activities?.records ?? [],
     mappedLocations,
+    approvedAliases,
   );
+  projectedEvents.excludedOccurrences = excludedOccurrences;
+  projectedEvents.locationHolds = sourceReconciliation.locationHolds;
   // Unrecoverable prior occurrence evidence is kept as a separate review queue,
   // never merged into fresh occurrences or silently discarded on later runs.
   if (currentEventsCatalogue?.recoveryHolds)
@@ -576,17 +1019,20 @@ export async function prepareFrontendSnapshot({
     moduleText("APPROVED_LANDMARKS", nextLandmarks),
   );
 
-  const removedPois = currentPois.filter((poi) =>
-    pruned.removedLandmarkIds.includes(poi.id),
+  const removedLandmarkIds = [
+    ...new Set([...pruned.removedLandmarkIds, ...movedFromLandmarkIds]),
+  ].filter((id) => !landmarks.has(id));
+  const removedPois = currentPois.filter(
+    (poi) => removedLandmarkIds.includes(poi.id) && !pois.has(poi.id),
   );
   const restoredSourceUris = removedPois.length
-    ? restorationTiles(removedPois, pruned.removedLandmarkIds)
+    ? restorationTiles(removedPois, removedLandmarkIds)
     : [];
   const activeSourceUris = restorationTiles(nextPois);
   const restoration = removedPois.length
     ? await restorePoiBackgrounds({
         pois: removedPois,
-        poiIds: pruned.removedLandmarkIds,
+        poiIds: removedLandmarkIds,
         outputRoot: assetsDir,
         skipSourceUris: activeSourceUris,
       })
@@ -618,9 +1064,9 @@ export async function prepareFrontendSnapshot({
       traces: sourceReconciliation.traces,
       removedLandmarkEventIds: landmarkReconciliation.removedEventIds,
     },
-    geometryChanged: classifications.some(
-      (item) => item.highlightAction !== "noop",
-    ),
+    geometryChanged:
+      removedPois.length > 0 ||
+      classifications.some((item) => item.highlightAction !== "noop"),
     hashes: {
       pois: contentHash(nextPois),
       landmarks: contentHash(nextLandmarks),
@@ -653,11 +1099,26 @@ export function writeVerifiedStageHandoffs({
       const definitions = {
         highlight: {
           changeAction: item.highlightAction,
-          poiId: item.poiId,
+          ...(item.locationKind === "fixed_point" ||
+          item.locationKind === "area"
+            ? {
+                locationKind: item.locationKind,
+                approvedLocationId: item.poiId,
+                geometry: "not_applicable",
+              }
+            : {}),
+          ...(["fixed_point", "area"].includes(item.locationKind)
+            ? {}
+            : { poiId: item.poiId }),
           canonicalVenue: item.canonicalVenue,
           anchor: item.anchor,
-          poiTilesetUrl: `public/poi-tiles/${item.poiId}/tileset.json`,
-          extractionManifestUrl: `public/poi-tiles/${item.poiId}/extraction-manifest.json`,
+          ...(item.locationKind === "fixed_point" ||
+          item.locationKind === "area"
+            ? {}
+            : {
+                poiTilesetUrl: `public/poi-tiles/${item.poiId}/tileset.json`,
+                extractionManifestUrl: `public/poi-tiles/${item.poiId}/extraction-manifest.json`,
+              }),
           backgroundTileRefs: ["optimized-tiles/tileset.json"],
           frontendLayerId: "event-venues-3d",
           eventIds,
@@ -840,7 +1301,7 @@ export function commitFrontendSnapshot({
     const sourceHealth = Object.fromEntries(
       Object.entries(state?.sources ?? {}).map(([name, source]) => [
         name,
-        source.status === "retained" && run.retainedSourceHealth?.[name] || {
+        (source.status === "retained" && run.retainedSourceHealth?.[name]) || {
           status: source.status,
           role: source.sourceRole ?? "authoritative",
           mode: source.operatingMode ?? "required",
@@ -862,10 +1323,7 @@ export function commitFrontendSnapshot({
         end: run.window.end.slice(0, 10),
         timezone: run.timezone ?? "Asia/Singapore",
       },
-      freshness: "fresh",
-      staleAfter: new Date(
-        Date.parse(publishedAt) + 7 * 86400000,
-      ).toISOString(),
+      ...snapshotFreshness(current, state?.sources, publishedAt),
       sourceHealth,
       landmarksRef: "landmarks.json",
       poisRef: "pois.json",
@@ -898,6 +1356,7 @@ export function commitFrontendSnapshot({
       commitEligibility,
       geometryAssets: preparedGeometry?.geometryAssets ?? [],
       artifacts: {
+        ...preparedGeometry?.extractionProofArtifacts(),
         ...(preparedGeometry
           ? { "background-tileset.json": preparedGeometry.background }
           : {}),

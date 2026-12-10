@@ -40,6 +40,7 @@ export function createSnapshotMetadataCache({
   }
   function nowHandle(entry, now) {
     const stale =
+      entry.context.manifestFreshness === "potentially_outdated" ||
       new Date(now ?? Date.now()) > new Date(entry.active.staleAfter);
     const active = freeze({
       ...entry.active,

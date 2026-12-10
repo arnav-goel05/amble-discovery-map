@@ -20,7 +20,7 @@ export const approvedAlias = () => ({
   gmlIds: ["gml-a"],
   sourceTiles: [{ tilePath: "tiles/1/2/3_4.b3dm", batchIds: [0] }],
 });
-export function approvedIndexFixture(t) {
+export function approvedIndexFixture(t, { competingBuildings = false } = {}) {
   const root = fs.mkdtempSync(
     path.join(os.tmpdir(), "approved-index-resolution-"),
   );
@@ -42,8 +42,8 @@ export function approvedIndexFixture(t) {
   const batch = padded({
     "gml:id": ["gml-a", "gml-new"],
     "gml:name": ["Trusted Hall", "New Venue"],
-    Latitude: [1.3, 1.31],
-    Longitude: [103.8, 103.81],
+    Latitude: [1.3, competingBuildings ? 1.3004 : 1.31],
+    Longitude: [103.8, competingBuildings ? 103.8004 : 103.81],
   });
   const json = padded({ asset: { version: "2.0" } }, 0, 4);
   const glb = Buffer.alloc(20 + json.length);

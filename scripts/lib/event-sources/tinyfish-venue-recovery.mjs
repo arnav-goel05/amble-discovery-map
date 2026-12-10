@@ -749,17 +749,6 @@ export async function recoverMissingEventVenues({
   const previousByKey = new Map(
     (previous.records ?? []).map((item) => [item.key, item]),
   );
-  const previousExcludedPath = join(runDir, "normalized/excluded.json");
-  const priorMissingOccurrences = existsSync(previousExcludedPath)
-    ? new Set(
-        (JSON.parse(readFileSync(previousExcludedPath, "utf8")).records ?? [])
-          .filter(({ reasonCode }) => reasonCode === "missing_venue")
-          .map(
-            ({ sourceRecordRef, occurrenceIndex }) =>
-              `${sourceRecordRef}\u0000${occurrenceIndex}`,
-          ),
-      )
-    : null;
   let actualSearch = searchClient;
   let actualRendered = renderedClient;
   const candidates = [];
@@ -782,17 +771,16 @@ export async function recoverMissingEventVenues({
           { ...record, ...occurrence },
           { asOf: run.window.start },
         );
-        const exactPriorMissing = priorMissingOccurrences?.has(
-          `${recordRef}\u0000${occurrenceIndex}`,
-        );
         if (
           !venue &&
           !address &&
           occurrence.mode !== "online" &&
           record.mode !== "online" &&
-          (priorMissingOccurrences
-            ? exactPriorMissing
-            : !record.reasonCode && policy.eligible)
+          (!(occurrence.reasonCode ?? record.reasonCode) ||
+            ["secret_tba", "mobile_route", "missing_venue", "structural_venue_label"].includes(
+              occurrence.reasonCode ?? record.reasonCode,
+            )) &&
+          policy.eligible
         )
           candidates.push({
             sourceName,

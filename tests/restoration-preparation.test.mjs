@@ -91,7 +91,7 @@ test("skip source normalization never accepts URLs or traversal", () => {
     );
 });
 
-test("actual frontend preparation defers an active owner's source while preserving both retirement URIs in plan", (t) => {
+test("moving a building event to a point restores its source and defers a shared active source", (t) => {
   const root = fixture(t),
     runDir = path.join(root, "run"),
     A = "1/1/1_0.b3dm",
@@ -108,7 +108,16 @@ test("actual frontend preparation defers an active owner's source while preservi
     sources: [],
     lifecycleState: "active",
   };
-  write(path.join(runDir, "normalized/events.json"), { records: [event] });
+  const moved = { ...event, id: "moved-event", title: "Moved show", venue: "New point" };
+  write(path.join(runDir, "normalized/events.json"), { records: [event, moved] });
+  write(path.join(runDir, "stages/moved/resolve.json"), {
+    result: {
+      approvedLocationId: "new-point",
+      locationKind: "fixed_point",
+      canonicalVenue: "New point",
+      coordinates: { lng: 103.81, lat: 1.31 },
+    },
+  });
   write(path.join(runDir, "stages/keep/resolve.json"), {
     result: {
       resolutionStatus: "approved",
@@ -140,6 +149,11 @@ test("actual frontend preparation defers an active owner's source while preservi
     runDir,
     state: {
       venues: {
+        moved: {
+          venue: "New point",
+          eventIds: [moved.id],
+          stages: { resolve: { status: "success", outputRef: "stages/moved/resolve.json" } },
+        },
         keep: {
           venue: "Keep",
           eventIds: [event.id],
@@ -163,7 +177,7 @@ test("actual frontend preparation defers an active owner's source while preservi
     currentLandmarks: [
       {
         id: "gone",
-        events: [{ id: "expired", title: "Expired", dateText: "1 Jan 2020" }],
+        events: [moved],
       },
       { id: "keep", anchor: { lng: 103.8, lat: 1.3 }, events: [event] },
     ],
@@ -184,6 +198,12 @@ test("actual frontend preparation defers an active owner's source while preservi
     copiedSourceUris: [B],
     deferredSourceUris: [A],
   });
+  const landmarks = JSON.parse(fs.readFileSync(path.join(runDir, "frontend/approved-landmarks.json"))).records;
+  const pois = JSON.parse(fs.readFileSync(path.join(runDir, "frontend/approved-pois.json"))).records;
+  assert.deepEqual(landmarks.find((item) => item.id === "new-point").events.map((item) => item.id), [moved.id]);
+  assert.ok(!landmarks.some((item) => item.id === "gone"));
+  assert.deepEqual(pois.map((item) => item.id), ["keep"]);
+  assert.equal(fs.readFileSync(path.join(runDir, "frontend/assets/optimized-tiles", B), "utf8"), "disjoint retired raw fixture");
   assert.equal(
     plan.classifications.find((item) => item.poiId === "keep").highlightAction,
     "noop",

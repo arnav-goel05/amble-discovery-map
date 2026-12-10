@@ -4,6 +4,7 @@ import {
   projectEventActivities,
   validateActivityProjection,
 } from "../scripts/lib/event-pipeline/activity-projection.mjs";
+import { assessActivityInclusion } from "../scripts/lib/event-sources/activity-policy.mjs";
 
 const occurrence = ({
   id,
@@ -68,6 +69,102 @@ const occurrence = ({
       mappingStatus,
     },
   ],
+});
+
+test("independent provider IDs share an evidenced performance without collapsing ambiguous siblings", () => {
+  const common = {
+    authorityRefs: ["organizer:show"],
+    date: "2026-08-01T10:00:00+08:00",
+  };
+  const a = {
+    ...occurrence({ ...common, id: "a", source: "SISTIC" }),
+    stableSourceOccurrenceIds: ["SISTIC:show#provider-a"],
+  };
+  const b = {
+    ...occurrence({
+      ...common,
+      id: "b",
+      source: "Catch.sg",
+      listing: "Catch.sg:show",
+    }),
+    stableSourceOccurrenceIds: ["Catch.sg:show#provider-b"],
+  };
+  const project = (events) =>
+    projectEventActivities({ runId: "cross-provider", events }).activities
+      .records[0];
+  const together = project([a, b]);
+  assert.equal(together.sessions.length, 1);
+  assert.equal(together.sessions[0].occurrenceIds.length, 2);
+  const sibling = {
+    ...occurrence({ ...common, id: "c", source: "SISTIC" }),
+    stableSourceOccurrenceIds: ["SISTIC:show#provider-c"],
+  };
+  const result = projectEventActivities({
+    runId: "cross-provider",
+    events: [a, b, sibling],
+  });
+  const ambiguous = result.activities.records[0];
+  assert.equal(ambiguous.sessions.length, 2);
+  assert.deepEqual(
+    ambiguous.sessions.flatMap((session) => session.occurrenceIds).sort(),
+    ["a", "c"],
+  );
+  assert.deepEqual(ambiguous.occurrenceIds, ["a", "c"]);
+  assert.ok(
+    ambiguous.sourceOffers.every((offer) => offer.source !== "Catch.sg"),
+  );
+  const held = result.reviews.records.find(
+    (item) => item.reasonCode === "ambiguous_session_match",
+  );
+  assert.deepEqual(held.occurrenceIds, ["b"]);
+  assert.deepEqual(held.evidence.candidateOccurrenceIds, ["a", "c"]);
+  assert.equal(held.evidence.sources[0].recordRef, "raw/b");
+  assert.deepEqual(held.evidence.stableSourceOccurrenceIds, [
+    "Catch.sg:show#provider-b",
+  ]);
+  const reversed = projectEventActivities({
+    runId: "cross-provider",
+    events: [sibling, b, a],
+  });
+  assert.deepEqual(reversed.activities.records[0].sessions, ambiguous.sessions);
+  assert.deepEqual(reversed.reviews.records, result.reviews.records);
+});
+
+test("a generic programme record cannot choose between simultaneous venues", () => {
+  const authorityRefs = ["programme:festival"];
+  const common = { authorityRefs, date: "2026-08-01T10:00:00+08:00" };
+  const result = projectEventActivities({
+    runId: "ambiguous",
+    events: [
+      occurrence({
+        ...common,
+        id: "a",
+        venue: "Venue A",
+        approvedLocationId: "a",
+      }),
+      occurrence({
+        ...common,
+        id: "b",
+        venue: "Venue B",
+        approvedLocationId: "b",
+      }),
+      occurrence({
+        ...common,
+        id: "generic",
+        venue: "Multiple locations",
+        approvedLocationId: null,
+        publicPlacement: "off_map",
+        mappingStatus: "not_required",
+      }),
+    ],
+  });
+  const activity = result.activities.records[0];
+  const groups = activity.venueGroups;
+  assert.equal(groups.length, 3);
+  for (const group of groups.filter((item) => item.approvedLocationId)) {
+    assert.deepEqual(group.occurrenceIds, [group.approvedLocationId]);
+    assert.equal(group.sessionIds.length, 1);
+  }
 });
 
 test("authority-linked exact evidence suppresses a redundant coarse offsite projection", () => {
@@ -469,6 +566,105 @@ test("deduplicates safe offers and scopes partial coverage to sessions", () => {
   assert.equal(activity.sourceOffers[0].sessionIds.length, 1);
 });
 
+test("source date precision survives inclusion and projection through the Singapore day", () => {
+  const record = {
+    title: "Example Show",
+    schedule: { kind: "exact", start: "2026-08-01", end: "2026-08-01" },
+  };
+  const included = assessActivityInclusion(record, {
+    asOf: "2026-08-01T23:59:59.999+08:00",
+  });
+  assert.equal(included.eligible, true);
+  assert.equal(included.schedule.startPrecision, "date");
+  assert.equal(
+    assessActivityInclusion(
+      { ...record, schedule: included.schedule },
+      { asOf: "2026-08-02T00:00:00+08:00" },
+    ).reasonCode,
+    "expired",
+  );
+  const projection = projectEventActivities({
+    events: [occurrence({ id: "date-only", schedule: included.schedule })],
+  });
+  assert.equal(
+    projection.activities.records[0].sessions[0].schedule.startPrecision,
+    "date",
+  );
+
+  const dateEnd = {
+    kind: "range",
+    start: "2026-07-31T09:00:00+08:00",
+    end: "2026-08-01T00:00:00+08:00",
+    endPrecision: "date",
+  };
+  assert.equal(
+    assessActivityInclusion(
+      { title: record.title, schedule: dateEnd },
+      { asOf: "2026-08-01T23:00:00+08:00" },
+    ).eligible,
+    true,
+  );
+  const rawDateEnd = assessActivityInclusion(
+    {
+      title: record.title,
+      schedule: { ...dateEnd, end: "2026-08-01", endPrecision: undefined },
+    },
+    { asOf: "2026-08-01T23:00:00+08:00" },
+  );
+  assert.equal(rawDateEnd.eligible, true);
+  assert.equal(rawDateEnd.schedule.endPrecision, "date");
+  assert.equal(
+    assessActivityInclusion(
+      { title: record.title, schedule: rawDateEnd.schedule },
+      { asOf: "2026-08-02T00:00:00+08:00" },
+    ).reasonCode,
+    "expired",
+  );
+  const midnight = {
+    kind: "exact",
+    start: "2026-08-01T00:00:00+08:00",
+    end: "2026-08-01T00:00:00+08:00",
+    startPrecision: "time",
+  };
+  assert.equal(
+    assessActivityInclusion(
+      { title: record.title, schedule: midnight },
+      { asOf: "2026-08-01T00:00:01+08:00" },
+    ).reasonCode,
+    "expired",
+  );
+});
+
+test("source offer stays session-scoped when one session expands to two", () => {
+  const first = occurrence({
+    id: "first",
+    source: "Catch.sg",
+    url: "https://www.catch.sg/show",
+  });
+  const second = occurrence({
+    id: "second",
+    source: "Fever",
+    date: "2026-08-02",
+    url: "https://feverup.com/show",
+  });
+  const one = projectEventActivities({ events: [first] }).activities.records[0];
+  assert.equal(one.sourceOffers[0].scope, "sessions");
+  assert.deepEqual(one.sourceOffers[0].sessionIds, [one.sessions[0].sessionId]);
+  const expanded = projectEventActivities({
+    events: [first, second],
+    previousActivities: [one],
+  }).activities.records[0];
+  const catchOffer = expanded.sourceOffers.find(
+    (offer) => offer.source === "Catch.sg",
+  );
+  const feverOffer = expanded.sourceOffers.find(
+    (offer) => offer.source === "Fever",
+  );
+  assert.equal(catchOffer.scope, "sessions");
+  assert.equal(feverOffer.scope, "sessions");
+  assert.notDeepEqual(catchOffer.sessionIds, feverOffer.sessionIds);
+});
+
 test("groups source parents before matching a broad range to individual sessions", () => {
   const result = projectEventActivities({
     runId: "parent-range",
@@ -599,6 +795,52 @@ test("date-only source evidence yields to a single richer timed session determin
   assert.deepEqual(forward.scheduleSummary, reverse.scheduleSummary);
 });
 
+test("distinct provider occurrence identities preserve a date-only sibling and scoped offers", () => {
+  for (const count of [1, 2]) {
+    const make = (id, start) => ({
+      ...occurrence({
+        id,
+        title: "Sibling Show",
+        url: `https://example.com/${id}`,
+        schedule: { kind: "exact", start, end: start, displayText: start },
+      }),
+      stableSourceOccurrenceIds: [
+        `SISTIC:show#provider-${id}`,
+        `SISTIC:show#provider-${id}#venue-ab12`,
+      ],
+    });
+    const events = [
+      make("day", "2026-09-12"),
+      ...["10:00", "15:00"]
+        .slice(0, count)
+        .map((time, i) => make(`timed-${i}`, `2026-09-12T${time}:00+08:00`)),
+    ];
+    const project = (rows) =>
+      projectEventActivities({ runId: "identified-coarse", events: rows });
+    const forward = project(events),
+      reverse = project([...events].reverse());
+    const activity = forward.activities.records[0];
+    assert.equal(activity.sessions.length, count + 1);
+    assert.equal(
+      forward.reviews.records.filter(
+        (row) => row.reasonCode === "ambiguous_session_match",
+      ).length,
+      0,
+    );
+    for (const event of events) {
+      const session = activity.sessions.find((row) =>
+        row.occurrenceIds.includes(event.id),
+      );
+      const offer = activity.sourceOffers.find(
+        (row) => row.url === event.sources[0].sourceUrl,
+      );
+      assert.deepEqual(offer.sessionIds, [session.sessionId]);
+    }
+    assert.deepEqual(activity.sessions, reverse.activities.records[0].sessions);
+    assert.deepEqual(forward.reviews.records, reverse.reviews.records);
+  }
+});
+
 test("ambiguous date-only evidence does not create a third session beside two explicit showtimes", () => {
   const authorityRefs = ["sistic:double-show"];
   const events = [
@@ -635,11 +877,18 @@ test("ambiguous date-only evidence does not create a third session beside two ex
   });
   const activity = result.activities.records[0];
   assert.equal(activity.sessions.length, 2);
-  assert.equal(activity.sourceOffers.length, 2);
-  assert.equal(result.activities.counts.coarseEnvelopesSuppressed, 1);
+  assert.equal(activity.sourceOffers.length, 1);
+  const held = result.reviews.records.find(
+    (item) => item.reasonCode === "ambiguous_session_match",
+  );
+  assert.deepEqual(held.occurrenceIds, ["coarse-day"]);
+  assert.deepEqual(held.evidence.candidateOccurrenceIds, [
+    "timed-1",
+    "timed-2",
+  ]);
   assert.equal(
-    activity.sourceOffers.find(({ source }) => source === "Catch.sg").scope,
-    "activity",
+    held.evidence.observation.sources[0].sourceUrl,
+    "https://www.sistic.com.sg/events/show",
   );
 });
 
@@ -870,4 +1119,86 @@ test("keeps generic repeated titles separate and reviews conflicting approved ve
     ),
     true,
   );
+});
+
+test("a provider date window does not become an extra session beside an in-window showing", () => {
+  const authorityRefs = ["sistic:window-show"];
+  const result = projectEventActivities({
+    runId: "window-evidence",
+    events: [
+      occurrence({
+        id: "window",
+        source: "Catch.sg",
+        title: "Window Show",
+        authorityRefs,
+        schedule: {
+          kind: "range",
+          start: "2026-09-01",
+          end: "2026-09-30",
+          startPrecision: "date",
+        },
+      }),
+      occurrence({
+        id: "showtime",
+        source: "SISTIC",
+        title: "Window Show",
+        authorityRefs,
+        schedule: {
+          kind: "exact",
+          start: "2026-09-12T19:30:00+08:00",
+          end: "2026-09-12T21:30:00+08:00",
+        },
+      }),
+    ],
+  });
+  assert.equal(result.activities.records[0].sessions.length, 1);
+  assert.equal(
+    result.activities.records[0].sessions[0].schedule.start,
+    "2026-09-12T19:30:00+08:00",
+  );
+});
+
+test("session freshness remains scoped to each occurrence", () => {
+  const events = [
+    {
+      ...occurrence({ id: "fresh", date: "2026-08-01T10:00:00+08:00" }),
+      freshness: "current",
+    },
+    {
+      ...occurrence({ id: "stale", date: "2026-08-02T10:00:00+08:00" }),
+      freshness: "stale",
+    },
+  ];
+  const activity = projectEventActivities({ runId: "freshness", events })
+    .activities.records[0];
+  assert.equal(
+    activity.sessions.find((session) => session.occurrenceIds.includes("fresh"))
+      .freshness,
+    "current",
+  );
+  assert.equal(
+    activity.sessions.find((session) => session.occurrenceIds.includes("stale"))
+      .freshness,
+    "stale",
+  );
+});
+
+
+test("current corroboration refreshes only the equivalent session", () => {
+  const common = { authorityRefs: ["organizer:show"], date: "2026-08-01T10:00:00+08:00" };
+  const a = { ...occurrence({ ...common, id: "fresh-a" }), freshness: "stale", fieldFreshness: { schedule: "current" } };
+  const b = { ...occurrence({ ...common, id: "stale-b", source: "Catch.sg", listing: "Catch.sg:show" }), freshness: "stale" };
+  const result = projectEventActivities({ runId: "fresh-corroboration", events: [a, b] }).activities.records[0];
+  assert.equal(result.sessions.length, 1);
+  assert.equal(result.sessions[0].freshness, "current");
+});
+
+test("projects freshness of displayed shared fields and each selected venue", () => {
+  const first = { ...occurrence({ id: "a", date: "2026-08-01T10:00:00+08:00" }), description: "Carried description", freshness: "stale", fieldFreshness: { title: "current", description: "stale", location: "stale", schedule: "current" } };
+  const second = { ...occurrence({ id: "b", date: "2026-08-02T10:00:00+08:00", venue: "Other Hall", approvedLocationId: "other-hall" }), freshness: "current", fieldFreshness: { title: "current", location: "current", schedule: "current" } };
+  const activity = projectEventActivities({ runId: "field-freshness", events: [first, second] }).activities.records[0];
+  assert.equal(activity.fieldFreshness.description, "stale");
+  assert.equal(activity.sessions[0].freshness, "current");
+  assert.equal(activity.venueGroups.find((group) => group.label === "Victoria Theatre").freshness, "stale");
+  assert.equal(activity.venueGroups.find((group) => group.label === "Other Hall").freshness, "current");
 });

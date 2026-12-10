@@ -311,7 +311,9 @@ function parentSummary(root, rows) {
   const productUrls = unique(
     events.flatMap((event) =>
       (event.sources ?? []).map((source) =>
-        singleProductUrl(source.sourceUrl ?? source.url ?? event.eventUrl),
+        singleProductUrl(
+          source.verifiedEventUrl ?? source.sourceUrl ?? source.url,
+        ),
       ),
     ),
   );
@@ -544,6 +546,7 @@ function sessionFor(
       ]),
     ),
     schedule,
+    freshness: (event.fieldFreshness?.schedule ?? event.freshness) === "stale" ? "stale" : "current",
     availability:
       event.availability ?? event.sessions?.[0]?.availability ?? "unknown",
     venueGroupIds: [],
@@ -578,6 +581,10 @@ function singaporeMoment(value) {
 }
 
 function displayClock(value) {
+  const military = clean(value).match(
+    /\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*(?:am|pm)\b)/i,
+  );
+  if (military) return `${military[1].padStart(2, "0")}:${military[2]}`;
   const match = clean(value).match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/i);
   if (!match) return null;
   let hour = Number(match[1]);
@@ -597,8 +604,12 @@ function explicitScheduleMoment(event) {
     event.dateText ??
     null;
   const moment = singaporeMoment(start);
-  if (!moment || moment.includes("T")) return moment;
-  const clock = displayClock(schedule.displayText ?? event.timeText);
+  if (!moment) return moment;
+  const clock =
+    displayClock(event.timeText) ?? displayClock(schedule.displayText);
+  if (schedule.startPrecision === "date")
+    return clock ? `${moment.slice(0, 10)}T${clock}` : moment.slice(0, 10);
+  if (moment.includes("T")) return moment;
   return clock ? `${moment}T${clock}` : moment;
 }
 
@@ -624,7 +635,7 @@ function equivalentSessionFingerprint(event, venueEvent = event) {
 }
 
 function scheduleIsTimed(event) {
-  if (event.allDay === true) return false;
+  if (event.allDay === true || scheduleOf(event).kind === "range") return false;
   const moment = explicitScheduleMoment(event);
   return Boolean(moment?.includes("T"));
 }
@@ -652,9 +663,23 @@ function specificVenueRank(event) {
   return 0;
 }
 
+function independentlyIdentifiedSiblings(a, b) {
+  const ids = (event) =>
+    (event.stableSourceOccurrenceIds ?? []).map((id) =>
+      String(id).replace(/#venue-[a-f0-9]+$/, ""),
+    );
+  const left = ids(a),
+    right = ids(b);
+  if (left.some((id) => right.includes(id))) return false;
+  return left.some((id) =>
+    right.some((other) => id.split(":", 1)[0] === other.split(":", 1)[0]),
+  );
+}
+
 function coarseSchedulePlan(members) {
   const targets = new Map();
   const suppressed = new Set();
+  const ambiguous = new Map();
   for (const event of members) {
     if (scheduleIsTimed(event)) continue;
     const day = singaporeDay(
@@ -667,13 +692,27 @@ function coarseSchedulePlan(members) {
     const location = venueKey(event);
     const candidates = members.filter((candidate) => {
       if (candidate === event || !scheduleIsTimed(candidate)) return false;
+      if (
+        scheduleOf(event).kind !== "range" &&
+        independentlyIdentifiedSiblings(event, candidate)
+      )
+        return false;
       const candidateDay = singaporeDay(
         scheduleOf(candidate).start ??
           candidate.startDateTime ??
           candidate.startsAt ??
           candidate.dateText,
       );
-      if (candidateDay !== day) return false;
+      const rangeEnd =
+        scheduleOf(event).kind === "range"
+          ? singaporeDay(scheduleOf(event).end)
+          : day;
+      if (
+        !candidateDay ||
+        candidateDay < day ||
+        candidateDay > (rangeEnd ?? day)
+      )
+        return false;
       if (venueKey(candidate) === location) return true;
       return (
         genericVenue(event) &&
@@ -682,6 +721,10 @@ function coarseSchedulePlan(members) {
       );
     });
     if (!candidates.length) continue;
+    // A programme-wide date or venue cannot identify one of several
+    // simultaneous activations merely because they share an authority link.
+    if (genericVenue(event) && new Set(candidates.map(venueKey)).size > 1)
+      continue;
     const grounded =
       location !== "location-tba" ||
       candidates.some((candidate) =>
@@ -690,7 +733,9 @@ function coarseSchedulePlan(members) {
     if (!grounded) continue;
     if (candidates.length === 1)
       targets.set(occurrenceIdOf(event), candidates[0]);
-    else {
+    else if (scheduleOf(event).kind !== "range") {
+      ambiguous.set(occurrenceIdOf(event), candidates);
+    } else {
       // Keep the occurrence attached to one deterministic session to satisfy
       // projection membership invariants, while its source offer remains
       // activity-scoped because the coarse evidence does not identify a
@@ -699,7 +744,7 @@ function coarseSchedulePlan(members) {
       suppressed.add(occurrenceIdOf(event));
     }
   }
-  return { targets, suppressed };
+  return { targets, suppressed, ambiguous };
 }
 
 function preferredVenueByOccurrence(members, scheduleTargets) {
@@ -721,6 +766,10 @@ function preferredVenueByOccurrence(members, scheduleTargets) {
   }
   const preferred = new Map();
   for (const rows of bySchedule.values()) {
+    const specificVenues = new Set(
+      rows.filter((event) => specificVenueRank(event) > 0).map(venueKey),
+    );
+    if (specificVenues.size > 1) continue;
     const specific = [...rows].sort(
       (left, right) =>
         specificVenueRank(right) - specificVenueRank(left) ||
@@ -776,7 +825,7 @@ function preferredVenueByOccurrence(members, scheduleTargets) {
   return preferred;
 }
 
-function mergeEquivalentSessions(activityId, members) {
+function mergeEquivalentSessions(activityId, members, reviews, runId) {
   const byFingerprint = new Map();
   const sessionByOccurrence = new Map();
   const schedulePlan = coarseSchedulePlan(members);
@@ -784,14 +833,118 @@ function mergeEquivalentSessions(activityId, members) {
     members,
     schedulePlan.targets,
   );
+  // If one provider explicitly identifies multiple sessions with the same
+  // schedule and venue, another provider's matching row cannot identify which
+  // sibling it describes. Keep every row in that ambiguous group separate.
+  const fingerprintMembers = new Map();
   for (const event of members) {
     const scheduleEvent =
       schedulePlan.targets.get(occurrenceIdOf(event)) ?? event;
     const venueEvent = preferredVenue.get(occurrenceIdOf(event)) ?? event;
     const fingerprint = equivalentSessionFingerprint(scheduleEvent, venueEvent);
+    const group = fingerprintMembers.get(fingerprint) ?? [];
+    group.push(event);
+    fingerprintMembers.set(fingerprint, group);
+  }
+  const ambiguous = new Set();
+  const heldOccurrences = new Set();
+  for (const [id, candidates] of schedulePlan.ambiguous) {
+    const event = members.find((item) => occurrenceIdOf(item) === id);
+    heldOccurrences.add(id);
+    reviews.push(
+      review({
+        runId,
+        reasonCode: "ambiguous_session_match",
+        occurrenceIds: [id],
+        evidence: {
+          candidateOccurrenceIds: candidates.map(occurrenceIdOf).sort(),
+          stableSourceOccurrenceIds: event.stableSourceOccurrenceIds ?? [],
+          sources: event.sources ?? [],
+          sessions: event.sessions ?? [],
+          provenanceRefs: event.provenanceRefs ?? [],
+          observation: event,
+        },
+      }),
+    );
+  }
+  for (const [fingerprint, group] of fingerprintMembers) {
+    const byProvider = new Map();
+    const explicitEnds = new Map();
+    for (const event of group) {
+      const provider = event.sourceName;
+      const end = scheduleOf(event).end;
+      if (!provider || !end) continue;
+      const ends = explicitEnds.get(provider) ?? new Set();
+      ends.add(singaporeMoment(end));
+      explicitEnds.set(provider, ends);
+    }
+    for (const event of group) {
+      if ((explicitEnds.get(event.sourceName)?.size ?? 0) > 1) {
+        if (!byProvider.has(event.sourceName))
+          byProvider.set(event.sourceName, new Set());
+        byProvider.get(event.sourceName).add(occurrenceIdOf(event));
+      }
+      for (const id of event.stableSourceOccurrenceIds ?? []) {
+        // Venue-scoped and unscoped forms of the same ID are aliases.
+        const base = String(id).replace(/#venue-[a-f0-9]+$/, "");
+        const provider = base.split(":", 1)[0];
+        if (!byProvider.has(provider)) byProvider.set(provider, new Set());
+        byProvider.get(provider).add(base);
+      }
+    }
+    const anchors = [...byProvider.entries()]
+      .filter(([, ids]) => ids.size > 1)
+      .sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0]));
+    if (!anchors.length) continue;
+    ambiguous.add(fingerprint);
+    const anchor = anchors[0][0];
+    const candidates = group.filter(
+      (event) =>
+        (event.sourceName === anchor &&
+          (explicitEnds.get(anchor)?.size ?? 0) > 1) ||
+        (event.stableSourceOccurrenceIds ?? []).some(
+          (id) => String(id).split(":", 1)[0] === anchor,
+        ),
+    );
+    for (const event of group) {
+      if (candidates.includes(event)) continue;
+      const occurrenceId = occurrenceIdOf(event);
+      heldOccurrences.add(occurrenceId);
+      reviews.push(
+        review({
+          runId,
+          reasonCode: "ambiguous_session_match",
+          occurrenceIds: [occurrenceId],
+          evidence: {
+            candidateOccurrenceIds: candidates.map(occurrenceIdOf),
+            stableSourceOccurrenceIds: event.stableSourceOccurrenceIds ?? [],
+            sources: event.sources ?? [],
+            sessions: event.sessions ?? [],
+            provenanceRefs: event.provenanceRefs ?? [],
+          },
+        }),
+      );
+    }
+  }
+  for (const event of members) {
+    if (heldOccurrences.has(occurrenceIdOf(event))) continue;
+    const scheduleEvent =
+      schedulePlan.targets.get(occurrenceIdOf(event)) ?? event;
+    const venueEvent = preferredVenue.get(occurrenceIdOf(event)) ?? event;
+    const baseFingerprint = equivalentSessionFingerprint(
+      scheduleEvent,
+      venueEvent,
+    );
+    const fingerprint = ambiguous.has(baseFingerprint)
+      ? `${baseFingerprint}\0${occurrenceIdOf(event)}`
+      : baseFingerprint;
     const current =
       byFingerprint.get(fingerprint) ??
       sessionFor(activityId, event, venueEvent, scheduleEvent);
+    if ((event.fieldFreshness?.schedule ?? event.freshness) !== "stale")
+      current.freshness = "current";
+    if (ambiguous.has(baseFingerprint))
+      current.sessionId = `session:${sha(`${activityId}\0${fingerprint}`).slice(0, 24)}`;
     current.occurrenceIds = unique([
       ...current.occurrenceIds,
       occurrenceIdOf(event),
@@ -826,6 +979,7 @@ function mergeEquivalentSessions(activityId, members) {
     sessionByOccurrence,
     preferredVenue,
     activityScopedOccurrences: schedulePlan.suppressed,
+    heldOccurrences,
   };
 }
 
@@ -920,10 +1074,10 @@ function sourceOffers(
     const sessionId = sessionByOccurrence.get(occurrenceIdOf(event));
     for (const source of event.sources ?? []) {
       const url = canonicalUrl(
-        source.verifiedEventUrl ?? source.sourceUrl ?? source.url ?? event.eventUrl,
+        source.verifiedEventUrl ?? source.sourceUrl ?? source.url,
       );
       if (!url) {
-        if (source.sourceUrl || source.url || event.eventUrl)
+        if (source.sourceUrl || source.url || source.verifiedEventUrl)
           reviews.push(
             review({
               runId,
@@ -957,15 +1111,11 @@ function sourceOffers(
       offers.set(key, current);
     }
   }
-  const totalSessions = new Set(sessionByOccurrence.values()).size;
   return [...offers.values()]
     .map((offer) => {
       offer.sessionIds = unique(offer.sessionIds);
       offer.evidenceRefs = unique(offer.evidenceRefs);
-      offer.scope =
-        offer.coversActivity || offer.sessionIds.length === totalSessions
-          ? "activity"
-          : "sessions";
+      offer.scope = offer.coversActivity ? "activity" : "sessions";
       delete offer.coversActivity;
       if (offer.scope === "activity") offer.sessionIds = [];
       return offer;
@@ -1034,7 +1184,7 @@ export function projectEventActivities({
   const records = [];
   let coarseEnvelopesSuppressed = 0;
   for (const rows of groups.values()) {
-    const members = rows
+    let members = rows
       .map((item) => item.event)
       .sort((a, b) => occurrenceIdOf(a).localeCompare(occurrenceIdOf(b)));
     const parentActivities = unique(
@@ -1054,7 +1204,11 @@ export function projectEventActivities({
       sessionByOccurrence,
       preferredVenue,
       activityScopedOccurrences,
-    } = mergeEquivalentSessions(activityId, members);
+      heldOccurrences,
+    } = mergeEquivalentSessions(activityId, members, reviews, runId);
+    members = members.filter(
+      (event) => !heldOccurrences.has(occurrenceIdOf(event)),
+    );
     coarseEnvelopesSuppressed += activityScopedOccurrences.size;
     const sessionById = new Map(
       sessions.map((session) => [session.sessionId, session]),
@@ -1076,6 +1230,7 @@ export function projectEventActivities({
               venueEvent.venueName,
           ) || "Location TBA",
         address: clean(venueOccurrence.address ?? venueEvent.address) || null,
+        freshness: venueEvent.fieldFreshness?.location ?? "current",
         publicPlacement:
           venueEvent.publicPlacement ??
           venueOccurrence.publicPlacement ??
@@ -1084,6 +1239,8 @@ export function projectEventActivities({
           venueEvent.mappingStatus ??
           venueOccurrence.mappingStatus ??
           "pending_review",
+        locationKind:
+          venueEvent.locationKind ?? venueOccurrence.locationKind ?? "building",
         approvedLocationId:
           venueOccurrence.approvedLocationId ??
           venueEvent.approvedLocationId ??
@@ -1124,14 +1281,30 @@ export function projectEventActivities({
       freshness: members.some((item) => item.freshness === "stale")
         ? "stale"
         : "current",
-      sourceParentActivityIds: parentActivities,
-      sourceParentListingIds: unique(
-        rows.flatMap((item) =>
-          item.parents.map((record) => record.parentListingId),
+      fieldFreshness: Object.fromEntries(
+        ["title", "description", "category", "organizer", "price"].flatMap((field) => {
+          const selected = field === "title" ? primary : members.find((item) => clean(item[field]));
+          return selected?.fieldFreshness?.[field]
+            ? [[field, selected.fieldFreshness[field]]]
+            : [];
+        }),
+      ),
+      sourceParentActivityIds: unique(
+        members.flatMap((event) =>
+          parentRecords(event).map((record) => record.parentActivityId),
         ),
       ),
+      sourceParentListingIds: unique(
+        rows
+          .filter((item) => !heldOccurrences.has(occurrenceIdOf(item.event)))
+          .flatMap((item) =>
+            item.parents.map((record) => record.parentListingId),
+          ),
+      ),
       sources: unique(
-        rows.flatMap((item) => item.parents.map((record) => record.source)),
+        rows
+          .filter((item) => !heldOccurrences.has(occurrenceIdOf(item.event)))
+          .flatMap((item) => item.parents.map((record) => record.source)),
       ),
       occurrenceIds: members.map(occurrenceIdOf),
       sessions,

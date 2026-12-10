@@ -57,6 +57,28 @@ const landmarks = [
   },
 ];
 
+test("canonical discovery freshness follows matching sessions and venues", () => {
+  const activity = {
+    id: "activity:mixed", activityId: "activity:mixed", title: "Mixed activity",
+    freshness: "stale", projectedSessionIds: ["fresh"], projectedVenueGroupId: "fresh-venue",
+    sessions: [
+      { sessionId: "fresh", freshness: "current", schedule: { kind: "exact", start: "2026-07-20T10:00:00+08:00" }, venueGroupIds: ["fresh-venue"] },
+      { sessionId: "stale", freshness: "stale", schedule: { kind: "exact", start: "2026-07-21T10:00:00+08:00" }, venueGroupIds: ["stale-venue"] },
+    ],
+    venueGroups: [
+      { venueGroupId: "fresh-venue", label: "Fresh venue", sessionIds: ["fresh"] },
+      { venueGroupId: "stale-venue", label: "Stale venue", sessionIds: ["stale"], freshness: "stale" },
+    ], sourceOffers: [],
+  };
+  const model = createEventDiscoveryModel([{ id: "fresh-venue", label: "Fresh venue", anchor: { lng: 103.8, lat: 1.3 }, events: [activity] }]);
+  const result = model.filter({}).events[0];
+  assert.equal(result.freshness, "current");
+  assert.deepEqual(result.matchingSessions.map((session) => session.sessionId), ["fresh"]);
+  activity.sessions[0].freshness = "stale";
+  const staleModel = createEventDiscoveryModel([{ id: "fresh-venue", label: "Fresh venue", anchor: { lng: 103.8, lat: 1.3 }, events: [activity] }]);
+  assert.equal(staleModel.filter({}).events[0].freshness, "stale");
+});
+
 test("normalized search matches title, venue, landmark, and represented date", () => {
   const model = createEventDiscoveryModel(landmarks);
   assert.deepEqual(
@@ -908,4 +930,30 @@ test("projected venues cannot borrow a different venue's unexpired session", () 
     model.filter({ dateStart: "2026-11-15", dateEnd: "2026-11-15" }).events,
     [],
   );
+});
+
+
+test("shared session freshness follows the matching venue projection", () => {
+  const activity = {
+    id: "shared", activityId: "shared", title: "Shared session", freshness: "current",
+    sessions: [{ sessionId: "s", freshness: "current", schedule: { kind: "exact", start: "2026-07-20T10:00:00+08:00" }, venueGroupIds: ["a", "b"] }],
+    venueGroups: [
+      { venueGroupId: "a", label: "A", sessionIds: ["s"], freshness: "current" },
+      { venueGroupId: "b", label: "B", sessionIds: ["s"], freshness: "stale" },
+    ], sourceOffers: [], projectedVenueGroupId: "b", projectedSessionIds: ["s"],
+  };
+  const result = createEventDiscoveryModel([{ id: "b", label: "B", events: [activity] }]).filter({}).events[0];
+  assert.equal(result.freshness, "stale");
+  assert.equal(result.matchingSessions[0].venue, "B");
+});
+
+test("date filters ignore inferred ends but include confirmed date-only end days", () => {
+  const schedules = [
+    { kind: "exact", start: "2026-07-20T10:00:00+08:00", end: "2026-07-23T23:59:00+08:00", endInferred: true, startPrecision: "time" },
+    { kind: "range", start: "2026-07-20T00:00:00+08:00", end: "2026-07-23T00:00:00+08:00", startPrecision: "date", endPrecision: "date" },
+  ];
+  const activity = { id: "dates", activityId: "dates", title: "Dates", projectedVenueGroupId: "g", projectedSessionIds: ["inferred", "range"], sessions: schedules.map((schedule, i) => ({ sessionId: ["inferred", "range"][i], schedule, venueGroupIds: ["g"] })), venueGroups: [{ venueGroupId: "g", sessionIds: ["inferred", "range"] }], sourceOffers: [] };
+  const model = createEventDiscoveryModel([{ id: "g", label: "G", events: [activity] }]);
+  assert.deepEqual(model.filter({ dateStart: "2026-07-23", dateEnd: "2026-07-23" }).events[0].matchingSessions.map(s => s.sessionId), ["range"]);
+  assert.equal(model.filter({ dateStart: "2026-07-24", dateEnd: "2026-07-24" }).events.length, 0);
 });

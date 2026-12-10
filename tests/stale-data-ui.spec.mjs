@@ -13,9 +13,7 @@ for (const [name, size] of [
   ["desktop", { width: 1280, height: 800 }],
   ["mobile", { width: 390, height: 760 }],
 ]) {
-  test(`${name} hides the stale notice and shows an explicit unavailable state`, async ({
-    page,
-  }) => {
+  test(`${name} shows stale and unavailable notices`, async ({ page }) => {
     await page.setViewportSize(size);
     await mount(page);
     await page.evaluate(() =>
@@ -25,7 +23,9 @@ for (const [name, size] of [
       }),
     );
     const indicator = page.locator("#snapshot-status");
-    await expect(indicator).toBeHidden();
+    await expect(indicator).toBeVisible();
+    await expect(indicator).toContainText("may be outdated");
+    await expect(indicator).toHaveAttribute("role", "status");
     await expect(indicator).toHaveAttribute("data-state", "stale");
     await expect(page.locator("#snapshot-status")).toHaveCount(1);
 
@@ -232,7 +232,7 @@ test("a recovered active snapshot reconciles events in place and later outages p
   await page.evaluate(() =>
     window.dispatchEvent(new CustomEvent("whats-here:snapshot-refresh")),
   );
-  await expect(page.locator("#snapshot-status")).toBeHidden();
+  await expect(page.locator("#snapshot-status")).toBeVisible();
   await expect(page.locator("#snapshot-status")).toHaveAttribute(
     "data-state",
     "stale",

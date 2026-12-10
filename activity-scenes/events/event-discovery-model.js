@@ -139,15 +139,22 @@ function activityResult(
         ),
       }))
       .filter((group) => group.occurrences.length);
-    const matchingSessions =
-      matchingSessionIds.size > 0
-        ? sessions.filter((session) =>
-            matchingSessionIds.has(session.sessionId),
-          )
+    const matchingSessions = matchingOccurrences.flatMap((occurrence) => {
+      const groupId = occurrence.sourceEvent?.projectedVenueGroupId;
+      const candidates = groupId
+        ? venueGroups.find((group) => group.venueGroupId === groupId)?.occurrences ?? []
         : sessions;
+      const ids = new Set(occurrence.matchingSessionIds ?? []);
+      return candidates.filter((session) =>
+        ids.size ? ids.has(session.sessionId) : matchingSessionIds.has(session.sessionId),
+      );
+    });
     return {
       ...representative,
       ...canonicalActivity,
+      freshness: matchingSessions.some((session) => session.freshness === "stale")
+        ? "stale"
+        : "current",
       identity: canonicalActivity.activityId,
       eventId: canonicalActivity.activityId,
       occurrences: sessions,
@@ -400,6 +407,9 @@ function occurrenceSession(event) {
           ? new Date(event.scheduleEndValue).toISOString()
           : null,
       displayText: source.schedule?.displayText || event.date,
+      startPrecision: source.schedule?.startPrecision,
+      endPrecision: source.schedule?.endPrecision,
+      endInferred: source.schedule?.endInferred,
     },
   };
   occurrenceSessions.set(event, session);
@@ -442,9 +452,7 @@ function matchingSessionIds(event, range, window, nowMs) {
       range === "anytime"
         ? event.scheduleKind === "anytime"
         : !window ||
-          (Number.isFinite(event.scheduleValue) &&
-            event.scheduleValue <= window.end &&
-            event.scheduleEndValue >= window.start)
+          sessionMatchesWindow(occurrenceSession(event), window)
     )
       ? []
       : null;
@@ -456,17 +464,19 @@ function matchingSessionIds(event, range, window, nowMs) {
   }
   if (!window) return sessions.map((session) => session.sessionId);
   const ids = sessions
-    .filter((session) => {
-      const value = sessionWindow(session);
-      return (
-        ["exact", "range"].includes(value.kind) &&
-        Number.isFinite(value.start) &&
-        value.start <= window.end &&
-        value.end >= window.start
-      );
-    })
+    .filter((session) => sessionMatchesWindow(session, window))
     .map((session) => session.sessionId);
   return ids.length ? ids : null;
+}
+
+function sessionMatchesWindow(session, window) {
+  const value = sessionWindow(session);
+  if (!["exact", "range"].includes(value.kind) || !Number.isFinite(value.start)) return false;
+  const schedule = session.schedule ?? {};
+  const last = value.explicitEnd && value.end >= value.start ? value.end : value.start;
+  const precision = value.explicitEnd && value.end >= value.start ? schedule.endPrecision : schedule.startPrecision;
+  const end = precision === "date" ? localDay(singaporeDate(last), true) : last;
+  return value.start <= window.end && end >= window.start;
 }
 
 function matchesPlacement(event, placementView) {
@@ -548,6 +558,7 @@ export function createEventDiscoveryModel(
         time,
         category,
         anchor: landmark.anchor,
+        locationKind: event.locationKind ?? landmark.locationKind ?? "building",
         scheduleValue: startsAt,
         scheduleEndValue: endsAt,
         priceKind: price.kind,

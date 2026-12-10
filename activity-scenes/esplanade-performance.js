@@ -7,6 +7,7 @@ import { createEventDiscoveryModel } from "./events/event-discovery-model.js";
 import { eventCategory } from "./landmark-event-pill.js";
 import { createEventDensityMinimap } from "./event-density-minimap.js";
 import { discoveryRows } from "./events/event-discovery-rows.js";
+import { selectedEventFreshness } from "./events/event-session-projection.js";
 
 const NAVBAR_CATEGORIES = [
   "Exhibitions",
@@ -19,6 +20,10 @@ const activityEvent = (activity, venueGroup, landmark) => ({
   ...activity,
   id: activity.activityId,
   activityId: activity.activityId,
+  freshness: (activity.sessions ?? []).some(
+    (session) => venueGroup?.sessionIds.includes(session.sessionId) &&
+      selectedEventFreshness(activity, session, venueGroup) === "stale",
+  ) ? "stale" : "current",
   venue: venueGroup?.label ?? landmark?.label ?? "Location TBA",
   address: venueGroup?.address ?? null,
   coordinates: venueGroup?.coordinates ?? landmark?.anchor ?? null,
@@ -26,6 +31,7 @@ const activityEvent = (activity, venueGroup, landmark) => ({
   publicPlacement: venueGroup?.publicPlacement ?? "off_map",
   mappingStatus: venueGroup?.mappingStatus ?? "not_required",
   offMapSubtype: venueGroup?.offMapSubtype ?? null,
+  locationKind: venueGroup?.locationKind ?? "building",
   projectedVenueGroupId: venueGroup?.venueGroupId ?? null,
   projectedSessionIds: [...(venueGroup?.sessionIds ?? [])],
   schedule:
@@ -50,38 +56,82 @@ const toLandmarkScene = (landmarks, activities) => {
   const byId = new Map(
     (activities ?? []).map((activity) => [activity.activityId, activity]),
   );
-  return landmarks.map((landmark) => ({
-    id: landmark.id,
-    label: landmark.label,
-    anchor: landmark.anchor,
-    areaId: landmark.areaId,
-    subzoneId: landmark.subzoneId,
-    events: (landmark.activityRefs ?? []).flatMap((reference) => {
-      const activity = byId.get(reference.activityId);
-      if (!activity)
-        throw new Error(
-          `landmark_activity_reference_missing:${landmark.id}:${reference.activityId}`,
-        );
-      if (activity.lifecycleState === "held") return [];
-      const groups = activity.venueGroups.filter(
-        (group) =>
-          reference.venueGroupIds?.includes(group.venueGroupId) &&
-          group.approvedLocationId === landmark.id &&
-          group.publicPlacement === "mapped" &&
-          group.mappingStatus === "approved",
-      );
-      if (!groups.length) return [];
-      return [
-        {
-          ...activityEvent(activity, groups[0], landmark),
-          projectedSessionIds: [
-            ...new Set(groups.flatMap(({ sessionIds }) => sessionIds)),
-          ],
-          venueVerified: true,
-        },
-      ];
-    }),
-  }));
+  const points = new Map();
+  for (const activity of activities ?? []) {
+    if (activity.lifecycleState === "held") continue;
+    for (const group of activity.venueGroups ?? []) {
+      if (
+        !["fixed_point", "area"].includes(group.locationKind) ||
+        group.publicPlacement !== "mapped" ||
+        group.mappingStatus !== "approved" ||
+        !group.approvedLocationId ||
+        !Number.isFinite(group.coordinates?.lng) ||
+        !Number.isFinite(group.coordinates?.lat) ||
+        group.coordinates.lng < 103.55 ||
+        group.coordinates.lng > 104.15 ||
+        group.coordinates.lat < 1.13 ||
+        group.coordinates.lat > 1.49
+      )
+        continue;
+      const prior = points.get(group.approvedLocationId);
+      if (
+        prior &&
+        (prior.locationKind !== group.locationKind ||
+          prior.anchor.lng !== group.coordinates.lng ||
+          prior.anchor.lat !== group.coordinates.lat)
+      )
+        throw new Error(`inconsistent_point:${group.approvedLocationId}`);
+      const point = prior ?? {
+        id: group.approvedLocationId,
+        label:
+          group.locationKind === "area"
+            ? `${group.label} · Approximate location`
+            : group.label,
+        anchor: group.coordinates,
+        locationKind: group.locationKind,
+        events: [],
+      };
+      point.events.push(activityEvent(activity, group, point));
+      points.set(point.id, point);
+    }
+  }
+  return [
+    ...landmarks
+      .filter((landmark) => !points.has(landmark.id))
+      .map((landmark) => ({
+        id: landmark.id,
+        label: landmark.label,
+        anchor: landmark.anchor,
+        areaId: landmark.areaId,
+        subzoneId: landmark.subzoneId,
+        events: (landmark.activityRefs ?? []).flatMap((reference) => {
+          const activity = byId.get(reference.activityId);
+          if (!activity)
+            throw new Error(
+              `landmark_activity_reference_missing:${landmark.id}:${reference.activityId}`,
+            );
+          if (activity.lifecycleState === "held") return [];
+          const groups = activity.venueGroups.filter(
+            (group) =>
+              reference.venueGroupIds?.includes(group.venueGroupId) &&
+              group.approvedLocationId === landmark.id &&
+              group.publicPlacement === "mapped" &&
+              group.mappingStatus === "approved",
+          );
+          if (!groups.length) return [];
+          return [
+            {
+              ...activityEvent(activity, groups[0], landmark),
+              projectedSessionIds: [
+                ...new Set(groups.flatMap(({ sessionIds }) => sessionIds)),
+              ],
+              venueVerified: true,
+            },
+          ];
+        }),
+      })),
+    ...points.values(),
+  ];
 };
 
 const toOffMapEvents = (activities) =>
@@ -123,8 +173,10 @@ export function addEsplanadePerformanceScene(
       restoreDiscoveryList = false;
     },
     onClose: () => {
-      onLandmarkSelected?.(null);
-      pillLayer?.setNavigationTarget(null);
+      if (!discoveryView?.hasVenue()) {
+        onLandmarkSelected?.(null);
+        pillLayer?.setNavigationTarget(null);
+      }
       discoveryView?.setSelectedRow(null);
       selectedRow = null;
       pendingMapSelection = null;
@@ -162,7 +214,7 @@ export function addEsplanadePerformanceScene(
       return;
     }
     pillLayer.selectResult(result, { notify: false });
-    onLandmarkSelected?.(landmark.id);
+    onLandmarkSelected?.(landmark.locationKind ? null : landmark.id);
     pillLayer.setNavigationTarget(landmark.id);
     focusVenue(landmark.anchor);
   };
@@ -179,6 +231,19 @@ export function addEsplanadePerformanceScene(
         ? { ...result.sourceEvent, candidateId: result.candidateId }
         : result,
     selectedOccurrenceId: result.matchingOccurrences?.[0]?.occurrenceId,
+    matchingOccurrenceIds: result.matchingOccurrences?.map(
+      (item) => item.occurrenceId,
+    ),
+    matchingVenueEvents: lastRows
+      .filter((row) => row.landmarkId === landmark?.id)
+      .map((row) => ({
+        activityId: row.activityId ?? row.eventId,
+        candidateId: row.candidateId,
+        sourceEvent: row.sourceEvent,
+        occurrenceIds: row.matchingOccurrences?.map(
+          (item) => item.occurrenceId,
+        ),
+      })),
     preferredVenueGroupId: result.sourceEvent?.projectedVenueGroupId,
     nameByEventTitle: Boolean(result.id && discoveryView),
     trigger,
@@ -198,6 +263,13 @@ export function addEsplanadePerformanceScene(
       selectedRow = { id: result.id, trigger };
       discoveryView.setSelectedRow(result.id);
     }
+    if (discoveryView) {
+      const host =
+        discoveryView.getMode() === "wide"
+          ? discoveryView.detailHost
+          : document.body;
+      host.append(eventPanel.element);
+    }
     return eventPanel.open(detailInput(result, landmark, trigger));
   };
   const updateRows = (result) => {
@@ -209,8 +281,26 @@ export function addEsplanadePerformanceScene(
       category: eventCategory(row.sourceEvent, { fallback: "Other" }),
     }));
     discoveryView.setRows(lastRows);
-    if (selectedRow && !lastRows.some(({ id }) => id === selectedRow.id))
-      eventPanel.close({ restoreFocus: false });
+    if (selectedRow) {
+      const panel = eventPanel.snapshot();
+      const replacement = panel.detailOpen
+        ? lastRows.find(
+          (row) =>
+            row.landmarkId === document.body.dataset.eventPanelLandmark &&
+            (row.activityId ?? row.eventId) === panel.selectedActivityId,
+        )
+        : lastRows.find(({ id }) => id === selectedRow.id);
+      if (!replacement) eventPanel.close({ restoreFocus: false });
+      else if (panel.detailOpen) {
+        selectedRow = { ...selectedRow, id: replacement.id };
+        const landmark = landmarks.find(
+          ({ id }) => id === replacement.landmarkId,
+        );
+        eventPanel.refresh(
+          detailInput(replacement, landmark, selectedRow.trigger),
+        );
+      }
+    }
   };
   const eventSearch = createLandmarkEventSearch({
     categories: NAVBAR_CATEGORIES.filter((category) =>
@@ -291,10 +381,20 @@ export function addEsplanadePerformanceScene(
       onSelect: (selection) => {
         const { landmark, trigger } = selection;
         if (discoveryView) eventPanel.close({ restoreFocus: false });
-        onLandmarkSelected?.(landmark.id);
+        onLandmarkSelected?.(landmark.locationKind ? null : landmark.id);
         if (discoveryView) {
           pillLayer.setNavigationTarget(landmark.id);
-          discoveryView.revealVenue(landmark.id);
+          const matching = lastRows.filter(
+            (row) => row.landmarkId === landmark.id,
+          );
+          const distinct = [
+            ...new Map(
+              matching.map((row) => [row.activityId ?? row.id, row]),
+            ).values(),
+          ];
+          if (distinct.length === 1) selectEventResult(distinct[0], trigger);
+          else if (distinct.length > 1)
+            discoveryView.revealVenue(landmark, trigger);
         } else {
           pillLayer.setNavigationTarget(null);
           focusVenue(landmark.anchor);
@@ -385,7 +485,20 @@ export function addEsplanadePerformanceScene(
     discoveryView?.setActiveFilterCount(snapshot.filterTokens.length);
     publishEventSnapshot();
   });
-  const unsubscribeEventPanel = eventPanel.subscribe(publishEventSnapshot);
+  const unsubscribeEventPanel = eventPanel.subscribe((panel) => {
+    if (panel.detailOpen && selectedRow) {
+      const current = lastRows.find(
+        (row) =>
+          row.landmarkId === document.body.dataset.eventPanelLandmark &&
+          (row.activityId ?? row.eventId) === panel.selectedActivityId,
+      );
+      if (current) {
+        selectedRow = { ...selectedRow, id: current.id };
+        discoveryView?.setSelectedRow(current.id);
+      }
+    }
+    publishEventSnapshot();
+  });
   const searchActionIds = new Set([
     "event.applyquery",
     "event.search",
@@ -440,6 +553,14 @@ export function addEsplanadePerformanceScene(
         publishDiscoveryCandidates();
       },
       refreshDiscoveryMode: () => {
+        if (discoveryView) {
+          const host =
+            discoveryView.getMode() === "wide"
+              ? discoveryView.detailHost
+              : document.body;
+          if (eventPanel.element.parentElement !== host)
+            host.append(eventPanel.element);
+        }
         eventPanel.syncModality();
         updateRows(lastDiscoveryResult);
         eventSearch.refreshViewport();
@@ -506,6 +627,18 @@ export function addEsplanadePerformanceScene(
           nextSnapshotId === sourceSnapshotId
         )
           return { changed: false };
+        // Navigation inside the panel can change the selected activity without
+        // reopening the discovery row. Capture that identity before updating
+        // the search model, which may remove the originally opened row.
+        const panel = eventPanel.snapshot();
+        if (panel.detailOpen && selectedRow) {
+          const current = lastRows.find(
+            (row) =>
+              row.landmarkId === document.body.dataset.eventPanelLandmark &&
+              (row.activityId ?? row.eventId) === panel.selectedActivityId,
+          );
+          if (current) selectedRow = { ...selectedRow, id: current.id };
+        }
         landmarks = nextLandmarks;
         offMapEvents = nextOffMap;
         sourceSnapshotId = nextSnapshotId;

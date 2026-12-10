@@ -32,7 +32,11 @@ import {
 import { renderedAdapterFor } from "../scripts/lib/event-sources/index.mjs";
 import { singaporeCalendarMonth } from "../scripts/lib/event-pipeline/cli-contract.mjs";
 import { collectKakioutLeads } from "../scripts/lib/event-sources/kakiout-leads.mjs";
-import { collectKakioutForPublication, intersectsKnownEvent, verifyKakioutAuthority } from "../scripts/lib/event-sources/kakiout-integration.mjs";
+import {
+  collectKakioutForPublication,
+  intersectsKnownEvent,
+  verifyKakioutAuthority,
+} from "../scripts/lib/event-sources/kakiout-integration.mjs";
 
 test("the publication window covers the run date through the month end", () => {
   assert.deepEqual(singaporeWindow("2026-07-14"), {
@@ -48,13 +52,16 @@ test("the publication window covers the run date through the month end", () => {
 });
 
 test("discovery uses the whole Singapore calendar month, including leap day", () => {
-  assert.deepEqual(singaporeCalendarMonth(undefined, {
-    now: new Date("2028-01-31T16:00:00Z"),
-  }), {
-    start: "2028-02-01T00:00:00+08:00",
-    end: "2028-02-29T23:59:59+08:00",
-    inclusive: true,
-  });
+  assert.deepEqual(
+    singaporeCalendarMonth(undefined, {
+      now: new Date("2028-01-31T16:00:00Z"),
+    }),
+    {
+      start: "2028-02-01T00:00:00+08:00",
+      end: "2028-02-29T23:59:59+08:00",
+      inclusive: true,
+    },
+  );
   assert.throws(() => singaporeCalendarMonth("2026-13"), /Invalid date/);
   assert.throws(() => singaporeWindow("2026-02-30"), /Invalid date/);
 });
@@ -74,29 +81,51 @@ test("Kakiout discovery accounts for every listing without fetching event detail
     references: [{ url: "https://organiser.example/exhibit" }],
     ticket_url: "https://organiser.example/exhibit",
   };
-  const run = (secondId) => collectKakioutLeads({
-    source, window, requestPolicy: { ...config.requestPolicy, maxAttempts: 1 },
-    fetchImpl: async (url, options) => {
-      const request = new URL(url);
-      assert.equal(request.origin + request.pathname, source.endpoint);
-      assert.equal(request.searchParams.get("from"), "2026-12-01");
-      assert.equal(request.searchParams.get("to"), "2026-12-31");
-      assert.equal(request.searchParams.get("city"), "singapore");
-      assert.equal(options.redirect, "error");
-      const currentPage = Number(request.searchParams.get("page"));
-      request.searchParams.set("page", "2");
-      return Response.json({
-        data: [currentPage === 1 ? event : {
-          ...event, id: secondId, ends_at: "2026-11-30T23:59:59+08:00",
-        }],
-        meta: { current_page: currentPage, last_page: 2, per_page: 1, total: 2 },
-        links: { next: currentPage === 1 ? request.href : null },
-      });
-    },
-  });
+  const run = (secondId) =>
+    collectKakioutLeads({
+      source,
+      window,
+      requestPolicy: { ...config.requestPolicy, maxAttempts: 1 },
+      fetchImpl: async (url, options) => {
+        const request = new URL(url);
+        assert.equal(request.origin + request.pathname, source.endpoint);
+        assert.equal(request.searchParams.get("from"), "2026-12-01");
+        assert.equal(request.searchParams.get("to"), "2026-12-31");
+        assert.equal(request.searchParams.get("city"), "singapore");
+        assert.equal(options.redirect, "error");
+        const currentPage = Number(request.searchParams.get("page"));
+        request.searchParams.set("page", "2");
+        return Response.json({
+          data: [
+            currentPage === 1
+              ? event
+              : {
+                  ...event,
+                  id: secondId,
+                  ends_at: "2026-11-30T23:59:59+08:00",
+                },
+          ],
+          meta: {
+            current_page: currentPage,
+            last_page: 2,
+            per_page: 1,
+            total: 2,
+          },
+          links: { next: currentPage === 1 ? request.href : null },
+        });
+      },
+    });
   const result = await run(102);
-  assert.deepEqual(result.counts, { received: 2, leads: 1, excluded: 1, pages: 2, requests: 2 });
-  assert.deepEqual(result.leads[0].referenceUrls, ["https://organiser.example/exhibit"]);
+  assert.deepEqual(result.counts, {
+    received: 2,
+    leads: 1,
+    excluded: 1,
+    pages: 2,
+    requests: 2,
+  });
+  assert.deepEqual(result.leads[0].referenceUrls, [
+    "https://organiser.example/exhibit",
+  ]);
   assert.equal(result.excluded[0].reason, "outside_month");
   await assert.rejects(run(101), /repeated Kakiout listing ID/);
 });
@@ -116,43 +145,97 @@ test("Kakiout holds overlapping programme aliases without holding unrelated sess
     endDateTime: "2026-12-18T23:00:00+08:00",
   };
   assert.equal(intersectsKnownEvent(lead, [prior]), true);
-  assert.equal(intersectsKnownEvent({ ...lead, title: "Roundtable | Gallery Rave" }, [prior]), false);
-  assert.equal(intersectsKnownEvent(lead, [{
-    ...prior, startDateTime: "2026-12-20T19:00:00+08:00", endDateTime: "2026-12-20T23:00:00+08:00",
-  }]), false);
-  assert.equal(intersectsKnownEvent({ ...lead, title: prior.title }, [{ ...prior, venue: "Gallery auditorium" }]), true);
-  assert.equal(intersectsKnownEvent(
-    { ...lead, title: "Opera Espresso: Tosca" },
-    [{ ...prior, title: "<p>Opera Espresso - Tosca</p>" }],
-  ), true);
+  assert.equal(
+    intersectsKnownEvent({ ...lead, title: "Roundtable | Gallery Rave" }, [
+      prior,
+    ]),
+    false,
+  );
+  assert.equal(
+    intersectsKnownEvent(lead, [
+      {
+        ...prior,
+        startDateTime: "2026-12-20T19:00:00+08:00",
+        endDateTime: "2026-12-20T23:00:00+08:00",
+      },
+    ]),
+    false,
+  );
+  assert.equal(
+    intersectsKnownEvent({ ...lead, title: prior.title }, [
+      { ...prior, venue: "Gallery auditorium" },
+    ]),
+    true,
+  );
+  assert.equal(
+    intersectsKnownEvent({ ...lead, title: "Opera Espresso: Tosca" }, [
+      { ...prior, title: "<p>Opera Espresso - Tosca</p>" },
+    ]),
+    true,
+  );
 });
 
 test("Kakiout applies common listing checks and retains attribution when editorial evidence is allowed", async (t) => {
   const definition = readPipelineConfig().discoverySources.kakiout;
-  const source = readPipelineConfig().sources.find(({ name }) => name === "Kakiout");
-  const runDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? "/tmp", "kakiout-publication-"));
+  const source = readPipelineConfig().sources.find(
+    ({ name }) => name === "Kakiout",
+  );
+  const runDir = fs.mkdtempSync(
+    path.join(process.env.TMPDIR ?? "/tmp", "kakiout-publication-"),
+  );
   t.after(() => fs.rmSync(runDir, { recursive: true, force: true }));
   const event = {
-    id: 101, title: { en: "December recital" }, venue: { name: { en: "Recital Studio" } },
-    url: "https://kakiout.com/singapore/events/recital", city: "singapore", status: "published",
-    starts_at: "2026-12-18T16:00:00+08:00", ends_at: "2026-12-18T17:00:00+08:00",
+    id: 101,
+    title: { en: "December recital" },
+    venue: { name: { en: "Recital Studio" } },
+    url: "https://kakiout.com/singapore/events/recital",
+    city: "singapore",
+    status: "published",
+    starts_at: "2026-12-18T16:00:00+08:00",
+    ends_at: "2026-12-18T17:00:00+08:00",
     summary: { en: "Provider text used for eligibility checks." },
   };
   const result = await collectKakioutForPublication({
-    runDir, definition, source, registry: { entries: [] },
-    run: { runId: "fixture", window: singaporeWindow("2026-12-10"), collectionWindow: singaporeCalendarMonth("2026-12") },
+    runDir,
+    definition,
+    source,
+    registry: { entries: [] },
+    run: {
+      runId: "fixture",
+      window: singaporeWindow("2026-12-10"),
+      collectionWindow: singaporeCalendarMonth("2026-12"),
+    },
     requestPolicy: { maxAttempts: 1 },
-    fetchImpl: async () => Response.json({
-      data: [event, { ...event, id: 102, venue: null }],
-      meta: { total: 2, current_page: 1, last_page: 1, per_page: definition.pageSize },
-      links: { next: null },
-    }),
-    authorityClient: { fetchBatch: () => assert.fail("No new listing requires authority retrieval") },
+    fetchImpl: async () =>
+      Response.json({
+        data: [event, { ...event, id: 102, venue: null }],
+        meta: {
+          total: 2,
+          current_page: 1,
+          last_page: 1,
+          per_page: definition.pageSize,
+        },
+        links: { next: null },
+      }),
+    authorityClient: {
+      fetchBatch: () =>
+        assert.fail("No new listing requires authority retrieval"),
+    },
   });
-  assert.deepEqual(result.counts.confirmationOutcomeCounts, { editorial_sufficient: 1, missing_venue: 1 });
-  assert.equal(result.counts.eligiblePreDedup, 1);
+  assert.deepEqual(result.counts.confirmationOutcomeCounts, {
+    editorial_sufficient: 2,
+  });
+  assert.equal(result.counts.eligiblePreDedup, 2);
+  // A Singapore listing without a venue remains pending location research.
+  const missingVenueRef = result.processedSourceRecordRefs[1].split("#")[0];
+  const missingVenueRecord = JSON.parse(
+    fs.readFileSync(path.join(runDir, missingVenueRef), "utf8"),
+  ).records[0];
+  assert.equal(missingVenueRecord.venue, null);
   const [ref] = result.processedSourceRecordRefs[0].split("#");
-  const [record] = JSON.parse(fs.readFileSync(path.join(runDir, ref), "utf8")).records;
+  const [record] = JSON.parse(
+    fs.readFileSync(path.join(runDir, ref), "utf8"),
+  ).records;
   assert.equal(record.detailUrl, event.url);
   assert.equal(record.evidenceLevel, "editorial_authoritative");
   assert.equal(record.description, undefined);
@@ -176,10 +259,28 @@ test("Kakiout authority corroboration requires the same performance", () => {
     url: "https://example.org/recital",
     text: `<script type="application/ld+json">${JSON.stringify({ ...event, ...overrides })}</script>`,
   });
-  assert.equal(verifyKakioutAuthority(lead, result({})).parsed.venue, "Recital Studio");
-  assert.equal(verifyKakioutAuthority(lead, result({ startDate: "2026-12-18T06:00:00Z" })), null);
-  assert.equal(verifyKakioutAuthority(lead, result({ eventStatus: "https://schema.org/EventCancelled" })), null);
-  assert.equal(verifyKakioutAuthority(lead, { url: "https://example.org/recital", title: lead.title }), null);
+  assert.equal(
+    verifyKakioutAuthority(lead, result({})).parsed.venue,
+    "Recital Studio",
+  );
+  assert.equal(
+    verifyKakioutAuthority(lead, result({ startDate: "2026-12-18T06:00:00Z" })),
+    null,
+  );
+  assert.equal(
+    verifyKakioutAuthority(
+      lead,
+      result({ eventStatus: "https://schema.org/EventCancelled" }),
+    ),
+    null,
+  );
+  assert.equal(
+    verifyKakioutAuthority(lead, {
+      url: "https://example.org/recital",
+      title: lead.title,
+    }),
+    null,
+  );
 });
 
 test("source record provenance repeats adapter, retrieval, window, and immutable pointers", () => {
@@ -641,11 +742,27 @@ test("legacy source definitions migrate to the current role and state schema", (
   assert.equal(report.schemaVersion, "2.0");
   assert.deepEqual(
     report.sources.map(({ evidenceRole }) => evidenceRole),
-    ["direct", "direct", "direct", "direct", "unavailable", "unavailable", "editorial"],
+    [
+      "direct",
+      "direct",
+      "direct",
+      "direct",
+      "unavailable",
+      "unavailable",
+      "editorial",
+    ],
   );
   assert.deepEqual(
     report.sources.map(({ operatingState }) => operatingState),
-    ["enabled", "enabled", "enabled", "enabled", "disabled", "disabled", "enabled"],
+    [
+      "enabled",
+      "enabled",
+      "enabled",
+      "enabled",
+      "disabled",
+      "disabled",
+      "enabled",
+    ],
   );
 });
 
@@ -1732,6 +1849,11 @@ test("Visit Singapore turns safe embedded event CTAs into detail work and retain
   assert.equal(listing.detailItems[0].record.venue, "Gardens by the Bay");
   assert.equal(listing.detailItems[0].record.schedule.kind, "range");
   assert.equal(listing.records.length, 1);
+  assert.equal(listing.records[0].schedule.startPrecision, "date");
+  assert.equal(
+    listing.records[0].performances[0].schedule.startPrecision,
+    "date",
+  );
   assert.equal(listing.records[0].title, "Secret Cinema");
   assert.equal(listing.records[0].venue, "Venue to be announced");
   assert.equal(listing.detailUrls.length, 0);
@@ -2948,6 +3070,64 @@ test("editorial collection isolates one failed detail and retains healthy discov
       result.invalidReasonCodes[result.invalidSourceRecordRefs[0]],
       "source_unavailable",
     );
+  } finally {
+    state.cleanup();
+  }
+});
+
+test("Visit Singapore date-only card survives normalization and discovery through its Singapore day", async () => {
+  const { normalizeRun } = await import("../scripts/event-normalizer.mjs");
+  const { projectEventDetails } =
+    await import("../activity-scenes/event-detail-projection.js");
+  const source = readPipelineConfig().sources.find(
+    ({ adapterId }) => adapterId === "visit-singapore-rendered-v1",
+  );
+  const card = {
+    cardTitle_t: "Art at Civic Hall",
+    cardDescription_t: "Exhibition",
+    eventFormattedDate: "20 JUL 2026",
+    eventStartDate: "07-20-2026",
+    eventEndDate: "07-20-2026",
+  };
+  const listing = renderedAdapterFor(source.adapterId).listing(
+    {
+      text: `<stb-event-and-festivals aem-data='${JSON.stringify({ cardmultifield: [card] })}'></stb-event-and-festivals>`,
+    },
+    source,
+    source.listing.url,
+  );
+  const record = listing.records[0];
+  const state = temporaryState();
+  try {
+    fs.mkdirSync(path.join(state.root, "raw/visit"), { recursive: true });
+    fs.writeFileSync(
+      path.join(state.root, "raw/visit/card.json"),
+      JSON.stringify({ records: [record] }),
+    );
+    normalizeRun({
+      runDir: state.root,
+      state: {
+        sources: {
+          Visit: {
+            status: "success",
+            processedSourceRecordRefs: ["raw/visit/card.json#/records/0"],
+          },
+        },
+      },
+      run: { runId: "date-only", window: singaporeWindow("2026-07-20") },
+    });
+    const events = JSON.parse(
+      fs.readFileSync(path.join(state.root, "normalized/events.json"), "utf8"),
+    ).records;
+    assert.equal(events.length, 1);
+    assert.equal(events[0].schedule.startPrecision, "date");
+    const details = projectEventDetails({
+      landmark: { id: "hall", label: "Civic Hall" },
+      sourceEvents: events,
+      now: () => Date.parse("2026-07-20T22:00:00+08:00"),
+    });
+    assert.equal(details.length, 1);
+    assert.ok(!details[0].occurrences[0].time);
   } finally {
     state.cleanup();
   }

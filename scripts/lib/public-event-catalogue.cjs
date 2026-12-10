@@ -28,6 +28,9 @@ function publicSchedule(schedule) {
     recurrence: schedule.recurrence ?? null,
     displayText: schedule.displayText ?? null,
     finalKnownOccurrence: schedule.finalKnownOccurrence ?? null,
+    ...(schedule.startPrecision ? { startPrecision: schedule.startPrecision } : {}),
+    ...(schedule.endPrecision ? { endPrecision: schedule.endPrecision } : {}),
+    ...(typeof schedule.endInferred === "boolean" ? { endInferred: schedule.endInferred } : {}),
   };
 }
 
@@ -35,6 +38,7 @@ function publicSession(session) {
   return {
     sessionId: session.sessionId,
     schedule: publicSchedule(session.schedule),
+    ...(session.freshness ? { freshness: session.freshness } : {}),
     availability: session.availability ?? "unknown",
     venueGroupIds: [...new Set(session.venueGroupIds ?? [])].sort(),
   };
@@ -48,10 +52,12 @@ function publicVenueGroup(group) {
     activityId: group.activityId,
     label: group.label || "Location TBA",
     address: group.address ?? null,
+    ...(group.freshness ? { freshness: group.freshness } : {}),
     publicPlacement: group.publicPlacement ?? "off_map",
     mappingStatus: group.mappingStatus ?? "not_required",
     approvedLocationId: mapped ? (group.approvedLocationId ?? null) : null,
     coordinates: mapped ? (group.coordinates ?? null) : null,
+    locationKind: group.locationKind ?? "building",
     sessionIds: [...new Set(group.sessionIds ?? [])].sort(),
     ...(group.offMapSubtype ? { offMapSubtype: group.offMapSubtype } : {}),
   };
@@ -84,6 +90,7 @@ function publicActivity(activity) {
     price: activity.price ?? null,
     lifecycleState: activity.lifecycleState ?? "active",
     freshness: activity.freshness ?? "current",
+    ...(activity.fieldFreshness ? { fieldFreshness: { ...activity.fieldFreshness } } : {}),
     sources: [...new Set(activity.sources ?? [])].sort(),
     sessions: (activity.sessions ?? []).map(publicSession),
     venueGroups: (activity.venueGroups ?? []).map(publicVenueGroup),
@@ -139,6 +146,12 @@ function validatePublicActivityCatalogue(catalogue) {
         throw new Error("public_activity_venue_session_invalid");
       if (group.publicPlacement === "mapped") {
         mapped = true;
+        if (
+          !["building", "fixed_point", "area"].includes(
+            group.locationKind ?? "building",
+          )
+        )
+          throw new Error("public_activity_location_kind_invalid");
         const longitude = Number(
           Array.isArray(group.coordinates)
             ? group.coordinates[0]
@@ -153,7 +166,12 @@ function validatePublicActivityCatalogue(catalogue) {
           group.mappingStatus !== "approved" ||
           !group.approvedLocationId ||
           !Number.isFinite(longitude) ||
-          !Number.isFinite(latitude)
+          !Number.isFinite(latitude) ||
+          (["fixed_point", "area"].includes(group.locationKind) &&
+            (longitude < 103.55 ||
+              longitude > 104.15 ||
+              latitude < 1.13 ||
+              latitude > 1.49))
         )
           throw new Error(
             `public_activity_mapped_geometry_invalid:${JSON.stringify({
@@ -205,12 +223,8 @@ function validatePublicActivityCatalogue(catalogue) {
   return catalogue;
 }
 
-function projectPublicActivityCatalogue(
-  activities,
-  { snapshotId = null } = {},
-) {
-  const records = (activities?.records ?? []).map(publicActivity);
-  const counts = {
+function countPublicActivityRecords(records) {
+  return {
     activities: records.length,
     sessions: records.reduce((sum, item) => sum + item.sessions.length, 0),
     venueGroups: records.reduce(
@@ -230,6 +244,14 @@ function projectPublicActivityCatalogue(
         item.venueGroups.some((group) => group.publicPlacement !== "mapped"),
     ).length,
   };
+}
+
+function projectPublicActivityCatalogue(
+  activities,
+  { snapshotId = null } = {},
+) {
+  const records = (activities?.records ?? []).map(publicActivity);
+  const counts = countPublicActivityRecords(records);
   return validatePublicActivityCatalogue({
     schemaVersion: "1.0",
     snapshotId: snapshotId ?? activities?.runId ?? null,
@@ -319,6 +341,7 @@ function validatePublicLandmarks(landmarks, activities) {
     for (const group of activity.venueGroups ?? [])
       if (
         group.publicPlacement === "mapped" &&
+        (group.locationKind ?? "building") === "building" &&
         !mappedGroupRefs.has(`${activity.activityId}\0${group.venueGroupId}`)
       )
         throw new Error(
@@ -388,6 +411,7 @@ function projectPublicLandmarks(landmarks, activities) {
 }
 
 module.exports = {
+  countPublicActivityRecords,
   projectPublicActivityCatalogue,
   projectPublicLandmarks,
   validatePublicActivityCatalogue,

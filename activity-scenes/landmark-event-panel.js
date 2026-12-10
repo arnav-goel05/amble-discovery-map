@@ -1,3 +1,4 @@
+import { CATEGORY_ART } from "./events/event-category-art.js";
 import "@phosphor-icons/web/bold";
 import { PLAN_UI_ENABLED } from "./plan-feature.js";
 import { projectEventDetails } from "./event-detail-projection.js";
@@ -60,6 +61,19 @@ function groupBy(items, keyFor) {
   return groups;
 }
 
+function singaporeDate(value) {
+  const timestamp = Date.parse(value ?? "");
+  if (!Number.isFinite(timestamp)) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Singapore",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(timestamp);
+  const part = (type) => parts.find((item) => item.type === type)?.value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 function makeElement(tag, className, text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -97,6 +111,7 @@ export function createLandmarkEventPanel({
     ),
     "arrow-left",
   );
+  backButton.append(document.createTextNode(" Back to events"));
   backButton.type = "button";
   backButton.title = "Back";
   backButton.setAttribute("aria-label", "Back to events");
@@ -127,6 +142,7 @@ export function createLandmarkEventPanel({
   viewEvent.setAttribute("aria-label", "View event website");
   viewEvent.target = "_blank";
   viewEvent.rel = "noopener noreferrer";
+  viewEvent.append(document.createTextNode(" View event"));
   const getDirections = appendIcon(
     makeElement(
       "a",
@@ -138,6 +154,7 @@ export function createLandmarkEventPanel({
   getDirections.setAttribute("aria-label", "Get directions to venue");
   getDirections.target = "_blank";
   getDirections.rel = "noopener noreferrer";
+  getDirections.append(document.createTextNode(" Directions"));
   const closeButton = appendIcon(
     makeElement(
       "button",
@@ -149,7 +166,7 @@ export function createLandmarkEventPanel({
   closeButton.title = "Close";
   closeButton.setAttribute("aria-label", "Close event details");
   if (PLAN_UI_ENABLED) headerActions.append(addToPlan);
-  headerActions.append(viewEvent, getDirections, closeButton);
+  headerActions.append(closeButton);
   header.append(backButton, headingGroup, headerActions);
 
   const eventList = makeElement("nav", "landmark-event-panel__events");
@@ -184,6 +201,8 @@ export function createLandmarkEventPanel({
   let events = [];
   let selectedIndex = 0;
   let selectedOccurrenceId = null;
+  let matchingOccurrenceIds = null;
+  let matchingVenueEvents = null;
   const expandedVenueGroups = new Set();
   const subscribers = new Set();
   let revision = 0;
@@ -218,15 +237,17 @@ export function createLandmarkEventPanel({
       ? `event:${activity.landmarkId}:${activity.id}`
       : (activity?.activityId ?? activity?.id ?? null));
   const expansionKeys = (activity) =>
-    (activity?.occurrences?.length ?? 0) > INITIAL_SESSIONS_PER_VENUE
+    matchingOccurrenceIds?.length &&
+    activity?.occurrences?.some(
+      (item) => !matchingOccurrenceIds.includes(item.occurrenceId),
+    )
       ? [`${activity.activityId}:schedule`]
       : [];
   const snapshot = () => {
     const activity = events[selectedIndex] ?? null;
     const occurrenceIds = (activity?.occurrences ?? [])
       .map(({ occurrenceId }) => occurrenceId)
-      .filter(Boolean)
-      .slice(0, 20);
+      .filter(Boolean);
     const expandedVenueGroupIds = expansionKeys(activity)
       .filter((key) => expandedVenueGroups.has(key))
       .slice(0, 20);
@@ -238,6 +259,7 @@ export function createLandmarkEventPanel({
         title: item.title,
       })),
       selectedEventId: eventTargetId(activity),
+      selectedActivityId: activity?.activityId ?? null,
       occurrenceIds,
       selectedOccurrenceId: occurrenceIds.includes(selectedOccurrenceId)
         ? selectedOccurrenceId
@@ -280,6 +302,42 @@ export function createLandmarkEventPanel({
           : occurrence.venue,
     };
 
+    const providerManaged = ["anytime", "selectable", "recurring", "unverified"].includes(
+      occurrence.schedule?.kind,
+    );
+    const applicableReferences = (
+      activity.sourceOffers ?? activity.references
+    ).filter(
+      (reference) =>
+        reference.scope !== "sessions" ||
+        reference.occurrenceIds?.includes(occurrence.occurrenceId),
+    );
+    const primaryReference = occurrence.references?.find(
+      (reference) => reference.url === occurrence.eventUrl,
+    );
+    const provider =
+      primaryReference?.label ||
+      applicableReferences.find(
+        (reference) => reference.url === occurrence.eventUrl,
+      )?.label;
+
+    // Category art is decorative; the event title and category are announced below.
+    const [artName, artIcon] = CATEGORY_ART.get(event.category) ?? [
+      "what",
+      "shapes",
+    ];
+    const artwork = makeElement("div", "landmark-event-panel__artwork");
+    artwork.setAttribute("aria-hidden", "true");
+    const fallbackIcon = makeElement("i", `ph-bold ph-${artIcon}`);
+    const image = Object.assign(document.createElement("img"), {
+      alt: "",
+      decoding: "async",
+      src: `/event-filter-thumbnails/${artName}.png`,
+    });
+    image.addEventListener("error", () => image.remove(), { once: true });
+    artwork.append(image, fallbackIcon);
+    details.appendChild(artwork);
+
     const eventTitle = makeElement(
       "h3",
       "landmark-event-panel__event-title",
@@ -291,150 +349,235 @@ export function createLandmarkEventPanel({
       labelByEventTitle ? eventTitle.id : heading.id,
     );
     details.appendChild(eventTitle);
+    if (occurrence.freshness === "stale")
+      details.appendChild(
+        makeElement("p", "landmark-event-panel__freshness", "May be outdated"),
+      );
+    if (event.category)
+      details.appendChild(
+        makeElement("p", "landmark-event-panel__category", event.category),
+      );
+    const venueSummary = makeElement(
+      "p",
+      "landmark-event-panel__venue-summary",
+    );
+    appendIcon(venueSummary, "map-pin");
+    venueSummary.append(
+      document.createTextNode(event.venue || activeLandmark?.label || ""),
+    );
+    details.appendChild(venueSummary);
     const scheduleRows = [];
-    if ((activity.occurrences?.length ?? 0) > 1) {
-      const expansionKey = expansionKeys(activity)[0];
-      const expanded =
-        Boolean(expansionKey) && expandedVenueGroups.has(expansionKey);
-      const makeChoiceRow = ({
-        key,
+    const expansionKey = expansionKeys(activity)[0];
+    const expanded =
+      Boolean(expansionKey) && expandedVenueGroups.has(expansionKey);
+    const visibleOccurrences =
+      expanded || !matchingOccurrenceIds
+        ? activity.occurrences
+        : activity.occurrences.filter((item) =>
+            matchingOccurrenceIds.includes(item.occurrenceId),
+          );
+    const dateGroups = [
+      ...groupBy(visibleOccurrences, (item) => {
+        const day = singaporeDate(item.schedule?.start);
+        return day
+          ? `day:${day}`
+          : `label:${item.date || "Schedule to be confirmed"}`;
+      }),
+    ];
+    if (visibleOccurrences.length > 1) {
+      const row = makeElement(
+        "div",
+        "landmark-event-panel__field landmark-event-panel__field--schedule-choices",
+      );
+      row.appendChild(
+        makeElement("dt", "landmark-event-panel__label", "Dates & times"),
+      );
+      const value = makeElement(
+        "dd",
+        "landmark-event-panel__value landmark-event-panel__schedule-value",
+      );
+      const select = (
+        item,
         label,
-        items,
-        itemLabel,
-        isSelected,
-        revealNoun,
-      }) => {
-        const row = makeElement(
+        selected = item.occurrenceId === occurrence.occurrenceId,
+      ) => {
+        const button = makeElement(
+          "button",
+          "landmark-event-panel__session",
+          label,
+        );
+        button.type = "button";
+        button.setAttribute("aria-pressed", String(selected));
+        button.addEventListener("click", () =>
+          executeAction("event.selectoccurrence", {
+            eventId: eventTargetId(activity),
+            occurrenceId: item.occurrenceId,
+          }),
+        );
+        return button;
+      };
+      const datedGroups = dateGroups.filter(([key]) => key.startsWith("day:"));
+      const hasCalendar = datedGroups.length > 3;
+      artwork.classList.toggle("landmark-event-panel__artwork--compact", hasCalendar);
+      value.classList.toggle("landmark-event-panel__schedule-value--calendar", hasCalendar);
+      if (hasCalendar) {
+        const selectedStart = singaporeDate(occurrence.schedule?.start)
+          ? occurrence.schedule.start
+          : datedGroups[0][1][0].schedule.start;
+        const month = singaporeDate(selectedStart).slice(0, 7);
+        const monthLabel = new Intl.DateTimeFormat("en-SG", {
+          month: "long",
+          year: "numeric",
+          timeZone: "Asia/Singapore",
+        }).format(new Date(`${month}-01T00:00:00+08:00`));
+        const monthHeader = makeElement(
           "div",
-          `landmark-event-panel__field landmark-event-panel__field--${key}-choices`,
+          "landmark-event-panel__calendar-month",
         );
-        row.appendChild(
-          makeElement("dt", "landmark-event-panel__label", label),
-        );
-        const value = makeElement(
-          "dd",
-          "landmark-event-panel__value landmark-event-panel__schedule-value",
+        const months = [
+          ...new Set(
+            datedGroups.map(([, items]) =>
+              singaporeDate(items[0].schedule.start).slice(0, 7),
+            ),
+          ),
+        ].sort();
+        const monthIndex = months.indexOf(month);
+        for (const [offset, label] of [
+          [-1, "Previous month"],
+          [0, monthLabel],
+          [1, "Next month"],
+        ]) {
+          if (offset === 0) {
+            monthHeader.appendChild(makeElement("span", "", label));
+            continue;
+          }
+          const control = makeElement(
+            "button",
+            "landmark-event-panel__calendar-nav",
+            offset < 0 ? "‹" : "›",
+          );
+          control.type = "button";
+          control.setAttribute("aria-label", label);
+          const target = months[monthIndex + offset];
+          control.disabled = !target;
+          if (target)
+            control.addEventListener("click", () => {
+              const item = datedGroups.find(([, items]) =>
+                singaporeDate(items[0].schedule.start).startsWith(target),
+              )[1][0];
+              executeAction("event.selectoccurrence", {
+                eventId: eventTargetId(activity),
+                occurrenceId: item.occurrenceId,
+              });
+            });
+          monthHeader.appendChild(control);
+        }
+        value.appendChild(monthHeader);
+        const calendar = makeElement("div", "landmark-event-panel__calendar");
+        const firstDay =
+          (new Date(`${month}-01T00:00:00Z`).getUTCDay() + 6) % 7;
+        for (const day of ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])
+          calendar.appendChild(
+            makeElement("span", "landmark-event-panel__calendar-weekday", day),
+          );
+        for (let i = 0; i < firstDay; i++)
+          calendar.appendChild(makeElement("span"));
+        const count = new Date(
+          Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0),
+        ).getUTCDate();
+        for (let day = 1; day <= count; day++) {
+          const key = `${month}-${String(day).padStart(2, "0")}`;
+          const group = datedGroups.find(
+            ([, items]) => singaporeDate(items[0].schedule?.start) === key,
+          );
+          if (group) {
+            const button = select(
+              group[1][0],
+              String(day),
+              key === singaporeDate(occurrence.schedule?.start),
+            );
+            button.setAttribute("aria-label", new Intl.DateTimeFormat("en-SG", {
+              dateStyle: "full",
+              timeZone: "Asia/Singapore",
+            }).format(Date.parse(group[1][0].schedule.start)));
+            calendar.appendChild(button);
+          } else
+            calendar.appendChild(
+              makeElement(
+                "span",
+                "landmark-event-panel__calendar-empty",
+                String(day),
+              ),
+            );
+        }
+        value.appendChild(calendar);
+      }
+      for (const [key, items] of dateGroups) {
+        if (
+          hasCalendar &&
+          key.startsWith("day:") &&
+          key !== `day:${singaporeDate(occurrence.schedule?.start)}`
+        )
+          continue;
+        const group = makeElement("div", "landmark-event-panel__date-group");
+        const headingDate = key.startsWith("day:")
+          ? new Intl.DateTimeFormat("en-SG", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Singapore" }).format(Date.parse(items[0].schedule.start))
+          : items[0].date || "Schedule to be confirmed";
+        group.appendChild(
+          makeElement(
+            "strong",
+            "landmark-event-panel__date-heading",
+            headingDate,
+          ),
         );
         const choices = makeElement("div", "landmark-event-panel__sessions");
-        choices.id = `activity-${key}-choices-${selectedIndex}`;
-        const visibleItems = expanded
-          ? items
-          : items.slice(0, INITIAL_SESSIONS_PER_VENUE);
-        for (const item of visibleItems) {
-          const button = makeElement(
-            "button",
-            `landmark-event-panel__session landmark-event-panel__session--${key}`,
-            itemLabel(item),
-          );
-          button.type = "button";
-          button.setAttribute("aria-pressed", String(isSelected(item)));
-          button.addEventListener("click", () => {
-            executeAction("event.selectoccurrence", {
-              eventId: eventTargetId(activity),
-              occurrenceId: item.occurrence.occurrenceId,
-            });
-          });
-          choices.appendChild(button);
-        }
-        value.appendChild(choices);
-        if (items.length > INITIAL_SESSIONS_PER_VENUE) {
-          const remaining = items.length - visibleItems.length;
-          const reveal = makeElement(
-            "button",
-            "landmark-event-panel__session-reveal",
-            expanded
-              ? `Show fewer ${revealNoun}`
-              : revealNoun === "dates"
-                ? `+${remaining} dates`
-                : `Show ${remaining} more ${revealNoun}`,
-          );
-          reveal.type = "button";
-          reveal.setAttribute("aria-expanded", String(expanded));
-          reveal.setAttribute("aria-controls", choices.id);
-          reveal.addEventListener("click", () => {
-            executeAction("event.setsessionsexpanded", {
-              eventId: eventTargetId(activity),
-              expanded: !expanded,
-            });
-          });
-          value.appendChild(reveal);
-        }
-        row.appendChild(value);
-        return row;
-      };
-
-      const canSplitSchedule = activity.occurrences.every(
-        (item) => item.date && item.time,
-      );
-      if (canSplitSchedule) {
-        const dateGroups = [
-          ...groupBy(activity.occurrences, (item) => item.date),
-        ].map(([date, occurrences]) => ({
-          label: date,
-          occurrence: occurrences[0],
-          occurrences,
-        }));
-        const selectedDate =
-          dateGroups.find(({ occurrences }) =>
-            occurrences.some(
-              (item) => item.occurrenceId === occurrence.occurrenceId,
+        for (const item of items)
+          choices.appendChild(
+            select(
+              item,
+              `${[item.date && item.date !== headingDate ? item.date : null, item.time].filter(Boolean).join(" · ") || "View schedule"}${item.scheduleFreshness === "stale" ? " · May be outdated" : ""}`,
             ),
-          ) ?? dateGroups[0];
-        const timeCounts = groupBy(
-          selectedDate.occurrences,
-          (item) => item.time,
-        );
-        scheduleRows.push(
-          makeChoiceRow({
-            key: "date",
-            label: "Date",
-            items: dateGroups,
-            itemLabel: (item) => item.label,
-            isSelected: (item) => item.label === selectedDate.label,
-            revealNoun: "dates",
-          }),
-          makeChoiceRow({
-            key: "time",
-            label: "Time",
-            items: selectedDate.occurrences.map((item) => ({
-              occurrence: item,
-            })),
-            itemLabel: ({ occurrence: item }) =>
-              timeCounts.get(item.time).length > 1 && item.venue
-                ? `${item.time} · ${item.venue}`
-                : item.time,
-            isSelected: ({ occurrence: item }) =>
-              item.occurrenceId === occurrence.occurrenceId,
-            revealNoun: "times",
-          }),
-        );
-      } else {
-        scheduleRows.push(
-          makeChoiceRow({
-            key: "schedule",
-            label: "Dates & times",
-            items: activity.occurrences.map((item) => ({ occurrence: item })),
-            itemLabel: ({ occurrence: item }) =>
-              [item.date, item.time].filter(Boolean).join(" · ") ||
-              "Flexible schedule",
-            isSelected: ({ occurrence: item }) =>
-              item.occurrenceId === occurrence.occurrenceId,
-            revealNoun: "sessions",
-          }),
-        );
+          );
+        group.appendChild(choices);
+        value.appendChild(group);
       }
+      row.appendChild(value);
+      scheduleRows.push(row);
+    }
+    if (expansionKey && !expanded) {
+      const reveal = makeElement(
+        "button",
+        "landmark-event-panel__session-reveal",
+        "Show all dates",
+      );
+      reveal.type = "button";
+      reveal.addEventListener("click", () =>
+        executeAction("event.setsessionsexpanded", {
+          eventId: eventTargetId(activity),
+          expanded: true,
+        }),
+      );
+      const row = makeElement("div", "landmark-event-panel__field");
+      row.appendChild(makeElement("dt", "landmark-event-panel__label", ""));
+      const revealValue = makeElement("dd", "landmark-event-panel__value");
+      revealValue.appendChild(reveal);
+      row.appendChild(revealValue);
+      scheduleRows.push(row);
     }
     const fields = makeElement("dl", "landmark-event-panel__fields");
+    if (visibleOccurrences.length <= 1 && (event.date || event.time)) {
+      fields.appendChild(
+        makeElement(
+          "div",
+          "landmark-event-panel__single-heading",
+          providerManaged ? "Dates & times" : "Date & time",
+        ),
+      );
+    }
 
-    const applicableReferences = (
-      activity.sourceOffers ?? activity.references
-    ).filter(
-      (reference) =>
-        reference.scope !== "sessions" ||
-        reference.occurrenceIds?.includes(occurrence.occurrenceId),
-    );
+    let referenceRow = null;
     if (applicableReferences.length) {
-      const referenceRow = makeElement(
+      referenceRow = makeElement(
         "div",
         "landmark-event-panel__field landmark-event-panel__field--reference",
       );
@@ -453,7 +596,7 @@ export function createLandmarkEventPanel({
           const link = makeElement(
             "a",
             "landmark-event-panel__reference-link",
-            reference.label,
+            `${reference.label}${reference.scope === "activity" ? " (all dates)" : ""}`,
           );
           link.href = reference.url;
           link.target = "_blank";
@@ -472,16 +615,21 @@ export function createLandmarkEventPanel({
           referenceLinks.set(referenceId, link);
           referenceValue.appendChild(link);
         } else {
-          referenceValue.appendChild(document.createTextNode(reference.label));
+          referenceValue.appendChild(
+            document.createTextNode(
+              `${reference.label}${reference.scope === "activity" ? " (all dates)" : ""}`,
+            ),
+          );
         }
       });
       referenceRow.appendChild(referenceValue);
-      fields.appendChild(referenceRow);
     }
-    fields.append(...scheduleRows);
+    fields.prepend(...scheduleRows);
 
     for (const [key, label] of FIELD_CONTRACT) {
-      if (scheduleRows.length && (key === "date" || key === "time")) continue;
+      if (key === "category") continue;
+      if (visibleOccurrences.length > 1 && (key === "date" || key === "time"))
+        continue;
       if (!event[key]) continue;
       const row = makeElement(
         "div",
@@ -493,10 +641,61 @@ export function createLandmarkEventPanel({
         "landmark-event-panel__value",
         event[key],
       );
+      if (key === "date" || key === "time") {
+        const icon = makeElement("span", "landmark-event-panel__schedule-icon");
+        icon.setAttribute("aria-hidden", "true");
+        appendIcon(icon, key === "date" ? "calendar-blank" : "clock");
+        value.prepend(icon);
+      }
       row.appendChild(value);
       fields.appendChild(row);
     }
+    if (providerManaged && occurrence.eventUrl) {
+      const guidance = makeElement(
+        "div",
+        "landmark-event-panel__field landmark-event-panel__field--schedule-guidance",
+      );
+      guidance.append(
+        makeElement("dt", "landmark-event-panel__label", "Schedule"),
+        makeElement(
+          "dd",
+          "landmark-event-panel__value",
+          provider ? `See ${provider} for session times.` : "See the event website for session times.",
+        ),
+      );
+      fields.appendChild(guidance);
+    }
+    if (occurrence.availability === "unknown") {
+      const row = makeElement(
+        "div",
+        "landmark-event-panel__field landmark-event-panel__field--availability",
+      );
+      row.appendChild(
+        makeElement("dt", "landmark-event-panel__label", "Availability"),
+      );
+      row.appendChild(
+        makeElement("dd", "landmark-event-panel__value", "Not confirmed"),
+      );
+      fields.appendChild(row);
+    }
+    if (referenceRow) fields.appendChild(referenceRow);
+    const secondaryFields = makeElement(
+      "dl",
+      "landmark-event-panel__fields landmark-event-panel__secondary-fields",
+    );
+    for (const row of [...fields.children]) {
+      if (
+        row.matches(
+          ".landmark-event-panel__field--availability, .landmark-event-panel__field--reference, .landmark-event-panel__field--price, .landmark-event-panel__field--organizer",
+        )
+      )
+        secondaryFields.appendChild(row);
+    }
     details.appendChild(fields);
+    const actions = makeElement("div", "landmark-event-panel__detail-actions");
+    actions.append(viewEvent, getDirections);
+    details.appendChild(actions);
+    if (secondaryFields.children.length) details.appendChild(secondaryFields);
 
     if (event.description) {
       const description = makeElement(
@@ -519,11 +718,60 @@ export function createLandmarkEventPanel({
       details.appendChild(description);
     }
 
+    const otherEvents = events
+      .map((other, index) => ({ other, index }))
+      .filter(
+        ({ other, index }) =>
+          index !== selectedIndex &&
+          (!matchingVenueEvents ||
+            matchingVenueEvents.some(
+              (item) => item.activityId === other.activityId,
+            )),
+      );
+    if (otherEvents.length) {
+      const others = makeElement(
+        "section",
+        "landmark-event-panel__other-events",
+      );
+      others.appendChild(
+        makeElement(
+          "h4",
+          "landmark-event-panel__section-title",
+          "Also at this venue",
+        ),
+      );
+      otherEvents.forEach(({ other, index }) => {
+        const button = makeElement(
+          "button",
+          "landmark-event-panel__other-event",
+          other.title,
+        );
+        button.type = "button";
+        button.addEventListener("click", () => {
+          selectEvent(index);
+          publish();
+        });
+        others.appendChild(button);
+      });
+      details.appendChild(others);
+    }
+
     eventPosition.textContent = `${selectedIndex + 1} of ${events.length} activities`;
     eventList.hidden = events.length < 2;
     previousButton.disabled = events.length < 2;
     nextButton.disabled = events.length < 2;
     if (occurrence.eventUrl) {
+      const scopeLabel =
+        primaryReference?.scope === "activity" ? " (all dates)" : "";
+      const actionLabel = providerManaged
+        ? (provider ? `Check times on ${provider}` : "Check session times")
+        : (provider ? `View on ${provider}` : "View event");
+      viewEvent.lastChild.textContent = ` ${actionLabel}`;
+      viewEvent.title = `${actionLabel}${scopeLabel}`;
+      viewEvent.setAttribute(
+        "aria-label",
+        `${providerManaged ? actionLabel : "View event website"}${scopeLabel}`,
+      );
       viewEvent.href = occurrence.eventUrl;
       viewEvent.hidden = false;
     } else {
@@ -543,12 +791,34 @@ export function createLandmarkEventPanel({
   const selectEvent = (index) => {
     if (!events[index]) return false;
     selectedIndex = index;
+    const match = matchingVenueEvents?.find(
+      (item) => item.activityId === events[index].activityId,
+    );
+    matchingOccurrenceIds = match?.occurrenceIds ?? null;
+    if (match?.candidateId) events[index].assistantEventId = match.candidateId;
+    selectedOccurrenceId =
+      events[index].occurrences?.find((item) =>
+        matchingOccurrenceIds?.includes(item.occurrenceId),
+      )?.occurrenceId ?? null;
     renderDetails();
     return true;
   };
 
-  const moveSelection = (direction) =>
-    selectEvent((selectedIndex + direction + events.length) % events.length);
+  const moveSelection = (direction) => {
+    for (let step = 1; step <= events.length; step += 1) {
+      const index =
+        (selectedIndex + direction * step + events.length * step) %
+        events.length;
+      if (
+        !matchingVenueEvents ||
+        matchingVenueEvents.some(
+          (item) => item.activityId === events[index].activityId,
+        )
+      )
+        return selectEvent(index);
+    }
+    return false;
+  };
 
   const closePanel = ({ restoreFocus = true } = {}) => {
     if (panel.hidden) return false;
@@ -695,12 +965,33 @@ export function createLandmarkEventPanel({
       now,
     });
 
+  const addMatchingVenueEvents = (normalized, landmark, matches) => {
+    for (const match of matches ?? []) {
+      if (!match.sourceEvent) continue;
+      const additions = normalizeEvents(
+        landmark,
+        [match.sourceEvent],
+        match.sourceEvent,
+        match.sourceEvent.projectedVenueGroupId,
+      );
+      for (const addition of additions) {
+        if (
+          !normalized.some((event) => event.activityId === addition.activityId)
+        )
+          normalized.push(addition);
+      }
+    }
+    return normalized;
+  };
+
   const open = ({
     landmark,
     sourceEvents,
     activity = null,
     selectedEventIndex = 0,
     selectedOccurrenceId: requestedOccurrenceId,
+    matchingOccurrenceIds: requestedMatchingIds,
+    matchingVenueEvents: requestedVenueEvents,
     preferredVenueGroupId,
     nameByEventTitle = false,
     trigger,
@@ -734,7 +1025,11 @@ export function createLandmarkEventPanel({
     labelByEventTitle = nameByEventTitle;
     activeTrigger = trigger;
     activeLandmark = landmark;
-    events = normalizedEvents;
+    events = addMatchingVenueEvents(
+      normalizedEvents,
+      landmark,
+      requestedVenueEvents,
+    );
     const selectedActivityId = activity?.activityId;
     const selectedTargetId =
       activity?.candidateId ?? activity?.targetId ?? null;
@@ -744,6 +1039,11 @@ export function createLandmarkEventPanel({
           candidate.assistantEventId = selectedTargetId;
     selectedIndex = selection.index;
     selectedOccurrenceId = requestedOccurrenceId ?? selection.occurrenceId;
+    matchingOccurrenceIds = requestedMatchingIds?.length
+      ? requestedMatchingIds
+      : null;
+    matchingVenueEvents = requestedVenueEvents ?? null;
+    expandedVenueGroups.clear();
     heading.textContent = landmark.label;
     renderDetails();
     panel.hidden = false;
@@ -763,6 +1063,8 @@ export function createLandmarkEventPanel({
     activity,
     preferredVenueGroupId,
     selectedOccurrenceId: fallbackOccurrenceId,
+    matchingVenueEvents: refreshedVenueEvents,
+    matchingOccurrenceIds: refreshedMatchingIds,
     trigger,
   }) => {
     if (
@@ -786,7 +1088,12 @@ export function createLandmarkEventPanel({
       return true;
     }
     activeLandmark = landmark;
-    events = normalizedEvents;
+    events = addMatchingVenueEvents(
+      normalizedEvents,
+      landmark,
+      refreshedVenueEvents,
+    );
+    if (refreshedVenueEvents) matchingVenueEvents = refreshedVenueEvents;
     const replacementIndex = events.findIndex(
       (event) =>
         event.activityId === selectedActivityId ||
@@ -796,15 +1103,30 @@ export function createLandmarkEventPanel({
     );
     selectedIndex = replacementIndex >= 0 ? replacementIndex : 0;
     const replacement = events[selectedIndex];
+    matchingOccurrenceIds =
+      matchingVenueEvents?.find(
+        (item) => item.activityId === replacement.activityId,
+      )?.occurrenceIds ??
+      refreshedMatchingIds ??
+      matchingOccurrenceIds;
     if (replacement.activityId === selectedActivityId)
       replacement.assistantEventId =
-        activity?.candidateId ?? previousActivity.assistantEventId;
-    if (
-      !replacement.occurrences?.some(
-        ({ occurrenceId }) => occurrenceId === selectedId,
-      )
-    )
-      selectedOccurrenceId = fallbackOccurrenceId;
+        (activity?.activityId === replacement.activityId
+          ? activity?.candidateId
+          : null) ?? previousActivity.assistantEventId;
+    const eligible =
+      replacement.occurrences?.filter(
+        ({ occurrenceId }) =>
+          !matchingOccurrenceIds ||
+          matchingOccurrenceIds.includes(occurrenceId),
+      ) ?? [];
+    if (!eligible.some(({ occurrenceId }) => occurrenceId === selectedId))
+      selectedOccurrenceId =
+        eligible.find(
+          ({ occurrenceId }) => occurrenceId === fallbackOccurrenceId,
+        )?.occurrenceId ??
+        eligible[0]?.occurrenceId ??
+        replacement.occurrences?.[0]?.occurrenceId;
     heading.textContent = landmark.label;
     renderDetails();
     if (detailHadFocus && !panel.contains(document.activeElement))
@@ -906,6 +1228,7 @@ export function createLandmarkEventPanel({
     dispatch: executeAction,
     destroy,
     id: panel.id,
+    element: panel,
     open,
     syncModality,
     refresh,

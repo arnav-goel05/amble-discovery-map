@@ -1,18 +1,15 @@
+import { selectedEventFreshness } from "./events/event-session-projection.js";
 import { eventLocationLabel } from "./events/event-location-label.js";
 import { plainText } from "./plain-text.js";
 import {
+  effectiveSchedule,
   isCurrentSession,
   sessionDateLabel,
+  sessionTimeLabel,
   summarizeSessions,
 } from "./events/event-session-projection.js";
 
 const SINGAPORE_TIME_ZONE = "Asia/Singapore";
-const timeFormatter = new Intl.DateTimeFormat("en-US", {
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: SINGAPORE_TIME_ZONE,
-});
-
 const optionalText = (value) => plainText(value) || null;
 
 function validUrl(value) {
@@ -59,7 +56,7 @@ function canonicalOfferReferences(event) {
           reference.referenceId === referenceId && reference.url === url,
       )
     )
-      references.push({ key, referenceId, label, url });
+      references.push({ key, referenceId, label, url, scope: offer.scope });
   }
   return references;
 }
@@ -102,9 +99,8 @@ function eventReferences(event, eventUrl) {
 }
 
 function scheduleTime(schedule, fallbackStart) {
-  const timestamp = Date.parse(schedule?.start ?? fallbackStart ?? "");
-  if (!Number.isFinite(timestamp)) return null;
-  return timeFormatter.format(timestamp);
+  const effective = effectiveSchedule(schedule);
+  return sessionTimeLabel({ schedule: { ...effective, start: effective.start ?? fallbackStart } });
 }
 
 function scheduleDate(schedule) {
@@ -152,6 +148,14 @@ function expandCanonicalActivity(activity, nowMs, preferredVenueGroupId) {
   if (activity.sessions.length === 0) return [activity];
   return activity.sessions
     .filter((session) => isCurrentSession(session, nowMs))
+    .filter(
+      (session) =>
+        !preferredVenueGroupId ||
+        (session.venueGroupIds ?? []).includes(preferredVenueGroupId) ||
+        activity.venueGroups
+          .find((group) => group.venueGroupId === preferredVenueGroupId)
+          ?.sessionIds?.includes(session.sessionId),
+    )
     .map((session) => {
       const venueGroup = venueForSession(
         activity,
@@ -163,7 +167,9 @@ function expandCanonicalActivity(activity, nowMs, preferredVenueGroupId) {
         id: session.sessionId,
         occurrenceId: session.sessionId,
         sessionId: session.sessionId,
-        schedule: session.schedule,
+        freshness: selectedEventFreshness(activity, session, venueGroup),
+        scheduleFreshness: session.freshness ?? activity.freshness,
+        schedule: effectiveSchedule(session.schedule),
         startsAt: session.schedule?.start ?? null,
         endsAt: session.schedule?.end ?? null,
         dateText: sessionDateLabel(session),
@@ -176,6 +182,7 @@ function expandCanonicalActivity(activity, nowMs, preferredVenueGroupId) {
         publicPlacement: venueGroup?.publicPlacement ?? "off_map",
         mappingStatus: venueGroup?.mappingStatus ?? "not_required",
         offMapSubtype: venueGroup?.offMapSubtype ?? null,
+        locationKind: venueGroup?.locationKind ?? "building",
         projectedVenueGroupId: venueGroup?.venueGroupId ?? null,
         projectedSessionIds: [session.sessionId],
         venueOccurrences: activity.venueGroups.map((group) => ({
@@ -198,7 +205,12 @@ function normalizeEvent(event, landmark, index) {
     event.eventUrl || event.sourceUrl || event.url,
   );
   const references = eventReferences(event, explicitEventUrl);
-  const eventUrl = explicitEventUrl ?? references[0]?.url ?? null;
+  const eventUrl = Array.isArray(event.sourceOffers)
+    ? ((
+        references.find((reference) => reference.scope === "sessions") ??
+        references[0]
+      )?.url ?? null)
+    : (explicitEventUrl ?? references[0]?.url ?? null);
   return {
     id: event.id || `${landmark.id}-event-${index + 1}`,
     activityId:
@@ -212,11 +224,21 @@ function normalizeEvent(event, landmark, index) {
     sortTimestamp: Number.isFinite(startTimestamp)
       ? startTimestamp
       : Number.POSITIVE_INFINITY,
-    schedule: event.schedule,
+    schedule:
+      event.schedule ??
+      (event.startDateTime || event.startsAt
+        ? {
+            kind: "exact",
+            start: event.startDateTime || event.startsAt,
+            end: event.endDateTime || event.endsAt || null,
+          }
+        : null),
     title,
     date:
       optionalText(event.dateText || event.dateRange || event.date) ??
-      scheduleDate(event.schedule),
+      scheduleDate(
+        event.schedule ?? { start: event.startDateTime || event.startsAt },
+      ),
     time:
       optionalText(event.timeText || event.timeRange || event.time) ??
       scheduleTime(
@@ -230,12 +252,15 @@ function normalizeEvent(event, landmark, index) {
     address: optionalText(event.address),
     category: optionalText(event.category),
     price: optionalText(event.price),
+    availability: optionalText(event.availability),
     description: optionalText(event.description),
     organizer: optionalText(event.organizer),
+    freshness: event.freshness ?? "current",
+    scheduleFreshness: event.scheduleFreshness ?? event.freshness ?? "current",
     eventUrl,
     references,
     anchor:
-      event.publicPlacement === "off_map"
+      event.locationKind === "area" || event.publicPlacement === "off_map"
         ? null
         : event.coordinates || landmark.anchor || null,
     landmarkId: event.approvedLocationId ?? landmark.id,
@@ -303,14 +328,14 @@ function groupNormalizedActivities(occurrences) {
       const sourceOffers = [...offerCoverage.values()].map((offer) => ({
         ...offer,
         occurrenceIds: [...new Set(offer.occurrenceIds)],
-        scope:
-          new Set(offer.occurrenceIds).size === rows.length
-            ? "activity"
-            : "sessions",
+        scope: offer.scope === "sessions" ? "sessions" : "activity",
       }));
       const finite = rows.filter((item) => Number.isFinite(item.sortTimestamp));
       return {
         ...primary,
+        freshness: rows.some((row) => row.freshness === "stale")
+          ? "stale"
+          : "current",
         occurrences: rows,
         venueGroups,
         references,

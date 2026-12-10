@@ -11,10 +11,14 @@ import {
   preferPristineOneMapRows,
   selectAddressNamedBuilding,
 } from "./lib/venue-resolution-evidence.mjs";
+import { approvedPointLocation, pointApprovalEvidenceValid } from "./lib/event-pipeline/approved-point.mjs";
 import { preferAuthoritativeRecovery } from "./lib/location-evidence.mjs";
-import { computeVenueEvidenceHash } from "./lib/event-pipeline/evidence-hash.mjs";
+import { computeVenueEvidenceHash, computePointLocationEvidenceHash } from "./lib/event-pipeline/evidence-hash.mjs";
 import { revalidateAdminApprovedCandidate } from "./lib/admin-approved-resolution.mjs";
-import { approvedScopeResolution } from "./lib/approved-index-resolution.mjs";
+import {
+  approvedAliasBuilding,
+  approvedScopeResolution,
+} from "./lib/approved-index-resolution.mjs";
 import {
   readOneMapIndexCoverage,
   assertOneMapIndexCoverageCurrent,
@@ -410,58 +414,6 @@ function buildingsNear(place, radius = 200) {
     .sort((a, b) => a.distanceMeters - b.distanceMeters)
     .slice(0, 20);
 }
-function buildingForAlias(alias) {
-  const approvedIds = alias.gmlIds?.length
-    ? alias.gmlIds
-    : [alias.gmlId].filter(Boolean);
-  const rows = preferPristineOneMapRows(
-    approvedIds.length
-      ? db
-          .prepare(
-            `SELECT * FROM places WHERE source='onemap-3d' AND gml_id IN (${approvedIds.map(() => "?").join(",")})`,
-          )
-          .all(...approvedIds)
-      : db
-          .prepare(
-            `SELECT * FROM places WHERE source='onemap-3d' AND name IN (${alias.acceptedGmlNames.map(() => "?").join(",")})`,
-          )
-          .all(...alias.acceptedGmlNames),
-    cleanTilePath,
-  );
-  if (!rows.length) return null;
-  const tiles = new Map();
-  for (const row of rows)
-    if (row.tile_path)
-      tiles.set(cleanTilePath(row.tile_path), [
-        ...new Set([
-          ...(tiles.get(cleanTilePath(row.tile_path)) || []),
-          row.batch_id,
-        ]),
-      ]);
-  const uniqueLocations = [
-    ...new Map(rows.map((row) => [row.gml_id || row.source_id, row])).values(),
-  ];
-  return {
-    key: `alias:${normalize(alias.rawVenue)}`,
-    name: alias.canonicalVenue,
-    acceptedGmlNames: alias.acceptedGmlNames,
-    gmlIds: [...new Set(rows.map((row) => row.gml_id).filter(Boolean))],
-    latitude:
-      uniqueLocations.reduce((sum, row) => sum + row.latitude, 0) /
-      uniqueLocations.length,
-    longitude:
-      uniqueLocations.reduce((sum, row) => sum + row.longitude, 0) /
-      uniqueLocations.length,
-    distanceMeters: 0,
-    identityScore: 1,
-    score: 100,
-    sourceTiles: [...tiles].map(([tilePath, batchIds]) => ({
-      tilePath,
-      batchIds,
-    })),
-  };
-}
-
 function exactOneMapCandidates(venue) {
   const rows = preferPristineOneMapRows(
     db
@@ -474,16 +426,17 @@ function exactOneMapCandidates(venue) {
   return groupExactOneMapRows(rows, cleanTilePath);
 }
 
-function venueBranchEvidenceHash(branch) {
-  return computeVenueEvidenceHash({
+function venueEvidenceInput(branch) {
+  return {
     venue: branch.venue,
     eventIds: branch.eventIds,
     events: normalizedEvents,
     enrichmentRecords,
     recoveryRecords,
     deterministicRecoveryRecords,
-  });
+  };
 }
+function venueBranchEvidenceHash(branch) { return computeVenueEvidenceHash(venueEvidenceInput(branch)); }
 
 const results = [];
 for (const [venueId, branch] of Object.entries(state.venues)) {
@@ -496,22 +449,6 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
   )
     continue;
   const alias = aliasMap.get(normalize(branch.venue));
-  if (indexCoverage) {
-    results.push({
-      ...approvedScopeResolution({
-        db,
-        alias,
-        venueId,
-        branch,
-        coverage: indexCoverage,
-      }),
-      branchEvidenceHash: venueBranchEvidenceHash(branch),
-    });
-    continue;
-  }
-  const exactCandidates = exactOneMapCandidates(branch.venue);
-  const exactBuilding =
-    exactCandidates.length === 1 ? exactCandidates[0] : null;
   const recovery = recoveryByVenue.get(venueId);
   const deterministicRecovery = deterministicRecoveryByVenue.get(venueId);
   const sourceCoordinates = branch.eventIds.flatMap(
@@ -557,6 +494,86 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
     coordinateCandidates,
     recoveryEvidence: recovery?.evidenceInspected || [],
   };
+  const approvedPostal = String(alias?.verifiedAddress ?? "").match(
+    /\b\d{6}\b/,
+  )?.[0];
+  const branchHash = venueBranchEvidenceHash(branch);
+  const point = alias?.status === "approved" && alias.locationEvidenceHash === computePointLocationEvidenceHash(venueEvidenceInput(branch)) &&
+    pointApprovalEvidenceValid(alias, assetRoot)
+    ? approvedPointLocation({ ...alias, approvalStatus: alias.status }) : null;
+  // Fixed-point coordinates use GeoJSON order [longitude, latitude]; building
+  // aliases use {lat, lng}. Area approvals use their validated interior point.
+  const rawCoordinates = point?.coordinates ?? alias?.coordinates;
+  const aliasCoordinates = Array.isArray(rawCoordinates)
+    ? { lat: rawCoordinates[1], lng: rawCoordinates[0] }
+    : rawCoordinates;
+  const validAliasCoordinates = Number.isFinite(aliasCoordinates?.lat) &&
+    Number.isFinite(aliasCoordinates?.lng) &&
+    aliasCoordinates.lat >= 1.13 && aliasCoordinates.lat <= 1.49 &&
+    aliasCoordinates.lng >= 103.55 && aliasCoordinates.lng <= 104.15;
+  // A named nearby building is positive competing evidence even where a
+  // complex shares one postal code and its buildings are close together.
+  // Generic street addresses or ambiguous names cannot identify a conflict.
+  const nearbyAliasBuildings = validAliasCoordinates
+    ? buildingsNear({ latitude: aliasCoordinates.lat, longitude: aliasCoordinates.lng })
+    : [];
+  const namedCurrentBuilding = selectAddressNamedBuilding(
+    locationEvidence.addressCandidates,
+    nearbyAliasBuildings,
+  );
+  const approvedIds = new Set(alias?.gmlIds?.length ? alias.gmlIds : [alias?.gmlId].filter(Boolean));
+  const namedBuildingConflict = namedCurrentBuilding?.gmlIds?.length &&
+    approvedIds.size && namedCurrentBuilding.gmlIds.every((id) => !approvedIds.has(id));
+  const conflictingAliasEvidence = Boolean(
+    alias &&
+    (!validAliasCoordinates || namedBuildingConflict || (approvedPostal &&
+      locationEvidence.postalCodes.some(
+        (postal) => postal !== approvedPostal,
+      )) ||
+      (locationEvidence.coordinateCandidates.length &&
+        validAliasCoordinates &&
+        locationEvidence.coordinateCandidates.some(
+          (point) =>
+            distance(
+              Number(point.lat),
+              Number(point.lng),
+              aliasCoordinates.lat,
+              aliasCoordinates.lng,
+            ) > 100,
+        ))),
+  );
+  // Point approvals are specific to the exact current branch evidence. A name
+  // match alone must not transfer approval to changed or competing evidence.
+  if (point && !conflictingAliasEvidence) {
+    results.push({ venueId, venue: branch.venue, eventIds: branch.eventIds,
+      status: "candidate_matched", reasonCode: "approved_point_revalidated",
+      reason: "Approved point matches current branch evidence", alias,
+      point, branchEvidenceHash: branchHash,
+      ...(indexCoverage ? { coverage: indexCoverage } : {}) });
+    continue;
+  }
+  if (indexCoverage) {
+    results.push({
+      ...approvedScopeResolution({
+        db,
+        alias: conflictingAliasEvidence ? null : alias,
+        venueId,
+        branch,
+        coverage: indexCoverage,
+      }),
+      ...(conflictingAliasEvidence
+        ? {
+            reason:
+              "Current location evidence conflicts with the approved alias",
+          }
+        : {}),
+      branchEvidenceHash: venueBranchEvidenceHash(branch),
+    });
+    continue;
+  }
+  const exactCandidates = exactOneMapCandidates(branch.venue);
+  const exactBuilding =
+    exactCandidates.length === 1 ? exactCandidates[0] : null;
   const sourceCoordinate =
     coordinateCandidates.length === 1 ? coordinateCandidates[0] : null;
   const sourcePlace =
@@ -621,7 +638,7 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
     currentCandidates,
   });
   const coordinateChoice = coordinateBuildingChoice(place, ranked);
-  const aliasBuilding = alias ? buildingForAlias(alias) : null;
+  const aliasBuilding = alias ? approvedAliasBuilding(db, alias) : null;
   const authoritativeBuildingText = [
     ...locationEvidence.addressCandidates,
     ...(recovery?.evidenceInspected ?? [])
@@ -671,19 +688,23 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
       ? exactBuilding
       : null;
   const accepted =
-    Boolean(
+    !conflictingAliasEvidence &&
+    (Boolean(
       adminBuilding ||
       aliasBuilding ||
       exactBuildingAtPin ||
       addressNamedBuilding ||
       preciseProviderPin,
     ) ||
-    Boolean(
-      !place?.sourceCoordinate && strongPlace && strongBuilding && unambiguous,
-    );
+      Boolean(
+        !place?.sourceCoordinate &&
+        strongPlace &&
+        strongBuilding &&
+        unambiguous,
+      ));
   const status = accepted
     ? "candidate_matched"
-    : place || exactCandidates.length
+    : conflictingAliasEvidence || place || exactCandidates.length
       ? "needs_review"
       : "not_found";
   const publicPlacement = accepted ? "mapped" : "off_map";
@@ -702,7 +723,7 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
     mappingStatus,
     lifecycleState: "active",
     offMapSubtype: accepted ? null : "geometry_unavailable",
-    alias: alias || null,
+    alias: aliasBuilding ? alias : null,
     place: place
       ? {
           sourceId: place.source_id,
@@ -727,29 +748,31 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
         (preciseProviderPin ? coordinateChoice.building : selectedBest)
       : null,
     alternatives: ranked.slice(0, 5),
-    reason: adminBuilding
-      ? "Admin-selected candidate passed current evidence-hash, OneMap GML, coordinate, and tile revalidation"
-      : aliasBuilding
-        ? "Approved alias registry entry backed by local OneMap metadata"
-        : exactBuildingAtPin
-          ? "Exact venue name resolves to one unique OneMap GML identity across its LOD tiles"
-          : addressNamedBuilding
-            ? "Verified authoritative venue evidence names one unique nearby OneMap 3D building"
-            : preciseProviderPin
-              ? "Official provider pin has one clearly nearest named OneMap 3D building"
-              : exactCandidates.length > 1
-                ? "Exact venue name resolves to multiple OneMap GML identities that require explicit part selection"
-                : accepted
-                  ? "Local OSM identity and coordinate agree with a nearby OneMap 3D building"
-                  : alias
-                    ? "Approved alias references no local OneMap building"
-                    : coordinateCandidates.length > 1
-                      ? "Official source records disagree on venue coordinates"
-                      : place?.sourceCoordinate
-                        ? "The official coordinate is not precise enough to select one exact OneMap GML identity"
-                        : place
-                          ? "A local place was found but the nearby building evidence is ambiguous"
-                          : "Local lookup missed; authoritative address recovery and candidate search are required",
+    reason: conflictingAliasEvidence
+      ? "Current location evidence conflicts with the approved alias"
+      : adminBuilding
+        ? "Admin-selected candidate passed current evidence-hash, OneMap GML, coordinate, and tile revalidation"
+        : aliasBuilding
+          ? "Approved alias registry entry backed by local OneMap metadata"
+          : exactBuildingAtPin
+            ? "Exact venue name resolves to one unique OneMap GML identity across its LOD tiles"
+            : addressNamedBuilding
+              ? "Verified authoritative venue evidence names one unique nearby OneMap 3D building"
+              : preciseProviderPin
+                ? "Official provider pin has one clearly nearest named OneMap 3D building"
+                : exactCandidates.length > 1
+                  ? "Exact venue name resolves to multiple OneMap GML identities that require explicit part selection"
+                  : accepted
+                    ? "Local OSM identity and coordinate agree with a nearby OneMap 3D building"
+                    : alias
+                      ? "Approved alias references no local OneMap building"
+                      : coordinateCandidates.length > 1
+                        ? "Official source records disagree on venue coordinates"
+                        : place?.sourceCoordinate
+                          ? "The official coordinate is not precise enough to select one exact OneMap GML identity"
+                          : place
+                            ? "A local place was found but the nearby building evidence is ambiguous"
+                            : "Local lookup missed; authoritative address recovery and candidate search are required",
   });
 }
 const existingPath = path.join(runDir, "local-venue-resolution.json");

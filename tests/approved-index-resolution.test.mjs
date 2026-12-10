@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { buildMetadataVenueIndex } from "../scripts/lib/onemap-metadata-index.mjs";
 import { readOneMapIndexCoverage } from "../scripts/lib/onemap-index-coverage.mjs";
+import { prepareFrontendSnapshot } from "../scripts/event-frontend-snapshot.mjs";
 import {
   approvedAliasBuilding,
   approvedScopeResolution,
@@ -136,6 +137,206 @@ test("incomplete scope and name-only aliases produce a coverage hold without inv
     }).status,
     "needs_review",
   );
+});
+
+test("resolver reuses a room's approved parent but holds mixed postal evidence", async (t) => {
+  const f = approvedIndexFixture(t, { competingBuildings: true });
+  const outputRoot = path.join(f.root, "runs");
+  const run = path.join(outputRoot, "room-fixture");
+  const alias = {
+    ...approvedAlias(),
+    rawVenue: "Trusted Hall, Level 2 Room",
+    verifiedAddress: "1 Complex Road, Singapore 123456",
+  };
+  const aliases = [
+    alias,
+    { ...alias, rawVenue: "Conflicting Room" },
+    { ...alias, rawVenue: "Wrong Building Room" },
+    { ...alias, rawVenue: "Array Wrong Building", coordinates: [103.8003, 1.3003] },
+    { ...alias, rawVenue: "Array Distant Pin", coordinates: [103.8003, 1.3003] },
+    { ...alias, rawVenue: "Invalid Coordinate", coordinates: [103.8003, null] },
+    {
+      ...alias,
+      rawVenue: "Other Building Room",
+      canonicalVenue: "New Venue",
+      acceptedGmlNames: ["New Venue"],
+      gmlIds: ["gml-new"],
+      coordinates: { lat: 1.3004, lng: 103.8004 },
+      sourceTiles: [{ tilePath: "tiles/1/2/3_4.b3dm", batchIds: [1] }],
+    },
+  ];
+  const aliasPath = write(
+    f.root,
+    "room-aliases.json",
+    JSON.stringify({ entries: aliases }),
+  );
+  const venues = Object.fromEntries(
+    [...aliases, { rawVenue: "Unknown Complex Room" }].map((entry, i) => [
+      `venue-${i}`,
+      {
+        venue: entry.rawVenue,
+        eventIds: [`event-${i}`],
+        stages: { resolve: { status: "pending" } },
+      },
+    ]),
+  );
+  write(run, "orchestrator-state.json", JSON.stringify({ venues }));
+  write(
+    run,
+    "normalized/events.json",
+    JSON.stringify({
+      records: aliases.map((entry, i) => ({
+        id: `event-${i}`,
+        occurrenceId: `event-${i}`,
+        identityAnchor: `event-${i}`,
+        publishedEventId: `event-${i}`,
+        parentActivityId: "shared-activity",
+        title: "Room performance",
+        venue: entry.rawVenue,
+        address: "1 Complex Road, #02-01",
+        schedule: {
+          kind: "exact",
+          start: "2026-11-16T10:00:00+08:00",
+          end: "2026-11-16T11:00:00+08:00",
+        },
+        lifecycleState: "active",
+        publicPlacement: "off_map",
+        mappingStatus: "pending_review",
+        sources: [
+          {
+            source: "SISTIC",
+            sourceId: `event-${i}`,
+            sourceUrl: `https://www.sistic.com.sg/event-details/${i}`,
+          },
+        ],
+      })),
+    }),
+  );
+  write(
+    run,
+    "normalized/location-enrichment.json",
+    JSON.stringify({
+      records: [
+        { eventId: "event-0", postalCodes: ["123456"], units: ["#02-01"] },
+        { eventId: "event-1", postalCodes: ["123456", "654321"] },
+        { eventId: "event-2", postalCodes: ["123456"], addressCandidates: ["New Venue, 1 Complex Road, Singapore 123456"] },
+        { eventId: "event-3", postalCodes: ["123456"], addressCandidates: ["New Venue, 1 Complex Road, Singapore 123456"] },
+        { eventId: "event-4", coordinateCandidates: [{ lat: 1.31, lng: 103.81 }] },
+        { eventId: "event-5", postalCodes: ["123456"] },
+        { eventId: "event-6", postalCodes: ["123456"] },
+        {
+          eventId: "event-7",
+          postalCodes: ["123456"],
+          addressCandidates: ["1 Complex Road, Singapore 123456"],
+        },
+      ],
+    }),
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(
+        new URL("../scripts/resolve-venues-locally.mjs", import.meta.url),
+      ),
+      "--run",
+      "room-fixture",
+      "--db",
+      f.dbPath,
+    ],
+    {
+      env: {
+        ...process.env,
+        EVENT_PIPELINE_OUTPUT_ROOT: outputRoot,
+        EVENT_PIPELINE_ASSET_ROOT: f.assetRoot,
+        EVENT_PIPELINE_ALIAS_REGISTRY: aliasPath,
+        CI_EXTERNAL_SERVICES: "forbidden",
+      },
+      encoding: "utf8",
+      timeout: 30000,
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const rows = JSON.parse(
+    fs.readFileSync(path.join(run, "local-venue-resolution.json")),
+  ).results;
+  assert.equal(rows[0].status, "candidate_matched");
+  assert.deepEqual(rows[0].building.gmlIds, ["gml-a"]);
+  assert.deepEqual(rows[0].building.sourceTiles, alias.sourceTiles);
+  assert.equal(rows[1].status, "needs_review");
+  assert.equal(rows[1].building, null);
+  assert.match(rows[1].reason, /conflicts with the approved alias/);
+  assert.equal(rows[2].status, "needs_review");
+  assert.match(rows[2].reason, /conflicts with the approved alias/);
+  for (const row of rows.slice(3, 6)) {
+    assert.equal(row.status, "needs_review");
+    assert.equal(row.building, null);
+    assert.match(row.reason, /conflicts with the approved alias/);
+  }
+  assert.equal(rows[6].status, "candidate_matched");
+  assert.deepEqual(rows[6].building.gmlIds, ["gml-new"]);
+  assert.equal(rows[7].status, "needs_review");
+  assert.equal(rows[7].building, null);
+
+  // Feed the actual resolver's approved binding through the snapshot seam;
+  // the conflicting sibling remains unresolved and cannot acquire its geometry.
+  const resolved = rows[0];
+  const ref = "stages/room.json";
+  write(
+    run,
+    ref,
+    JSON.stringify({
+      result: {
+        poiId: "trusted-hall",
+        canonicalVenue: resolved.alias.canonicalVenue,
+        coordinates: {
+          lat: resolved.building.latitude,
+          lng: resolved.building.longitude,
+        },
+        acceptedGmlNames: resolved.alias.acceptedGmlNames,
+        sourceTiles: resolved.building.sourceTiles.map(
+          ({ tilePath, batchIds }) => ({ path: tilePath, batchIds }),
+        ),
+      },
+    }),
+  );
+  venues["venue-0"].stages.resolve = { status: "success", outputRef: ref };
+  venues["venue-1"].stages.resolve = {
+    status: "unresolved",
+    resolutionStatus: "needs_review",
+  };
+  delete venues["venue-2"];
+  delete venues["venue-3"];
+  await prepareFrontendSnapshot({
+    runDir: run,
+    run: {
+      runId: "room-fixture",
+      window: {
+        start: "2026-11-15T00:00:00+08:00",
+        end: "2026-11-22T23:59:59+08:00",
+      },
+    },
+    state: {
+      runId: "room-fixture",
+      sources: { SISTIC: { status: "success" } },
+      venues,
+    },
+    currentPois: [],
+    currentLandmarks: [],
+  });
+  const landmarks = JSON.parse(
+    fs.readFileSync(path.join(run, "frontend/approved-landmarks.json")),
+  ).records;
+  assert.equal(landmarks.length, 1);
+  assert.equal(landmarks[0].id, "trusted-hall");
+  assert.deepEqual(
+    landmarks[0].events.map((item) => item.id),
+    ["event-0"],
+  );
+  assert.equal(landmarks[0].events[0].address, "1 Complex Road, #02-01");
+  const catalogue = JSON.parse(
+    fs.readFileSync(path.join(run, "frontend/approved-events.json")),
+  );
+  assert.ok(catalogue.offMap.some(({ id }) => id === "event-1"));
 });
 
 test("actual resolver CLI holds exact-name/address/pin/admin candidates while reusing only complete approved aliases", (t) => {

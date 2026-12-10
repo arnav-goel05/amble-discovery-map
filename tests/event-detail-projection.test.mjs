@@ -134,6 +134,22 @@ const canonicalActivity = {
   },
 };
 
+test("canonical detail displays only verified time ranges in Singapore time", () => {
+  const cases = [
+    [{ start: "2026-07-26T06:00:00Z", end: "2026-07-26T08:00:00Z", startPrecision: "time", endPrecision: "time" }, "2:00 PM – 4:00 PM"],
+    [{ start: "2026-07-26T06:00:00Z", end: "2026-07-26T15:59:59Z", startPrecision: "time", endInferred: true }, "2:00 PM"],
+    [{ start: "2026-07-26T06:00:00Z", end: "2026-07-27T00:00:00+08:00", startPrecision: "time", endPrecision: "date" }, "2:00 PM"],
+    [{ start: "2026-07-26T00:00:00+08:00", end: "2026-07-26T23:59:59+08:00", startPrecision: "date", endPrecision: "date" }, null],
+    [{ start: "2026-07-26T00:00:00+08:00", end: "2026-07-26T02:00:00+08:00", startPrecision: "time", endPrecision: "time" }, "12:00 AM – 2:00 AM"],
+  ];
+  for (const [schedule, expected] of cases) {
+    const activity = structuredClone(canonicalActivity);
+    activity.sessions = [{ ...activity.sessions[0], schedule: { kind: "exact", ...schedule } }];
+    const [detail] = projectEventDetails({ landmark, sourceEvents: [activity], activity });
+    assert.equal(detail.occurrences[0].time, expected);
+  }
+});
+
 test("projects canonical sessions, venues, approved fields, and safe offer coverage", () => {
   const [activity] = projectEventDetails({
     landmark,
@@ -341,4 +357,341 @@ test("legacy expiry requires known dates while unverified dates stay available f
     () => projectDetails({ landmark, now: () => NaN }),
     /valid event-detail clock/,
   );
+});
+
+test("date precision stays current all day and session-specific offer controls the primary link", () => {
+  const activity = structuredClone(canonicalActivity);
+  activity.sessions = [
+    {
+      ...activity.sessions[0],
+      schedule: {
+        kind: "exact",
+        start: "2026-07-25T00:00:00+08:00",
+        end: "2026-07-25T00:00:00+08:00",
+        startPrecision: "date",
+      },
+    },
+  ];
+  activity.sourceOffers = [
+    {
+      offerId: "catch",
+      source: "Catch.sg",
+      url: "https://catch.sg/event",
+      scope: "sessions",
+      sessionIds: ["other"],
+    },
+    {
+      offerId: "fever",
+      source: "Fever",
+      url: "https://feverup.com/event",
+      scope: "sessions",
+      sessionIds: ["session:morning"],
+    },
+  ];
+  const [detail] = projectEventDetails({
+    landmark,
+    sourceEvents: [activity],
+    activity,
+    now: () => Date.parse("2026-07-25T18:00:00+08:00"),
+  });
+  assert.equal(detail.time, null);
+  assert.equal(detail.eventUrl, "https://feverup.com/event");
+  assert.deepEqual(
+    detail.references.map(({ label }) => label),
+    ["Fever"],
+  );
+  activity.sessions[0].schedule.startPrecision = "time";
+  activity.sessions[0].schedule.end = "2026-07-25T02:00:00+08:00";
+  const [midnight] = projectEventDetails({
+    landmark,
+    sourceEvents: [activity],
+    activity,
+    now: () => Date.parse("2026-07-25T00:00:00+08:00"),
+  });
+  assert.match(midnight.time, /12:00/);
+});
+
+test("normalization retains date-only precision and explicit midnight", async () => {
+  const { normalizeSchedule } =
+    await import("../scripts/lib/event-sources/activity-policy.mjs");
+  assert.equal(
+    normalizeSchedule({ start: "2026-07-25" }).startPrecision,
+    "date",
+  );
+  assert.equal(
+    normalizeSchedule({}, { dateText: "25 Jul 2026" }).startPrecision,
+    "date",
+  );
+  assert.notEqual(
+    normalizeSchedule({ start: "2026-07-25T00:00:00+08:00" }).startPrecision,
+    "date",
+  );
+});
+
+test("24-hour source clocks survive normalization, projection and expiry", async () => {
+  const { normalizeSchedule } =
+    await import("../scripts/lib/event-sources/activity-policy.mjs");
+  for (const [timeText, expected] of [
+    ["10:00 - 12:00", "10:00"],
+    ["00:00 - 02:00", "00:00"],
+    ["23:30–23:59", "23:30"],
+  ]) {
+    const schedule = normalizeSchedule(
+      {},
+      { dateText: "25 Jul 2026", timeText },
+    );
+    assert.equal(schedule.start, `2026-07-25T${expected}:00+08:00`);
+    assert.equal(schedule.startPrecision, "time");
+    assert.equal(normalizeSchedule(schedule).startPrecision, "time");
+    const activity = structuredClone(canonicalActivity);
+    activity.sessions = [{ ...activity.sessions[0], schedule }];
+    const details = projectEventDetails({
+      landmark,
+      sourceEvents: [activity],
+      activity,
+    });
+    assert.equal(details.length, 1);
+    assert.ok(details[0].time, `missing clock for ${timeText}`);
+    assert.equal(
+      projectEventDetails({
+        landmark,
+        sourceEvents: [activity],
+        activity,
+        now: () => Date.parse("2026-07-26T00:00:00+08:00"),
+      }).length,
+      0,
+    );
+  }
+  const dateOnly = normalizeSchedule({}, { dateText: "25 Jul 2026" });
+  assert.equal(dateOnly.startPrecision, "date");
+  assert.equal(dateOnly.finalKnownOccurrence, "2026-07-25T23:59:59.999+08:00");
+  const activity = structuredClone(canonicalActivity);
+  activity.sessions = [{ ...activity.sessions[0], schedule: dateOnly }];
+  const [detail] = projectEventDetails({
+    landmark,
+    sourceEvents: [activity],
+    activity,
+    now: () => Date.parse("2026-07-25T18:00:00+08:00"),
+  });
+  assert.equal(detail.time, null);
+});
+
+test("venue selection scopes current sessions and provider-managed schedule remains source-linked", () => {
+  const venueActivity = structuredClone(canonicalActivity);
+  const [venue] = projectEventDetails({
+    landmark,
+    sourceEvents: [venueActivity],
+    activity: venueActivity,
+    preferredVenueGroupId: "venue-group:promenade",
+  });
+  assert.deepEqual(
+    venue.occurrences.map(({ occurrenceId }) => occurrenceId),
+    ["session:evening"],
+  );
+  const flexible = structuredClone(canonicalActivity);
+  flexible.sessions = [
+    {
+      ...flexible.sessions[0],
+      schedule: {
+        kind: "selectable",
+        start: null,
+        end: null,
+        displayText: "Choose a date with the provider",
+      },
+      availability: "unknown",
+    },
+  ];
+  const [detail] = projectEventDetails({
+    landmark,
+    sourceEvents: [flexible],
+    activity: flexible,
+  });
+  assert.equal(detail.date, "Choose a date with the provider");
+  assert.equal(detail.time, null);
+  assert.equal(detail.availability, "unknown");
+  assert.equal(detail.eventUrl, "https://feverup.com/m/137694");
+});
+
+test("a normalized start-only session remains current through its Singapore day", async () => {
+  const { normalizeSchedule } =
+    await import("../scripts/lib/event-sources/activity-policy.mjs");
+  const schedule = normalizeSchedule({
+    kind: "exact",
+    start: "2026-07-25T10:00:00+08:00",
+  });
+  assert.equal(schedule.endInferred, true);
+  const activity = structuredClone(canonicalActivity);
+  activity.sessions = [{ ...activity.sessions[0], schedule }];
+  assert.equal(
+    projectEventDetails({
+      landmark,
+      sourceEvents: [activity],
+      activity,
+      now: () => Date.parse("2026-07-25T18:00:00+08:00"),
+    }).length,
+    1,
+  );
+  assert.equal(
+    projectEventDetails({
+      landmark,
+      sourceEvents: [activity],
+      activity,
+      now: () => Date.parse("2026-07-26T00:00:00+08:00"),
+    }).length,
+    0,
+  );
+});
+
+test("approved areas identify approximate location and do not expose a directions anchor", () => {
+  const result = projectEventDetails({
+    landmark,
+    sourceEvents: [
+      {
+        id: "area-event",
+        title: "Park event",
+        locationKind: "area",
+        publicPlacement: "mapped",
+        coordinates: landmark.anchor,
+        startsAt: "2026-07-26T00:00:00Z",
+      },
+    ],
+  });
+  assert.equal(result[0].occurrences[0].locationType, "Approximate location");
+  assert.equal(result[0].occurrences[0].anchor, null);
+});
+
+test("source schedules retain date precision, verified range ends and inferred midnight expiry", async () => {
+  const { normalizeSchedule } =
+    await import("../scripts/lib/event-sources/activity-policy.mjs");
+  const { parseEnumeratedSchedule, parseClock } =
+    await import("../scripts/lib/event-sources/schedule-semantics.mjs");
+  const dates = parseEnumeratedSchedule("27 & 30 Aug 2026").performances;
+  assert.deepEqual(
+    dates.map((entry) => entry.startDateTime),
+    ["2026-08-27", "2026-08-30"],
+  );
+  for (const entry of dates) {
+    const schedule = normalizeSchedule(entry.schedule, entry);
+    assert.equal(schedule.startPrecision, "date");
+    const activity = structuredClone(canonicalActivity);
+    activity.sessions = [{ ...activity.sessions[0], schedule }];
+    const [detail] = projectEventDetails({
+      landmark,
+      sourceEvents: [activity],
+      activity,
+      now: () => Date.parse(`${entry.dateText}T18:00:00+08:00`),
+    });
+    assert.equal(detail.time, null);
+  }
+  assert.equal(parseClock("7:00 - 8:00 pm"), null);
+  assert.equal(parseClock("7.30 - 9.30pm"), null);
+  for (const clock of ["100pm", "7:999", "7:999pm"]) {
+    assert.equal(parseClock(clock), null);
+    const text = `10 Dec 2026 ${clock} & 11 Dec 2026 8pm`;
+    const parsed = parseEnumeratedSchedule(text);
+    assert.equal(parsed.reasonCode, "enumeration_invalid_time");
+    assert.deepEqual(parsed.performances, []);
+  }
+  assert.deepEqual(
+    parseEnumeratedSchedule("10 Dec 2026 7pm & 11 Dec 2026").performances.map(
+      (entry) => entry.startDateTime,
+    ),
+    ["2026-12-10T19:00:00+08:00", "2026-12-11"],
+  );
+  assert.deepEqual(
+    parseEnumeratedSchedule("10 Dec 2026 & 11 Dec 2026 7pm").performances.map(
+      (entry) => entry.startDateTime,
+    ),
+    ["2026-12-10", "2026-12-11"],
+  );
+  for (const [text, expected] of [
+    [
+      "10 Dec 2026 7pm, 9pm & 11 Dec 2026 8pm",
+      [
+        ["2026-12-10T19:00:00+08:00", null],
+        ["2026-12-10T21:00:00+08:00", null],
+        ["2026-12-11T20:00:00+08:00", null],
+      ],
+    ],
+    [
+      "10 Dec 2026 7pm - 9pm & 11 Dec 2026 8pm-10pm",
+      [
+        ["2026-12-10T19:00:00+08:00", "2026-12-10T21:00:00+08:00"],
+        ["2026-12-11T20:00:00+08:00", "2026-12-11T22:00:00+08:00"],
+      ],
+    ],
+    [
+      "10 Dec 2026 7 - 9pm & 11 Dec 2026 8pm",
+      [
+        ["2026-12-10", null],
+        ["2026-12-11T20:00:00+08:00", null],
+      ],
+    ],
+  ]) {
+    const entries = parseEnumeratedSchedule(text).performances;
+    assert.deepEqual(
+      entries.map(({ startDateTime, endDateTime }) => [
+        startDateTime,
+        endDateTime,
+      ]),
+      expected,
+    );
+    for (const entry of entries) {
+      const normalized = normalizeSchedule(entry.schedule, entry);
+      assert.equal(normalized.startPrecision, entry.schedule.startPrecision);
+      if (entry.endDateTime) assert.equal(normalized.end, entry.endDateTime);
+    }
+  }
+  const overnight = normalizeSchedule(
+    {},
+    { dateText: "2026-12-10", timeText: "23:00 - 01:00" },
+  );
+  assert.equal(overnight.end, "2026-12-11T01:00:00+08:00");
+  assert.equal(overnight.finalKnownOccurrence, "2026-12-11T01:00:00+08:00");
+  assert.equal(overnight.endInferred, undefined);
+  for (const [timeText, start, end] of [
+    ["19:00 - 21:00", "19:00", "21:00"],
+    ["7:00 pm - 8:00 pm", "19:00", "20:00"],
+  ]) {
+    const schedule = normalizeSchedule(
+      {},
+      { dateText: "2026-12-10", timeText },
+    );
+    assert.equal(schedule.start, `2026-12-10T${start}:00+08:00`);
+    assert.equal(schedule.end, `2026-12-10T${end}:00+08:00`);
+    assert.equal(schedule.endInferred, undefined);
+  }
+  const midnight = normalizeSchedule(
+    {},
+    { dateText: "2026-12-10", timeText: "12:00 am" },
+  );
+  assert.equal(midnight.startPrecision, "time");
+  assert.equal(midnight.endInferred, true);
+  assert.equal(midnight.finalKnownOccurrence, "2026-12-10T23:59:59.999+08:00");
+  const activity = structuredClone(canonicalActivity);
+  activity.sessions = [{ ...activity.sessions[0], schedule: midnight }];
+  assert.equal(
+    projectEventDetails({
+      landmark,
+      sourceEvents: [activity],
+      activity,
+      now: () => Date.parse("2026-12-10T18:00:00+08:00"),
+    }).length,
+    1,
+  );
+});
+
+test("selected session combines shared and venue freshness without marking fresh siblings", () => {
+  const activity = structuredClone(canonicalActivity);
+  activity.freshness = "stale";
+  activity.fieldFreshness = { title: "current", description: "current" };
+  activity.sessions.forEach((session) => { session.freshness = "current"; });
+  activity.venueGroups[0].freshness = "stale";
+  activity.venueGroups[1].freshness = "current";
+  let [details] = projectEventDetails({ landmark, sourceEvents: [activity] });
+  assert.deepEqual(details.occurrences.map((item) => item.freshness), ["stale", "current"]);
+  assert.deepEqual(details.occurrences.map((item) => item.scheduleFreshness), ["current", "current"]);
+  activity.fieldFreshness.description = "stale";
+  [details] = projectEventDetails({ landmark, sourceEvents: [activity] });
+  assert.deepEqual(details.occurrences.map((item) => item.freshness), ["stale", "stale"]);
 });

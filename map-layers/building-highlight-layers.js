@@ -481,6 +481,7 @@ export function initialLayerStatus(
   capture,
   failures,
   allowCoarseCoverage = false,
+  allowDrawnCoverage = false,
 ) {
   if (failures.metadata) return { status: "failed" };
   const traversal = viewportTraversal(tileset, capture.viewport);
@@ -507,8 +508,13 @@ export function initialLayerStatus(
   if (
     selected.some((tile) => !capture.frame?.has(tile)) ||
     hasVisibleRequests(tileset, capture, selected, allowCoarseCoverage)
-  )
+  ) {
+    // The regional index can still be refining deferred branches after the
+    // opening background has rendered. Require a current draw, not a timer.
+    if (allowDrawnCoverage && selected.some((tile) => capture.frame?.has(tile)))
+      return { status: "ready", signature: "drawn-background" };
     return { status: "loading" };
+  }
   return {
     status: "ready",
     signature: JSON.stringify(selected.map((tile) => tile.id).sort()),
@@ -1262,6 +1268,7 @@ export function createBuildingHighlightLayerManager({
         backgroundCapture,
         backgroundFailures,
         true,
+        backgroundRevealed,
       ]);
     if (poiLayer && inView(POI_ZOOM_RANGE))
       layers.push([poiTileset, poiCapture, poiFailures]);

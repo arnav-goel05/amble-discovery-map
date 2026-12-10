@@ -873,9 +873,22 @@ export function mapSisticDetail(detail, listing, detailUrl, listingPage) {
     const structuredStart = text(detail.start_date) ?? text(listing.start_date);
     const structuredEnd = text(detail.end_date) ?? text(listing.end_date);
     const enumerated = parseEnumeratedSchedule(fixture.dateText);
-    if (enumerated.performances.length)
+    if (explicitContinuousSchedule(fixture.dateText))
+      fixture.performances = [
+        {
+          startDateTime: structuredStart,
+          endDateTime: structuredEnd,
+          dateText: fixture.dateText,
+          timeText: fixture.timeText,
+          schedule: {
+            kind: "range",
+            evidenceReasonCode: "continuous_range_confirmed",
+          },
+        },
+      ];
+    else if (enumerated.performances.length)
       fixture.performances = enumerated.performances;
-    else if (structuredStart)
+    else if (structuredStart && enumerated.reasonCode === "not_enumerated")
       fixture.performances = [
         {
           startDateTime: structuredStart,
@@ -885,19 +898,6 @@ export function mapSisticDetail(detail, listing, detailUrl, listingPage) {
           schedule: {
             kind: "exact",
             evidenceReasonCode: "structured_performance_exact",
-          },
-        },
-      ];
-    else if (explicitContinuousSchedule(fixture.dateText))
-      fixture.performances = [
-        {
-          startDateTime: text(detail.start_date) ?? text(listing.start_date),
-          endDateTime: text(detail.end_date) ?? text(listing.end_date),
-          dateText: fixture.dateText,
-          timeText: fixture.timeText,
-          schedule: {
-            kind: "range",
-            evidenceReasonCode: "continuous_range_confirmed",
           },
         },
       ];
@@ -912,7 +912,9 @@ export function mapSisticDetail(detail, listing, detailUrl, listingPage) {
             kind: "selectable",
             finalKnownOccurrence:
               text(detail.end_date) ?? text(listing.end_date),
-            evidenceReasonCode: "schedule_dates_not_expanded",
+            evidenceReasonCode: enumerated.reasonCode === "date_range" || enumerated.reasonCode === "not_enumerated"
+              ? "schedule_dates_not_expanded"
+              : "ambiguous_date_time_association",
           },
         },
       ];

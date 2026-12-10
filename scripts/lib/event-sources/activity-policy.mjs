@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   explicitContinuousSchedule,
   normalizeSingaporeTimestamp,
+  parseClock,
 } from "./schedule-semantics.mjs";
 
 export const SCHEDULE_KINDS = new Set([
@@ -91,26 +92,52 @@ export function normalizeSchedule(schedule = {}, record = {}) {
     );
   if (unreliableText) kind = "unverified";
   const range = displayRange(displayText);
+  const fallbackTime = parseClock(displayText) ? displayText : record.timeText;
   let start =
     validDate(schedule.start ?? record.startDateTime, {
-      fallbackTime: displayText ?? record.timeText,
+      fallbackTime,
     }) ??
     range.start ??
     validDate(record.dateText, {
-      fallbackTime: displayText ?? record.timeText,
+      fallbackTime,
     });
+  const clockRange = clean(record.timeText)?.match(
+    /^(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}(?::\d{2})?\s*(?:am|pm)?|\d{1,2}:\d{2})$/i,
+  );
+  const rangeStartClock = clockRange && parseClock(clockRange[1]);
+  const rangeEndClock = clockRange && parseClock(clockRange[2]);
+  const sharedMeridiemAmbiguous =
+    clockRange &&
+    /(?:am|pm)$/i.test(clockRange[2]) &&
+    !/(?:am|pm)$/i.test(clockRange[1]);
+  const explicitEnd = schedule.end ?? record.endDateTime;
   let end =
     validDate(schedule.end ?? record.endDateTime, {
-      fallbackTime:
-        schedule.kind === "exact" ? (displayText ?? record.timeText) : null,
+      fallbackTime: schedule.kind === "exact" ? fallbackTime : null,
       endOfDay: schedule.kind === "range",
     }) ??
     range.end ??
-    validDate(
-      start && !/\b(?:to|until|through)\b|\s[-–]\s/i.test(record.dateText ?? "")
-        ? record.dateText
-        : null,
-    );
+    (!sharedMeridiemAmbiguous &&
+    rangeStartClock &&
+    rangeEndClock &&
+    record.dateText
+      ? validDate(record.dateText, { fallbackTime: rangeEndClock })
+      : null);
+  // Only a source clock range with no separate end date implies overnight.
+  if (
+    !explicitEnd &&
+    !range.end &&
+    rangeStartClock &&
+    rangeEndClock &&
+    !sharedMeridiemAmbiguous &&
+    start &&
+    end &&
+    Date.parse(end) < Date.parse(start)
+  ) {
+    end = new Date(Date.parse(end) + 24 * 60 * 60 * 1000 + 8 * 60 * 60 * 1000)
+      .toISOString()
+      .replace(/\.000Z$/, "+08:00");
+  }
   if (kind === "exact" && range.start && range.end && range.start !== range.end)
     kind = "range";
   const sessionRefs = [
@@ -148,23 +175,69 @@ export function normalizeSchedule(schedule = {}, record = {}) {
     start = null;
     end = null;
   }
+  const endInferred =
+    schedule.endInferred === true ||
+    (kind === "exact" &&
+      Boolean(start) &&
+      (!end || Date.parse(end) < Date.parse(start)));
   if (
     kind === "exact" &&
     start &&
     (!end || Date.parse(end) < Date.parse(start))
   )
     end = start;
+  const rawStart = schedule.start ?? record.startDateTime ?? record.dateText;
+  const precision =
+    schedule.startPrecision ??
+    (record.allDay === true ||
+    (typeof rawStart === "string" &&
+      !/T\d{2}:\d{2}/.test(rawStart) &&
+      Boolean(validDate(rawStart)) &&
+      !parseClock(`${rawStart} ${record.timeText ?? ""}`))
+      ? "date"
+      : typeof rawStart === "string" &&
+          (/T\d{2}:\d{2}/.test(rawStart) ||
+            Boolean(parseClock(`${rawStart} ${record.timeText ?? ""}`)))
+        ? "time"
+        : null);
+  const rawEnd = schedule.end ?? record.endDateTime;
+  const endPrecision =
+    schedule.endPrecision ??
+    (rawEnd && validDate(rawEnd) !== validDate(rawEnd, { endOfDay: true })
+      ? "date"
+      : null);
+  let finalKnownOccurrence = validDate(
+    schedule.finalKnownOccurrence ?? end ?? record.endDateTime,
+    { endOfDay: true },
+  );
+  // Normalized date-only values may already contain a midnight timestamp.
+  // Preserve their precision when calculating expiry, including after replay.
+  const dateOnlyEnd =
+    endPrecision === "date" ||
+    (kind === "exact" && endInferred) ||
+    (!endPrecision &&
+      precision === "date" &&
+      kind === "exact" &&
+      (endInferred || end === start));
+  if (dateOnlyEnd && finalKnownOccurrence) {
+    const singaporeDay = new Date(
+      Date.parse(finalKnownOccurrence) + 8 * 60 * 60 * 1000,
+    )
+      .toISOString()
+      .slice(0, 10);
+    finalKnownOccurrence = `${singaporeDay}T23:59:59.999+08:00`;
+  }
   return {
     kind,
     start,
+    ...(precision ? { startPrecision: precision } : {}),
+    ...(endInferred ? { endInferred: true } : {}),
+    ...(endPrecision ? { endPrecision } : {}),
     end: ["exact", "range"].includes(kind) ? (end ?? start) : null,
     recurrence: kind === "recurring" ? (schedule.recurrence ?? null) : null,
     sessionRefs,
     displayText,
-    finalKnownOccurrence: validDate(
-      schedule.finalKnownOccurrence ?? end ?? record.endDateTime,
-      { endOfDay: true },
-    ),
+    finalKnownOccurrence,
     ...(clean(schedule.evidenceReasonCode)
       ? { evidenceReasonCode: clean(schedule.evidenceReasonCode) }
       : {}),
@@ -226,6 +299,32 @@ export function assessActivityInclusion(
     [record.scope, record.venue, record.address].filter(Boolean).join(" "),
   );
   const final = Date.parse(schedule.finalKnownOccurrence ?? schedule.end ?? "");
+  // These classifications require affirmative source evidence. A pickup
+  // address, a generic tour title, or an old TBA label is not sufficient.
+  const sourceDescription = normalized(record.description);
+  const mobileRoute =
+    record.mobileRouteConfirmed === true ||
+    (/\bhop on hop off\b/.test(
+      normalized([record.title, record.description].join(" ")),
+    ) &&
+      /\b(?:between|continuous loop|boarding points?|multiple stops?)\b/.test(
+        sourceDescription,
+      )) ||
+    /\b(?:participants|guests|passengers|riders) (?:travel|walk|cycle|ride|journey) (?:along|through|between)\b/.test(
+      sourceDescription,
+    );
+  const undisclosedVenue =
+    record.locationDisclosure === "undisclosed" ||
+    /\b(?:venue|location) (?:will (?:only )?be|is) (?:kept secret|undisclosed|revealed (?:only )?after booking)\b/.test(
+      sourceDescription,
+    );
+  if (mobileRoute || undisclosedVenue)
+    return {
+      eligible: false,
+      lifecycleState: "excluded",
+      reasonCode: mobileRoute ? "mobile_route" : "undisclosed_venue",
+      schedule,
+    };
   if (record.purePromotion === true || record.recordType === "membership_offer")
     return {
       eligible: false,

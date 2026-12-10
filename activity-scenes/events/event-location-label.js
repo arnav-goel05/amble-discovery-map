@@ -2,6 +2,7 @@ export function eventLocationLabel(
   event = {},
   { includeDefault = false } = {},
 ) {
+  if (event.locationKind === "area") return "Approximate location";
   const subtype =
     event.offMapSubtype ||
     event.venueOccurrences?.find((occurrence) => occurrence?.offMapSubtype)

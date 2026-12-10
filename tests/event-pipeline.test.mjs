@@ -57,6 +57,8 @@ import {
 } from "../scripts/reconcile-event-content.mjs";
 import { restorationTiles } from "../scripts/restore-poi-backgrounds.mjs";
 import { normalizeRun } from "../scripts/event-normalizer.mjs";
+import { projectEventActivities } from "../scripts/lib/event-pipeline/activity-projection.mjs";
+import { createOccurrenceMatcher } from "../scripts/lib/event-occurrence-matching.mjs";
 import { computeVenueEvidenceHash } from "../scripts/lib/event-pipeline/evidence-hash.mjs";
 import {
   canonicalDetailUrl,
@@ -1328,7 +1330,7 @@ test("source detail mappers produce the universal fixture contract", () => {
 });
 
 test("enumerated schedules become exact Singapore sessions instead of date envelopes", () => {
-  const parsed = parseEnumeratedSchedule("26 Jul & 2 Aug 2026, Sun, 9am");
+  const parsed = parseEnumeratedSchedule("26 Jul 2026 9am & 2 Aug 2026 9am");
   assert.equal(parsed.reasonCode, "enumerated_dates_parsed");
   assert.deepEqual(
     parsed.performances.map((item) => item.startDateTime),
@@ -1343,7 +1345,7 @@ test("enumerated schedules become exact Singapore sessions instead of date envel
     {
       alias: "palacews0826",
       title: "Memory Palace",
-      event_date: "26 Jul & 2 Aug 2026, Sun, 9am",
+      event_date: "26 Jul 2026 9am & 2 Aug 2026 9am",
       start_date: "Sun, 26 Jul 2026",
       end_date: "Sun, 02 Aug 2026",
       venue_name: { name: "National Museum of Singapore" },
@@ -1376,6 +1378,157 @@ test("enumerated schedules become exact Singapore sessions instead of date envel
     1,
   );
   assert.deepEqual(catchMapped.authorityRefs, ["sistic:palacews0826"]);
+});
+
+test("collector preserves cross-year siblings, clock ranges and continuous evidence", () => {
+  const collect = (event_date) =>
+    mapSisticDetail(
+      {
+        alias: "schedule-regression",
+        title: "Schedule regression",
+        event_date,
+        start_date: "2026-12-01T19:00:00+08:00",
+        end_date: "2026-12-03T21:00:00+08:00",
+      },
+      {},
+      "https://www.sistic.com.sg/event-details/schedule-regression",
+      1,
+    );
+  const crossYear = collect("30 Dec & 2 Jan 2027, 7pm");
+  assert.deepEqual(
+    crossYear.performances.map((p) => normalizeSchedule(p.schedule, p).start),
+    ["2026-12-30T19:00:00+08:00", "2027-01-02T19:00:00+08:00"],
+  );
+  const sessions = collect("1 Dec 2026, 7pm to 9pm & 2 Dec 2026, 7pm to 9pm");
+  assert.deepEqual(
+    sessions.performances.map((p) => {
+      const normalized = normalizeSchedule(p.schedule, p);
+      return [normalized.start, normalized.end];
+    }),
+    [
+      ["2026-12-01T19:00:00+08:00", "2026-12-01T21:00:00+08:00"],
+      ["2026-12-02T19:00:00+08:00", "2026-12-02T21:00:00+08:00"],
+    ],
+  );
+  const span = collect("1 Dec 2026, 7pm - 3 Dec 2026, 9pm");
+  assert.equal(span.performances.length, 1);
+  assert.equal(
+    normalizeSchedule(span.performances[0].schedule, span.performances[0]).kind,
+    "selectable",
+  );
+  const continuous = collect("Daily, 1 Dec 2026 - 3 Dec 2026");
+  assert.equal(continuous.performances.length, 1);
+  assert.equal(
+    normalizeSchedule(
+      continuous.performances[0].schedule,
+      continuous.performances[0],
+    ).kind,
+    "range",
+  );
+});
+
+test("same-start sessions retain distinct ends and invalid clocks are held", () => {
+  const runDir = resolve(tmpdir(), `schedule-siblings-${process.pid}-${Date.now()}`);
+  const fixtureRef = "raw/sistic/details/events.json";
+  const collect = (alias, event_date) => mapSisticDetail({
+    alias, title: alias, event_date, venue_name: { name: "The Arts House" },
+    start_date: "2026-12-01T19:00:00+08:00",
+    end_date: "2026-12-02T21:00:00+08:00",
+  }, {}, `https://www.sistic.com.sg/event-details/${alias}`, 1);
+  const valid = collect("siblings", "1 Dec 2026 7pm - 8pm, 7pm - 9pm, 7pm - 8pm & 2 Dec 2026 8pm");
+  const invalid = collect("invalid-clock", "1 Dec 2026 25:00 & 2 Dec 2026 8pm");
+  assert.equal(valid.performances.length, 3);
+  assert.equal(invalid.performances[0].schedule.kind, "selectable");
+  mkdirSync(dirname(join(runDir, fixtureRef)), { recursive: true });
+  writeFileSync(join(runDir, fixtureRef), JSON.stringify({ schemaVersion: "1.0", counts: { records: 2 }, records: [valid, invalid] }));
+  try {
+    normalizeRun({ runDir, state: { sources: { SISTIC: { status: "success", invalidSourceRecordRefs: [], processedSourceRecordRefs: [0, 1].map((i) => `${fixtureRef}#/records/${i}`) } } }, run: { runId: "siblings", window: singaporeWindow("2026-12-01") } });
+    const events = JSON.parse(readFileSync(join(runDir, "normalized/events.json"), "utf8")).records;
+    const reviews = JSON.parse(readFileSync(join(runDir, "normalized/date-reviews.json"), "utf8")).records;
+    assert.equal(events.length, 3);
+    assert.equal(new Set(events.map((event) => event.occurrenceId)).size, 3);
+    assert.deepEqual(events.slice(0, 2).map((event) => event.schedule.end).sort(), ["2026-12-01T20:00:00+08:00", "2026-12-01T21:00:00+08:00"]);
+    assert.equal(reviews.length, 1);
+    assert.ok(reviews[0].reasonCodes.includes("ambiguous_date_time_association"));
+    const activities = projectEventActivities({ runId: "siblings", events });
+    assert.equal(activities.activities.records.flatMap((activity) => activity.sessions).length, 3);
+  } finally { rmSync(runDir, { recursive: true, force: true }); }
+});
+
+test("SISTIC shared-month lists and shorthand ranges retain provider schedule evidence", () => {
+  const collect = (event_date, alias) =>
+    mapSisticDetail(
+      {
+        alias,
+        title: "Schedule evidence",
+        event_date,
+        venue_name: { name: "The Arts House" },
+        start_date: "2026-12-01T19:00:00+08:00",
+        end_date: "2026-12-03T21:00:00+08:00",
+      },
+      {},
+      `https://www.sistic.com.sg/event-details/${alias}`,
+      1,
+    );
+  const listed = collect("1 Dec 2026 7pm, 2 Dec 2026 7pm & 3 Dec 2026 7pm", "list");
+  assert.deepEqual(
+    listed.performances.map((p) => normalizeSchedule(p.schedule, p).start),
+    [
+      "2026-12-01T19:00:00+08:00",
+      "2026-12-02T19:00:00+08:00",
+      "2026-12-03T19:00:00+08:00",
+    ],
+  );
+  assert.deepEqual(listed.authorityRefs, ["sistic:list"]);
+  const range = collect("1 - 3 Dec 2026", "range");
+  assert.equal(range.performances.length, 1);
+  assert.deepEqual(range.authorityRefs, ["sistic:range"]);
+  const normalized = normalizeSchedule(
+    range.performances[0].schedule,
+    range.performances[0],
+  );
+  assert.equal(normalized.kind, "selectable");
+  assert.equal(normalized.start, null);
+  assert.equal(normalized.finalKnownOccurrence, "2026-12-03T21:00:00+08:00");
+  assert.equal(normalized.displayText, "1 - 3 Dec 2026");
+});
+
+test("SISTIC comma-only dates and ambiguous shared showtimes survive normalization safely", async () => {
+  const { assessEventDateQuality } = await import("../scripts/lib/event-pipeline/date-quality-audit.mjs");
+  const collect = (event_date) => mapSisticDetail({
+    alias: "shared-dates", title: "Shared dates", event_date,
+    start_date: "2026-12-10T19:00:00+08:00",
+    end_date: "2026-12-12T21:00:00+08:00",
+  }, {}, "https://www.sistic.com.sg/event-details/shared-dates", 1);
+  const listed = collect("10, 11, 12 Dec 2026");
+  const schedules = listed.performances.map((p) => normalizeSchedule(p.schedule, p));
+  assert.deepEqual(schedules.map((s) => s.start.slice(0, 10)), ["2026-12-10", "2026-12-11", "2026-12-12"]);
+  assert.ok(schedules.every((s) => s.startPrecision === "date"));
+  for (const wording of ["10, 11, 12 Dec 2026, 7pm", "10 & 11 Dec 2026, 7-8pm", "10 Dec 2026 & 11 Dec 2026, 7pm"]) {
+    assert.equal(parseEnumeratedSchedule(wording).reasonCode, "ambiguous_date_time_association");
+    const collected = collect(wording);
+    assert.ok(collected.performances.length >= 2);
+    for (const performance of collected.performances) {
+      const schedule = normalizeSchedule(performance.schedule, performance);
+      assert.equal(schedule.startPrecision, "date");
+      assert.equal(schedule.displayText, wording);
+      assert.equal(performance.timeText, null);
+      assert.ok(assessEventDateQuality({ schedule }, { asOf: "2026-12-01" }).reasons.some(({ code }) => code === "ambiguous_date_time_association"));
+    }
+  }
+  const ambiguous = collect("10 & 11 Dec 2026, 7pm and 9pm");
+  const reviewed = ambiguous.performances.map((p) => normalizeSchedule(p.schedule, p));
+  assert.deepEqual(reviewed.map((s) => s.start.slice(0, 10)), ["2026-12-10", "2026-12-11"]);
+  assert.ok(reviewed.every((s) => s.startPrecision === "date"));
+  assert.ok(reviewed.every((schedule) => assessEventDateQuality({ schedule }, { asOf: "2026-12-01" }).reasons.some(({ code }) => code === "ambiguous_date_time_association")));
+  const clocked = collect("26 Jul 2026, 19:00 & 2 Aug 2026, 20:00");
+  assert.deepEqual(clocked.performances.map((p) => p.startDateTime), ["2026-07-26T19:00:00+08:00", "2026-08-02T20:00:00+08:00"]);
+  const invalid = collect("32 Dec 2026 & 11 Dec 2026, 7pm");
+  assert.equal(invalid.performances.length, 1);
+  const held = normalizeSchedule(invalid.performances[0].schedule, invalid.performances[0]);
+  assert.equal(held.kind, "selectable");
+  assert.equal(held.displayText, "32 Dec 2026 & 11 Dec 2026, 7pm");
+  assert.ok(assessEventDateQuality({ schedule: held }, { asOf: "2026-12-01" }).reasons.some(({ code }) => code === "ambiguous_date_time_association"));
 });
 
 test("concrete sibling performances stay exact while ambiguous envelopes stay non-claiming", () => {
@@ -1904,7 +2057,10 @@ test("code normalizer filters, preserves cross-source candidates, provenance, an
     ).records;
     assert.equal(events.length, 2);
     assert.equal(events[0].sources.length, 1);
-    assert.match(events[0].sources[0].sourceId, /#2026-07-12#1$/);
+    assert.match(
+      events[0].sources[0].sourceId,
+      /#2026-07-12#occ-[a-f0-9]{16}$/,
+    );
     assert.equal(events[0].id, events[0].occurrenceId);
     assert.notEqual(events[0].occurrenceId, events[0].parentListingId);
     assert.notEqual(events[0].occurrenceId, events[0].mergedEventId);
@@ -2173,12 +2329,151 @@ test("normalizer classifies expanded performances by their own schedule", () => 
     assert.equal(events[0].sessions.length, 1);
     assert.equal(
       events[0].sessions[0].sourceSessionIds[0],
-      "festival#2026-07-25T10:00:00+08:00",
+      "festival#2026-07-25T10:00:00+08:00#venue-db456dde9b46#detail-0d5c0c35cb36",
     );
     const excluded = JSON.parse(
       readFileSync(join(runDir, "normalized/excluded.json"), "utf8"),
     ).records;
     assert.equal(excluded[0].reasonCode, "expired");
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
+});
+
+test("simultaneous venue performances retain distinct identities and scoped links", () => {
+  const runDir = resolve(
+    tmpdir(),
+    `event-normalizer-venues-${process.pid}-${Date.now()}`,
+  );
+  const fixtureRef = "raw/time-out/details/festival.json";
+  mkdirSync(dirname(join(runDir, fixtureRef)), { recursive: true });
+  const performance = (venue, slug) => ({
+    venue,
+    detailUrl: `https://example.com/${slug}`,
+    startDateTime: "2026-07-25T10:00:00+08:00",
+    endDateTime: "2026-07-25T12:00:00+08:00",
+  });
+  writeFileSync(
+    join(runDir, fixtureRef),
+    JSON.stringify({
+      schemaVersion: "1.0",
+      counts: { records: 1 },
+      records: [
+        {
+          adapterVersion: "1.0",
+          sourceId: "festival",
+          title: "Festival performance",
+          detailUrl: "https://example.com/festival",
+          mode: "physical",
+          performances: [
+            performance("Venue A", "a"),
+            performance("Venue B", "b"),
+            performance("Venue A", "a"),
+          ],
+        },
+      ],
+    }),
+  );
+  try {
+    normalizeRun({
+      runDir,
+      state: {
+        sources: {
+          "Time Out Singapore": {
+            status: "success",
+            invalidSourceRecordRefs: [],
+            processedSourceRecordRefs: [`${fixtureRef}#/records/0`],
+          },
+        },
+      },
+      run: { runId: "venues", window: singaporeWindow("2026-07-20") },
+    });
+    const events = JSON.parse(
+      readFileSync(join(runDir, "normalized/events.json"), "utf8"),
+    ).records;
+    assert.equal(events.length, 2);
+    assert.equal(new Set(events.map((event) => event.occurrenceId)).size, 2);
+    // Legacy unsuffixed identities can still migrate to the matching venue.
+    const venueA = events.find((event) => event.venue === "Venue A");
+    const refresh = {
+      ...venueA,
+      id: "Time Out Singapore:festival#2026-07-25T10:00:00+08:00",
+      occurrenceId: "Time Out Singapore:festival#2026-07-25T10:00:00+08:00",
+      identityAnchor: "Time Out Singapore:festival#2026-07-25T10:00:00+08:00",
+      publishedEventId: "Time Out Singapore:festival#2026-07-25T10:00:00+08:00",
+      sourceOccurrenceIds: [
+        "Time Out Singapore:festival#2026-07-25T10:00:00+08:00",
+      ],
+    };
+    assert.equal(
+      createOccurrenceMatcher(events, [refresh]).priorFor(refresh),
+      venueA,
+    );
+    const fixture = JSON.parse(readFileSync(join(runDir, fixtureRef), "utf8"));
+    fixture.records[0].performances = [performance("Venue A", "a")];
+    writeFileSync(join(runDir, fixtureRef), JSON.stringify(fixture));
+    normalizeRun({
+      runDir,
+      state: {
+        sources: {
+          "Time Out Singapore": {
+            status: "success",
+            invalidSourceRecordRefs: [],
+            processedSourceRecordRefs: [`${fixtureRef}#/records/0`],
+          },
+        },
+      },
+      run: { runId: "venues", window: singaporeWindow("2026-07-20") },
+    });
+    const singleton = JSON.parse(
+      readFileSync(join(runDir, "normalized/events.json"), "utf8"),
+    ).records[0];
+    assert.equal(singleton.occurrenceId, venueA.occurrenceId);
+    fixture.records[0].performances = [performance("Venue B", "b")];
+    writeFileSync(join(runDir, fixtureRef), JSON.stringify(fixture));
+    normalizeRun({
+      runDir,
+      state: {
+        sources: {
+          "Time Out Singapore": {
+            status: "success",
+            invalidSourceRecordRefs: [],
+            processedSourceRecordRefs: [`${fixtureRef}#/records/0`],
+          },
+        },
+      },
+      run: { runId: "venues", window: singaporeWindow("2026-07-20") },
+    });
+    const other = JSON.parse(
+      readFileSync(join(runDir, "normalized/events.json"), "utf8"),
+    ).records[0];
+    assert.notEqual(singleton.occurrenceId, other.occurrenceId);
+    assert.equal(
+      createOccurrenceMatcher([singleton], [other]).priorFor(other),
+      null,
+    );
+    assert.deepEqual(events.map((event) => event.sources[0].sourceUrl).sort(), [
+      "https://example.com/a",
+      "https://example.com/b",
+    ]);
+    const activity = projectEventActivities({ runId: "venues", events })
+      .activities.records[0];
+    assert.equal(activity.sessions.length, 2);
+    assert.equal(activity.venueGroups.length, 2);
+    for (const group of activity.venueGroups) {
+      assert.equal(group.sessionIds.length, 1);
+      const session = activity.sessions.find(
+        (item) => item.sessionId === group.sessionIds[0],
+      );
+      assert.deepEqual(session.venueGroupIds, [group.venueGroupId]);
+      const offer = activity.sourceOffers.find((item) =>
+        item.sessionIds.includes(session.sessionId),
+      );
+      assert.equal(
+        offer.url,
+        `https://example.com/${group.label === "Venue A" ? "a" : "b"}`,
+      );
+    }
   } finally {
     rmSync(runDir, { recursive: true, force: true });
   }
@@ -2405,7 +2700,7 @@ test("normalizer collapses an all-day duplicate into the more precise timed occu
   writeFileSync(
     join(runDir, "raw/catch/details/all-day.json"),
     JSON.stringify(
-      record("all-day", {
+      record("shared-listing", {
         startDateTime: null,
         endDateTime: null,
         dateText: "2026-07-18",
@@ -2416,7 +2711,7 @@ test("normalizer collapses an all-day duplicate into the more precise timed occu
   writeFileSync(
     join(runDir, "raw/catch/details/timed.json"),
     JSON.stringify(
-      record("timed", {
+      record("shared-listing", {
         startDateTime: "2026-07-18T10:00:00+08:00",
         endDateTime: "2026-07-18T19:00:00+08:00",
         dateText: "2026-07-18",
@@ -2451,7 +2746,7 @@ test("normalizer collapses an all-day duplicate into the more precise timed occu
       activities: 1,
       activitySessions: 1,
       activityVenueGroups: 1,
-      sourceOffers: 2,
+      sourceOffers: 1,
       activityGroupingReviews: 0,
       parentGroupingCandidates: 0,
       parentGroupingMerges: 0,
@@ -2521,7 +2816,7 @@ test("normalizer routes undated venue events to date review and audits partial r
       run: { runId: "run-a", window: singaporeWindow("2026-07-11") },
     });
     assert.equal(result.counts.acceptedPostDedup, 0);
-    assert.equal(result.counts.dateReviewOccurrences, 1);
+    assert.equal(result.counts.dateReviewOccurrences, 2);
     assert.equal(result.venueBranches.length, 0);
     const reviews = JSON.parse(
       readFileSync(join(runDir, "normalized/date-reviews.json"), "utf8"),
@@ -2532,7 +2827,7 @@ test("normalizer routes undated venue events to date review and audits partial r
     const excluded = JSON.parse(
       readFileSync(join(runDir, "normalized/excluded.json"), "utf8"),
     ).records;
-    assert.equal(excluded[0].reasonCode, "missing_venue");
+    assert.deepEqual(excluded, []);
   } finally {
     rmSync(runDir, { recursive: true, force: true });
   }
@@ -2588,9 +2883,12 @@ test("normalizer discards structural venue labels, logs them, and only recovers 
       },
       run: { runId: "run-a", window: singaporeWindow("2026-07-11") },
     });
-    assert.equal(result.diagnostics.length, 2);
+    const structuralDiagnostics = result.diagnostics.filter(
+      ({ reasonCode }) => reasonCode === "structural_venue_label",
+    );
+    assert.equal(structuralDiagnostics.length, 2);
     assert.deepEqual(
-      result.diagnostics.map(({ observedValue, action }) => ({
+      structuralDiagnostics.map(({ observedValue, action }) => ({
         observedValue,
         action,
       })),
@@ -2602,7 +2900,7 @@ test("normalizer discards structural venue labels, logs them, and only recovers 
         },
       ],
     );
-    assert.equal(result.counts.acceptedPostDedup, 1);
+    assert.equal(result.counts.acceptedPostDedup, 2);
     assert.equal(result.counts.dateReviewOccurrences, 0);
     assert.equal(
       result.venueBranches[0].venue,
@@ -2611,7 +2909,12 @@ test("normalizer discards structural venue labels, logs them, and only recovers 
     const excluded = JSON.parse(
       readFileSync(join(runDir, "normalized/excluded.json"), "utf8"),
     ).records;
-    assert.equal(excluded[0].reasonCode, "structural_venue_label");
+    assert.deepEqual(excluded, []);
+    const held = JSON.parse(
+      readFileSync(join(runDir, "normalized/events.json"), "utf8"),
+    ).records.find((event) => !event.venue);
+    assert.equal(held.lifecycleState, "held");
+    assert.equal(held.mappingStatus, "pending_review");
   } finally {
     rmSync(runDir, { recursive: true, force: true });
   }
@@ -2697,12 +3000,12 @@ test("normalizer retains open-schedule and non-specific-venue activities without
         cyclingTour.mappingStatus,
         cyclingTour.offMapSubtype,
       ],
-      ["off_map", "not_required", "mobile_route"],
-      "an authoritative no-address cycling tour bypasses building resolution",
+      ["none", "pending_review", null],
+      "a tour title alone does not establish a route or approve its venue",
     );
     assert.equal(
       result.venueBranches.some((branch) => branch.venue === "Tour Office"),
-      false,
+      true,
     );
     assert.deepEqual(
       JSON.parse(
@@ -4727,10 +5030,12 @@ test("CLI frontend planner classifies unchanged geometry and events as no-op", (
     occurrenceId: "event-a",
     identityAnchor: "event-a",
     publishedEventId: "event-a",
+    sourceOccurrenceIds: ["event-a"],
     title: "Show",
     venue: "Hall",
     dateText: "12 Jul 2026",
     coordinates: { lng: 103.85, lat: 1.29 },
+    locationKind: "building",
     venueVerified: true,
     publicPlacement: "mapped",
     mappingStatus: "approved",
@@ -4748,6 +5053,7 @@ test("CLI frontend planner classifies unchanged geometry and events as no-op", (
     id: "hall",
     label: "Hall",
     anchor: { lng: 103.85, lat: 1.29 },
+    locationKind: "building",
     events: [event],
   };
   mkdirSync(outputRoot, { recursive: true });
@@ -4764,6 +5070,7 @@ test("CLI frontend planner classifies unchanged geometry and events as no-op", (
     [SCRIPT, "start", "--date", "2026-07-11"],
     { cwd: ROOT, encoding: "utf8", env },
   );
+  assert.ok(started.stdout, started.stderr);
   const { runId } = JSON.parse(started.stdout),
     runDir = join(outputRoot, runId),
     statePath = join(runDir, "orchestrator-state.json");
@@ -4834,6 +5141,7 @@ test("CLI frontend planner classifies unchanged geometry and events as no-op", (
       panelAction: "noop",
       canonicalVenue: "Hall",
       anchor: landmark.anchor,
+      locationKind: "building",
     });
   } finally {
     rmSync(outputRoot, { recursive: true, force: true });
@@ -6298,4 +6606,84 @@ test("stable mobile and multi-venue classifications survive added location evide
   assert.equal(reusableResolutionEntry(cache, "tour", "new"), multi);
   assert.equal(reusableResolutionEntry(cache, "hall", "new"), null);
   assert.equal(reusableResolutionEntry(cache, "hall", "old"), ordinary);
+});
+
+test("coarse schedules do not merge independent listings or ambiguous sessions in either order", () => {
+  const coarse = { dateText: "2026-07-18", timeText: "Full day" };
+  const timed = (hour) => ({
+    startDateTime: `2026-07-18T${hour}:00:00+08:00`,
+    endDateTime: `2026-07-18T${hour}:30:00+08:00`,
+    dateText: "2026-07-18",
+    timeText: `${hour}:00 - ${hour}:30`,
+  });
+  for (const scenario of [
+    {
+      records: [
+        ["one", coarse],
+        ["two", timed("10")],
+      ],
+      expected: 2,
+    },
+    {
+      records: [
+        ["shared", coarse],
+        ["shared", timed("10")],
+      ],
+      expected: 1,
+    },
+    {
+      records: [
+        ["shared", coarse],
+        ["shared", timed("10")],
+        ["shared", timed("14")],
+      ],
+      expected: 3,
+    },
+  ]) {
+    for (const order of [scenario.records, [...scenario.records].reverse()]) {
+      const runDir = resolve(
+        tmpdir(),
+        `normalizer-coarse-${process.pid}-${Math.random()}`,
+      );
+      try {
+        mkdirSync(join(runDir, "raw"), { recursive: true });
+        const refs = order.map(([sourceId, performance], i) => {
+          const path = `raw/${i}.json`;
+          writeFileSync(
+            join(runDir, path),
+            JSON.stringify({
+              records: [
+                {
+                  sourceId,
+                  title: "Same Exhibition",
+                  detailUrl: `https://example.com/${sourceId}`,
+                  mode: "physical",
+                  venue: "Museum",
+                  dateText: "2026-07-18",
+                  performances: [performance],
+                },
+              ],
+            }),
+          );
+          return `${path}#/records/0`;
+        });
+        const result = normalizeRun({
+          runDir,
+          state: {
+            sources: {
+              Catch: {
+                status: "success",
+                invalidSourceRecordRefs: [],
+                processedSourceRecordRefs: refs,
+              },
+            },
+          },
+          run: { runId: "run-a", window: singaporeWindow("2026-07-18") },
+        });
+        assert.equal(result.counts.acceptedPostDedup, scenario.expected);
+      } finally {
+        rmSync(runDir, { recursive: true, force: true });
+      }
+    }
+  }
 });

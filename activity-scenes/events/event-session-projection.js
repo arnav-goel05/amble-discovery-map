@@ -1,3 +1,13 @@
+export function selectedEventFreshness(activity, session, venueGroup) {
+  return session.freshness === "stale" ||
+    venueGroup?.freshness === "stale" ||
+    ["title", "description", "category", "organizer", "price"].some(
+      (field) => activity.fieldFreshness?.[field] === "stale",
+    )
+    ? "stale"
+    : (session.freshness ?? activity.freshness ?? "current");
+}
+
 const TIME_ZONE = "Asia/Singapore";
 const DAY_MS = 86_400_000;
 const SG_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -9,7 +19,7 @@ const dateFormatter = new Intl.DateTimeFormat("en-SG", {
   year: "numeric",
   timeZone: TIME_ZONE,
 });
-const timeFormatter = new Intl.DateTimeFormat("en-SG", {
+const timeFormatter = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
   minute: "2-digit",
   hour12: true,
@@ -17,9 +27,60 @@ const timeFormatter = new Intl.DateTimeFormat("en-SG", {
 });
 const windows = new WeakMap();
 
+// Older approved catalogues omitted precision. Recover it only when the
+// source's complete display label is a single date matching both timestamps.
+export function effectiveSchedule(schedule = {}) {
+  if (schedule.startPrecision || schedule.endPrecision) return schedule;
+  const label = (schedule.displayText ?? "").trim();
+  const match = /^(\d{1,2})\s+([A-Za-z]{3,9})\s+[’'`](\d{2}|\d{4})$/.exec(
+    label,
+  );
+  const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(label);
+  if (
+    (!match && !isoDate) ||
+    !schedule.start ||
+    schedule.start !== schedule.end
+  )
+    return schedule;
+  const months = [
+    "jan",
+    "feb",
+    "mar",
+    "apr",
+    "may",
+    "jun",
+    "jul",
+    "aug",
+    "sep",
+    "oct",
+    "nov",
+    "dec",
+  ];
+  const month = isoDate
+    ? Number(isoDate[2]) - 1
+    : months.indexOf(match[2].slice(0, 3).toLowerCase());
+  const year = isoDate
+    ? Number(isoDate[1])
+    : match[3].length === 2
+      ? 2000 + Number(match[3])
+      : Number(match[3]);
+  const day = Number(isoDate ? isoDate[3] : match[1]);
+  const calendar = new Date(Date.UTC(year, month, day));
+  const expected = calendar.getTime() - SG_OFFSET_MS;
+  if (
+    calendar.getUTCFullYear() !== year ||
+    calendar.getUTCMonth() !== month ||
+    calendar.getUTCDate() !== day ||
+    !ISO_INSTANT.test(schedule.start) ||
+    Date.parse(schedule.start) !== expected
+  )
+    return schedule;
+  return { ...schedule, startPrecision: "date", endPrecision: "date" };
+}
+
 export function sessionWindow(session) {
   if (session && windows.has(session)) return windows.get(session);
-  const schedule = session?.schedule ?? {};
+  const schedule = effectiveSchedule(session?.schedule);
   const start = ISO_INSTANT.test(schedule.start ?? "")
     ? Date.parse(schedule.start)
     : Number.NaN;
@@ -34,7 +95,7 @@ export function sessionWindow(session) {
       : Number.isFinite(start)
         ? start
         : Number.POSITIVE_INFINITY,
-    explicitEnd: Number.isFinite(end),
+    explicitEnd: Number.isFinite(end) && schedule.endInferred !== true,
   };
   if (session && typeof session === "object") windows.set(session, value);
   return value;
@@ -45,17 +106,31 @@ export function sessionWindow(session) {
 export function isCurrentSession(session, nowMs = Date.now()) {
   if (["expired", "archived"].includes(session?.lifecycleState)) return false;
   const value = sessionWindow(session);
+  const schedule = effectiveSchedule(session?.schedule);
   if (!["exact", "range"].includes(value.kind)) return true;
   if (
+    (schedule.endPrecision === "time" ||
+      (schedule.endPrecision !== "date" &&
+        schedule.startPrecision !== "date")) &&
     value.explicitEnd &&
     (!Number.isFinite(value.start) || value.end >= value.start)
   )
     return value.end >= Number(nowMs);
   if (!Number.isFinite(value.start)) return true;
   const lastKnownTime =
-    value.explicitEnd && value.end >= value.start
+    value.explicitEnd &&
+    value.end >= value.start &&
+    (schedule.endPrecision === "time" ||
+      (schedule.endPrecision !== "date" && schedule.startPrecision !== "date"))
       ? value.end
-      : Math.floor((value.start + SG_OFFSET_MS) / DAY_MS) * DAY_MS -
+      : Math.floor(
+          ((value.explicitEnd && value.end >= value.start
+            ? value.end
+            : value.start) +
+            SG_OFFSET_MS) /
+            DAY_MS,
+        ) *
+          DAY_MS -
         SG_OFFSET_MS +
         DAY_MS -
         1;
@@ -64,6 +139,7 @@ export function isCurrentSession(session, nowMs = Date.now()) {
 
 export function sessionDateLabel(session) {
   const value = sessionWindow(session);
+  const schedule = effectiveSchedule(session?.schedule);
   if (!Number.isFinite(value.start))
     return (
       session?.schedule?.displayText ||
@@ -75,15 +151,43 @@ export function sessionDateLabel(session) {
       "Date to be confirmed"
     );
   const first = dateFormatter.format(value.start);
-  const last = Number.isFinite(value.end)
+  const last = value.explicitEnd && value.end >= value.start
     ? dateFormatter.format(value.end)
     : first;
+  if (first !== last && schedule.startPrecision !== "date" && schedule.endPrecision !== "date") return first;
+  if (first !== last && schedule.startPrecision === "date" && schedule.endPrecision === "time")
+    return `${first} – ${last}, ${timeFormatter.format(value.end)}`;
   return first === last ? first : `${first} – ${last}`;
+}
+
+export function sessionTimeLabel(session) {
+  const value = sessionWindow(session);
+  const schedule = effectiveSchedule(session?.schedule);
+  if (!Number.isFinite(value.start)) return null;
+  if (schedule.startPrecision === "date") {
+    if (schedule.endPrecision === "time" && value.explicitEnd && value.end >= value.start && dateFormatter.format(value.start) === dateFormatter.format(value.end))
+      return `Ends at ${timeFormatter.format(value.end)}`;
+    return null;
+  }
+  const start = timeFormatter.format(value.start);
+  if (!value.explicitEnd || value.end <= value.start || schedule.endPrecision === "date") return start;
+  const endDate = dateFormatter.format(value.end);
+  const prefix = dateFormatter.format(value.start) === endDate ? "" : `${endDate}, `;
+  return `${start} – ${prefix}${timeFormatter.format(value.end)}`;
 }
 
 export function summarizeSessions(sessions) {
   if (!sessions.length) return "Schedule unavailable";
-  if (sessions.length === 1) return sessionDateLabel(sessions[0]);
+  if (sessions.length === 1) {
+    const session = sessions[0];
+    const value = sessionWindow(session);
+    if (Number.isFinite(value.start) && value.explicitEnd && value.end >= value.start) {
+      const first = dateFormatter.format(value.start);
+      const last = dateFormatter.format(value.end);
+      if (first !== last) return `${first} – ${last}`;
+    }
+    return sessionDateLabel(session);
+  }
   let first = Number.POSITIVE_INFINITY;
   let last = Number.NEGATIVE_INFINITY;
   let known = true;
@@ -96,7 +200,7 @@ export function summarizeSessions(sessions) {
       known = false;
     else {
       first = Math.min(first, value.start);
-      last = Math.max(last, value.end);
+      last = Math.max(last, value.explicitEnd && value.end >= value.start ? value.end : value.start);
     }
   }
   const count = `${sessions.length} ${known ? "upcoming " : ""}sessions`;
@@ -112,59 +216,78 @@ export function createSessionProjector() {
     const prior = cache.get(activity.activityId);
     if (
       prior?.inputSessions === activity.sessions &&
-      prior.inputGroups === activity.venueGroups
+      prior.inputGroups === activity.venueGroups &&
+      prior.inputFieldFreshness === activity.fieldFreshness &&
+      prior.inputFreshness === activity.freshness
     )
       return prior.projected;
     const groupsById = new Map(
       activity.venueGroups.map((group) => [group.venueGroupId, group]),
     );
-    const sessions = Object.freeze(
-      activity.sessions.map((session) => {
-        const group = groupsById.get(session.venueGroupIds?.[0]);
-        const value = sessionWindow(session);
-        const eventUrl = activity.sourceOffers?.[0]?.url ?? null;
-        const schedule = Object.freeze({ ...session.schedule });
-        return Object.freeze({
+    const projectSession = (session, group) => {
+      const offers = activity.sourceOffers ?? [];
+      const applicable = offers.filter(
+        (offer) =>
+          offer.scope !== "sessions" ||
+          (offer.sessionIds ?? offer.occurrenceIds ?? []).includes(
+            session.sessionId,
+          ),
+      );
+      const eventUrl =
+        (
+          applicable.find((offer) => offer.scope === "sessions") ??
+          applicable[0]
+        )?.url ?? null;
+      const schedule = Object.freeze({
+        ...effectiveSchedule(session.schedule),
+      });
+      return Object.freeze({
+        id: session.sessionId,
+        occurrenceId: session.sessionId,
+        sessionId: session.sessionId,
+        freshness: selectedEventFreshness(activity, session, group),
+        scheduleFreshness: session.freshness ?? activity.freshness,
+        activityId: activity.activityId,
+        title: activity.title,
+        description: activity.description,
+        category: activity.category,
+        price: activity.price,
+        organizer: activity.organizer,
+        availability: session.availability,
+        lifecycleState: session.lifecycleState,
+        schedule,
+        startsAt: session.schedule?.start ?? null,
+        endsAt: session.schedule?.end ?? null,
+        date: sessionDateLabel(session),
+        time: sessionTimeLabel(session),
+        venue: group?.label ?? "Location TBA",
+        address: group?.address ?? null,
+        landmarkId: group?.approvedLocationId ?? null,
+        anchor: group?.coordinates ?? null,
+        publicPlacement: group?.publicPlacement ?? "off_map",
+        mappingStatus: group?.mappingStatus ?? "not_required",
+        offMapSubtype: group?.offMapSubtype ?? null,
+        eventUrl,
+        sourceEvent: Object.freeze({
+          ...activity,
           id: session.sessionId,
           occurrenceId: session.sessionId,
-          sessionId: session.sessionId,
-          activityId: activity.activityId,
-          title: activity.title,
-          description: activity.description,
-          category: activity.category,
-          price: activity.price,
-          organizer: activity.organizer,
-          availability: session.availability,
-          lifecycleState: session.lifecycleState,
+          freshness: selectedEventFreshness(activity, session, group),
+          scheduleFreshness: session.freshness ?? activity.freshness,
           schedule,
-          startsAt: session.schedule?.start ?? null,
-          endsAt: session.schedule?.end ?? null,
-          date: sessionDateLabel(session),
-          time: Number.isFinite(value.start)
-            ? timeFormatter.format(value.start)
-            : null,
+          projectedSessionIds: Object.freeze([session.sessionId]),
+          projectedVenueGroupId: group?.venueGroupId ?? null,
           venue: group?.label ?? "Location TBA",
           address: group?.address ?? null,
-          landmarkId: group?.approvedLocationId ?? null,
-          anchor: group?.coordinates ?? null,
-          publicPlacement: group?.publicPlacement ?? "off_map",
-          mappingStatus: group?.mappingStatus ?? "not_required",
-          offMapSubtype: group?.offMapSubtype ?? null,
+          coordinates: group?.coordinates ?? null,
           eventUrl,
-          sourceEvent: Object.freeze({
-            ...activity,
-            id: session.sessionId,
-            occurrenceId: session.sessionId,
-            schedule,
-            projectedSessionIds: Object.freeze([session.sessionId]),
-            projectedVenueGroupId: group?.venueGroupId ?? null,
-            venue: group?.label ?? "Location TBA",
-            address: group?.address ?? null,
-            coordinates: group?.coordinates ?? null,
-            eventUrl,
-          }),
-        });
-      }),
+        }),
+      });
+    };
+    const sessions = Object.freeze(
+      activity.sessions.map((session) =>
+        projectSession(session, groupsById.get(session.venueGroupIds?.[0])),
+      ),
     );
     const groups = activity.venueGroups.map((group) => {
       const allowed = new Set(group.sessionIds ?? []);
@@ -173,7 +296,9 @@ export function createSessionProjector() {
         landmarkId: group.approvedLocationId ?? null,
         anchor: group.coordinates ?? null,
         occurrences: Object.freeze(
-          sessions.filter((session) => allowed.has(session.sessionId)),
+          activity.sessions
+            .filter((session) => allowed.has(session.sessionId))
+            .map((session) => projectSession(session, group)),
         ),
       });
     });
@@ -181,6 +306,8 @@ export function createSessionProjector() {
     cache.set(activity.activityId, {
       inputSessions: activity.sessions,
       inputGroups: activity.venueGroups,
+      inputFieldFreshness: activity.fieldFreshness,
+      inputFreshness: activity.freshness,
       projected,
     });
     if (diagnostics) {

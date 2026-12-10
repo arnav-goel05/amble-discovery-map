@@ -23,11 +23,11 @@ async function loadDiscovery(page, { viewport, extraRows = false } = {}) {
   const snapshot = structuredClone(eventDiscoveryFixture);
   snapshot.landmarks[0].events[0].description = "Moonstone description";
   if (extraRows) {
-    snapshot.offMapEvents.push(
-      ...Array.from({ length: 18 }, (_, index) => ({
-        ...snapshot.offMapEvents[0],
-        title: `Secret Supper ${String(index + 1).padStart(2, "0")}`,
-        id: `secret-supper-${index + 1}`,
+    snapshot.landmarks[0].events.push(
+      ...Array.from({ length: 19 }, (_, index) => ({
+        ...snapshot.landmarks[0].events[0],
+        title: `Fixture Gathering ${String(index + 1).padStart(2, "0")}`,
+        id: `fixture-gathering-${index + 1}`,
       })),
     );
   }
@@ -41,6 +41,76 @@ async function loadDiscovery(page, { viewport, extraRows = false } = {}) {
 
 test.describe("Desktop discovery", () => {
   test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+
+  test("cross-day event rows show both confirmed dates", async ({ page }) => {
+    const snapshot = structuredClone(eventDiscoveryFixture);
+    snapshot.landmarks[0].events[0].schedule = {
+      kind: "range",
+      start: "2026-07-14T14:00:00+08:00",
+      end: "2026-07-16T16:00:00+08:00",
+      startPrecision: "time",
+      endPrecision: "time",
+    };
+    await page.clock.install({ time: new Date("2026-07-13T04:00:00Z") });
+    await page.addInitScript((fixture) => {
+      globalThis.__EVENT_PIPELINE_SNAPSHOT__ = fixture;
+    }, snapshot);
+    await page.goto(cameraRoute);
+    await expect(
+      rows(page).filter({ hasText: "A Complete Event Title" }),
+    ).toContainText(/14 Jul 2026.*16 Jul 2026/);
+  });
+
+  test("date filters exclude inferred later dates and retain confirmed date-only ranges", async ({
+    page,
+  }) => {
+    const snapshot = structuredClone(eventDiscoveryFixture);
+    const original = snapshot.landmarks[0].events[0];
+    snapshot.landmarks[0].events = [
+      {
+        ...original,
+        id: "inferred-date",
+        title: "Inferred date fixture",
+        schedule: {
+          kind: "exact",
+          start: "2026-07-14T10:00:00+08:00",
+          end: "2026-07-20T23:59:00+08:00",
+          startPrecision: "time",
+          endInferred: true,
+        },
+      },
+      {
+        ...original,
+        id: "confirmed-date",
+        title: "Confirmed date fixture",
+        schedule: {
+          kind: "range",
+          start: "2026-07-14T00:00:00+08:00",
+          end: "2026-07-20T00:00:00+08:00",
+          startPrecision: "date",
+          endPrecision: "date",
+        },
+      },
+    ];
+    await page.clock.install({ time: new Date("2026-07-13T04:00:00Z") });
+    await page.addInitScript((fixture) => {
+      globalThis.__EVENT_PIPELINE_SNAPSHOT__ = fixture;
+    }, snapshot);
+    await page.goto(cameraRoute);
+    await expect(
+      rows(page).filter({ hasText: "Inferred date fixture" }),
+    ).toBeVisible();
+    await page.getByRole("radio", { name: "Choose dates" }).click();
+    await page.getByLabel("Start date").fill("2026-07-20");
+    await page.getByLabel("End date").fill("2026-07-20");
+    await page.getByRole("button", { name: "Apply dates" }).click();
+    await expect(
+      rows(page).filter({ hasText: "Inferred date fixture" }),
+    ).toHaveCount(0);
+    await expect(
+      rows(page).filter({ hasText: "Confirmed date fixture" }),
+    ).toBeVisible();
+  });
 
   test("live title matching and four groups update only matching map targets", async ({
     page,
@@ -75,7 +145,7 @@ test.describe("Desktop discovery", () => {
           ),
       ),
     );
-    expect(columns).toEqual([288, 403, 749]);
+    expect(columns).toEqual([272, 416, 752]);
     await page.waitForFunction(() => Boolean(window._map?.loaded()));
     const before = await camera(page);
 
@@ -172,10 +242,11 @@ test.describe("Desktop discovery", () => {
       window._map.jumpTo({ center: [103.8579, 1.2858], zoom: 17 });
     });
     await page.mouse.move(0, 0);
-    await expect(
-      page.locator("#fixture-hall-event-pill .landmark-event-pill__title"),
-    ).toBeVisible();
-    await page.locator("#fixture-hall-event-pill").getByRole("button").click();
+    const hallControl = page.getByRole("button", {
+      name: /View 2 matching events at Fixture Hall/i,
+    });
+    await hallControl.focus();
+    await hallControl.press("Enter");
     await expect(rows(page).filter({ hasText: "Fixture Hall" })).toHaveCount(2);
     await expect(
       rows(page).filter({ hasText: "Fixture Hall" }).first(),
@@ -249,7 +320,7 @@ test.describe("Phone discovery", () => {
       page.getByRole("button", { name: "Map", exact: true }),
     ).toHaveCount(0);
     const filters = page.getByRole("button", { name: "Filters", exact: true });
-    await search(page).fill("secret supper");
+    await search(page).fill("fixture gathering");
     await expect(rows(page)).toHaveCount(19);
     const scroll = page.locator(".event-discovery__results");
     await scroll.evaluate((el) => {
@@ -288,7 +359,7 @@ test.describe("Phone discovery", () => {
     await expect(panel).toBeHidden();
     await expect(filters).toBeFocused();
     expect(await scroll.evaluate((el) => el.scrollTop)).toBe(restoredScroll);
-    await expect(search(page)).toHaveValue("secret supper");
+    await expect(search(page)).toHaveValue("fixture gathering");
     expect(await page.evaluate(() => Boolean(window._map))).toBe(false);
     await expect(page.locator("#map canvas")).toHaveCount(0);
   });
@@ -301,7 +372,7 @@ test.describe("Phone discovery", () => {
       page.getByRole("button", { name: "Filters", exact: true }),
     ).toBeVisible();
     await expect(rows(page).filter({ hasText: "Secret Supper" })).toHaveCount(
-      1,
+      0,
     );
     await expect(
       page.getByRole("button", { name: "Map", exact: true }),
@@ -309,17 +380,17 @@ test.describe("Phone discovery", () => {
     expect(await page.evaluate(() => Boolean(window._map))).toBe(false);
   });
 
-  test("off-map results open details and recover through the list and empty state", async ({
+  test("approved venue results open details and recover through the list and empty state", async ({
     page,
   }) => {
     await page.route("**/event-filter-thumbnails/*.png", (route) =>
       route.abort(),
     );
     await loadDiscovery(page);
-    await search(page).fill("Secret Supper");
+    await search(page).fill("Second Upcoming");
     await expect(rows(page)).toHaveCount(1);
-    await expect(rows(page)).toContainText("Anytime");
-    await expect(rows(page)).toContainText("Location TBA");
+    await expect(rows(page)).toContainText("15 Jul 2026");
+    await expect(rows(page)).toContainText("Fixture Hall");
     const artwork = rows(page).locator(".event-discovery__art");
     await expect(artwork).toBeVisible();
     await expect(artwork.locator("img")).toHaveCount(0);
@@ -327,11 +398,11 @@ test.describe("Phone discovery", () => {
     expect(box.width).toBeGreaterThan(40);
     expect(box.width).toBe(box.height);
     await rows(page).tap();
-    const details = page.getByRole("dialog", { name: "Secret Supper" });
+    const details = page.getByRole("dialog", { name: "Second Upcoming Event" });
     await expect(details).toBeVisible();
     await expect(
       details.getByRole("link", { name: "Get directions to venue" }),
-    ).toHaveCount(0);
+    ).toHaveCount(1);
     const closeDetails = details.getByRole("button", {
       name: "Close event details",
     });
@@ -345,11 +416,13 @@ test.describe("Phone discovery", () => {
     await page.keyboard.press("Escape");
     await expect(details).toBeHidden();
     await expect(rows(page)).toBeFocused();
-    await expect(search(page)).toHaveValue("Secret Supper");
+    await expect(search(page)).toHaveValue("Second Upcoming");
     await search(page).fill("gives no results");
     await expect(rows(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Clear search" }).tap();
-    await expect(rows(page).filter({ hasText: "Secret Supper" })).toBeVisible();
+    await expect(
+      rows(page).filter({ hasText: "Second Upcoming Event" }),
+    ).toBeVisible();
     expect(await page.evaluate(() => Boolean(window._map))).toBe(false);
   });
 });

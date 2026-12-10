@@ -10,24 +10,29 @@
 .landmark-event-pill--discovery .landmark-event-pill__card,
 .landmark-event-pill--discovery.is-navigation-target
   .landmark-event-pill__card {
-  bottom: 100%;
-  display: grid;
-  width: 44px;
-  height: 42px;
-  place-items: center;
-  transform: translate(-50%, 5px);
+  bottom: calc(100% + 22px);
+  display: block;
+  width: max-content;
+  height: auto;
+  min-width: 132px;
+  max-width: 180px;
+  padding: 0;
+  transform: translateX(-50%);
   overflow: visible;
   border: 0;
-  border-radius: 6px;
-  background: none;
-  box-shadow: none;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 2px 8px #18263a2a;
   backdrop-filter: none;
 }
 
-.landmark-event-pill--discovery .landmark-event-pill__card::before {
+.landmark-event-pill--discovery::before {
+  position: absolute;
+  bottom: 29px;
+  left: 50%;
   width: 23px;
   height: 23px;
-  transform: translateY(-2px) rotate(-45deg);
+  transform: translateX(-50%) rotate(-45deg);
   border: 3px solid #fff;
   border-radius: 50% 50% 50% 5px;
   background: radial-gradient(circle, #fff 0 33%, #07878a 38%);
@@ -36,23 +41,34 @@
 }
 
 .landmark-event-pill--discovery .landmark-event-pill__copy {
+  position: relative;
+  display: grid;
+  align-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 12px;
+}
+
+.landmark-event-pill__count:not(:empty) {
   position: absolute;
-  bottom: 100%;
-  left: 50%;
-  display: block;
-  width: max-content;
-  max-width: 205px;
-  padding: 10px 14px;
-  transform: translateX(-50%);
-  border-radius: 9px;
-  background: #fff;
-  box-shadow: 0 2px 8px #18263a2a;
-  pointer-events: none;
+  top: 10px;
+  right: 12px;
+  display: flex;
+  gap: 4px;
+  color: #087f84;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.landmark-event-pill--discovery
+  .landmark-event-pill__copy:has(.landmark-event-pill__count:not(:empty)) {
+  padding-right: 36px;
 }
 
 .landmark-event-pill--discovery .landmark-event-pill__title {
   color: #171b32;
-  font-size: 14px;
+  font-size: 10px;
+  text-align: left;
 }
 
 .landmark-event-pill--discovery .landmark-event-pill__location {
@@ -86,4 +102,47 @@
   background: #fff;
   color: #09696b;
   cursor: pointer;
+}
+
+.landmark-event-pill--discovery.has-compact-pin .landmark-event-pill__card {
+  visibility: hidden;
+}
+
+.landmark-event-pill--discovery.has-compact-pin::before {
+  content: none;
+}
+
+.landmark-event-pill__compact-pin {
+  position: absolute;
+  bottom: 25px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  transform: translateX(-50%);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #145c6d;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 1px 4px #233a4366;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.landmark-event-pill__compact-pin[hidden] {
+  display: none;
+}
+
+.landmark-event-pill__compact-pin:focus-visible {
+  outline: 3px solid #67e8f9;
+  outline-offset: 2px;
+}
+
+.landmark-event-pill.has-compact-pin:focus-within {
+  z-index: 28;
 }

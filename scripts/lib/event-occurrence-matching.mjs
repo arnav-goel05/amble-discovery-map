@@ -9,12 +9,45 @@ const venue = (event) =>
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .replace(/\s+/g, " ");
+const approvedLocation = (event) =>
+  text(event._occurrenceApprovedLocationId) ||
+  (event.mappingStatus === "approved" && text(event.approvedLocationId)
+    ? event.approvedLocationId
+    : null);
+const sameLocation = (a, b) => {
+  const left = approvedLocation(a),
+    right = approvedLocation(b);
+  if (left && right) return left === right;
+  return Boolean(venue(a) && venue(a) === venue(b));
+};
+const timeText = (event) =>
+  String(event.timeText ?? "")
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .trim();
 const sources = (event) =>
   (event.sources ?? []).flatMap((source) =>
     text(source.source) && text(source.sourceId)
       ? [`${source.source}:${source.sourceId}`]
       : [],
   );
+// A shared listing and schedule cannot override explicit contradictory IDs
+// from the same provider. Different providers may describe one occurrence.
+const contradictoryStableIds = (a, b) => {
+  const left = a.stableSourceOccurrenceIds ?? [];
+  const right = b.stableSourceOccurrenceIds ?? [];
+  const provider = (id) => String(id).split(":", 1)[0];
+  const normalized = (id) => String(id).replace(/#venue-[a-f0-9]{12}$/, "");
+  return [...new Set(left.map(provider))].some((name) => {
+    const aIds = left.filter((id) => provider(id) === name).map(normalized);
+    const bIds = right.filter((id) => provider(id) === name).map(normalized);
+    // An overlap does not prove that extra IDs are aliases: they may be
+    // independently scheduled siblings. Only equivalent sets are safe.
+    return bIds.length > 0 &&
+      (aIds.some((id) => !bIds.includes(id)) ||
+        bIds.some((id) => !aIds.includes(id)));
+  });
+};
 const aliases = (event) => {
   const parents = new Set(
     [event.parentActivityId, event.parentListingId, event.parentEventId].filter(
@@ -29,6 +62,7 @@ const aliases = (event) => {
       event.publishedEventId,
       event.sourceOccurrenceId,
       ...(event.sourceOccurrenceIds ?? []),
+      ...(event.stableSourceOccurrenceIds ?? []),
     ].filter((value) => text(value) && !parents.has(value)),
   );
 };
@@ -73,6 +107,7 @@ const relatedEvents = (event, index) =>
 export function createOccurrenceMatcher(
   previousEvents = [],
   currentEvents = [],
+  { allowManyToOne = false } = {},
 ) {
   const priorAliases = indexBy(previousEvents, aliases),
     currentAliases = indexBy(currentEvents, aliases);
@@ -96,17 +131,46 @@ export function createOccurrenceMatcher(
         priorAliases.get(key)?.size !== 1
       )
         continue;
-      add([...priorAliases.get(key)][0], 100);
+      const prior = [...priorAliases.get(key)][0];
+      if (contradictoryStableIds(prior, incoming)) continue;
+      const stableProviderId =
+        (prior.stableSourceOccurrenceIds ?? []).includes(key) &&
+        (incoming.stableSourceOccurrenceIds ?? []).includes(key);
+      // Legacy timestamp IDs were shared across venues. Even an exact alias
+      // cannot establish continuity when both physical venues conflict.
+      const old = windows.get(prior);
+      if (
+        !stableProviderId &&
+        venue(prior) &&
+        venue(incoming) &&
+        !sameLocation(prior, incoming)
+      )
+        continue;
+      if (
+        !stableProviderId &&
+        approvedLocation(prior) &&
+        approvedLocation(incoming) &&
+        !sameLocation(prior, incoming)
+      )
+        continue;
+      if (!stableProviderId) {
+        if (
+          (old.start !== null &&
+            nextWindow.start !== null &&
+            old.start !== nextWindow.start) ||
+          (timeText(prior) &&
+            timeText(incoming) &&
+            timeText(prior) !== timeText(incoming))
+        )
+          continue;
+      }
+      add(prior, 100);
     }
     const relatedPrior = relatedEvents(incoming, priorRelations);
     for (const prior of relatedPrior) {
+      if (contradictoryStableIds(prior, incoming)) continue;
       const old = windows.get(prior);
-      const sameVenue = venue(prior) && venue(prior) === venue(incoming);
-      const timeText = (event) =>
-        String(event.timeText ?? "")
-          .toLowerCase()
-          .replace(/\s+/g, "")
-          .trim();
+      const sameVenue = sameLocation(prior, incoming);
       const conflictingTimes =
         timeText(prior) &&
         timeText(incoming) &&
@@ -121,6 +185,19 @@ export function createOccurrenceMatcher(
           old.end === nextWindow.end)
       )
         add(prior, 50);
+      // A changed end or URL can change a generated ID. Only infer continuity
+      // when the entire related same-start, same-venue group is one-to-one;
+      // otherwise same-start performances may be different siblings.
+      const sameStartVenue = (a, b) => {
+        const left = windows.get(a), right = windows.get(b);
+        return left.start !== null && left.start === right.start &&
+          sameLocation(a, b) && !contradictoryStableIds(a, b);
+      };
+      if (prior.schedule?.startPrecision === "time" &&
+          incoming.schedule?.startPrecision === "time" && sameStartVenue(prior, incoming) &&
+          [...relatedPrior].filter((item) => sameStartVenue(item, incoming)).length === 1 &&
+          [...relatedEvents(prior, currentRelations)].filter((item) => sameStartVenue(prior, item)).length === 1)
+        add(prior, 25);
       if (
         old.start === null &&
         old.end === null &&
@@ -135,13 +212,15 @@ export function createOccurrenceMatcher(
   }
   const priorToCurrent = new Map(),
     currentToPrior = new Map();
-  for (const score of [100, 50, 10]) {
+  for (const score of [100, 50, 25, 10]) {
     const edges = [];
     for (const [incoming, scores] of candidates) {
       if (currentToPrior.has(incoming)) continue;
       if ([...scores.values()].some((rank) => rank > score)) continue;
       const options = [...scores].filter(
-        ([prior, rank]) => rank === score && !priorToCurrent.has(prior),
+        ([prior, rank]) =>
+          rank === score &&
+          ((allowManyToOne && score > 25) || !priorToCurrent.has(prior)),
       );
       if (options.length === 1) edges.push([incoming, options[0][0]]);
     }
@@ -149,7 +228,7 @@ export function createOccurrenceMatcher(
     for (const [, prior] of edges)
       claims.set(prior, (claims.get(prior) ?? 0) + 1);
     for (const [incoming, prior] of edges) {
-      if (claims.get(prior) !== 1) continue;
+      if (claims.get(prior) !== 1 && !(allowManyToOne && score > 25)) continue;
       priorToCurrent.set(prior, incoming);
       currentToPrior.set(incoming, prior);
     }
@@ -163,6 +242,8 @@ export function createOccurrenceMatcher(
 export function publishedMappingStillValid(previous, incoming) {
   const oldVenue = venue(previous),
     nextVenue = venue(incoming);
+  if (approvedLocation(previous) && approvedLocation(incoming))
+    return sameLocation(previous, incoming);
   if (oldVenue && nextVenue && oldVenue !== nextVenue) return false;
   const address = (event) =>
     String(event.address || event.verifiedAddress || "")

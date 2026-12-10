@@ -1492,10 +1492,86 @@ button {
   overflow-y: auto;
 }
 
+.landmark-event-panel__artwork {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  margin-bottom: 20px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #edf3f2;
+  color: #587a78;
+  font-size: 40px;
+}
+
+.landmark-event-panel__artwork img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.landmark-event-panel__artwork i {
+  grid-area: 1 / 1;
+}
+
 .landmark-event-panel__event-title {
-  margin: 0 0 24px;
-  font-size: 24px;
+  margin: 0 0 8px;
+  font-size: 20px;
   line-height: 1.2;
+}
+
+.landmark-event-panel__venue-summary {
+  margin: 0 0 20px;
+  color: var(--color-ink-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.landmark-event-panel__detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0 20px;
+}
+
+.landmark-event-panel__detail-actions .landmark-event-panel__action {
+  display: inline-flex;
+  width: auto;
+  min-height: 42px;
+  height: auto;
+  gap: 6px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.landmark-event-panel__detail-actions .landmark-event-panel__action[hidden] {
+  display: none;
+}
+
+.landmark-event-panel__other-events {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid rgba(21, 35, 55, 0.09);
+}
+
+.landmark-event-panel__other-event {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .landmark-event-panel__fields {
@@ -4114,4 +4190,255 @@ button {
   .restaurant-detail {
     bottom: max(8px, var(--map-notice-inset, 0px));
   }
+}
+
+.landmark-event-panel__calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0;
+  margin: 0.5rem 0;
+  text-align: center;
+  border-top: 1px solid #d9dfde;
+  border-left: 1px solid #d9dfde;
+}
+.landmark-event-panel__calendar > * {
+  border-right: 1px solid #d9dfde;
+  border-bottom: 1px solid #d9dfde;
+}
+.landmark-event-panel__calendar-month {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.landmark-event-panel__calendar-nav {
+  border: 0;
+  background: transparent;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+.landmark-event-panel__calendar-nav:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.landmark-event-panel__calendar-weekday,
+.landmark-event-panel__calendar-empty {
+  padding: 0.4rem 0;
+  font-size: 0.75rem;
+  color: #707a79;
+}
+.landmark-event-panel__calendar .landmark-event-panel__session {
+  min-width: 0;
+  padding: 0.4rem 0;
+}
+.landmark-event-panel__calendar-month,
+.landmark-event-panel__date-heading {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.landmark-event-panel__date-group {
+  margin-top: 0.75rem;
+}
+
+/* Event details share the discovery sidebar's compact, left-aligned hierarchy. */
+.landmark-event-panel {
+  background: #fff;
+}
+.landmark-event-panel__header {
+  display: flex;
+  align-items: center;
+  padding: 16px 24px 8px;
+  border: 0;
+}
+.landmark-event-panel__heading-group {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.landmark-event-panel__actions {
+  margin-left: auto;
+}
+.landmark-event-panel__back {
+  display: inline-flex;
+  width: auto;
+  height: 40px;
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 600;
+}
+.landmark-event-panel__close {
+  width: 36px;
+  height: 36px;
+}
+.landmark-event-panel__details {
+  padding: 8px 24px 34px;
+}
+.landmark-event-panel__artwork {
+  margin-bottom: 20px;
+}
+.landmark-event-panel__event-title {
+  font-size: 23px;
+  margin-bottom: 5px;
+}
+.landmark-event-panel__category {
+  margin: 0 0 12px;
+  color: #53637c;
+  font-size: 15px;
+  font-weight: 600;
+}
+.landmark-event-panel__freshness {
+  margin: 0 0 8px;
+  color: #804500;
+  font-size: 14px;
+  font-weight: 700;
+}
+.landmark-event-panel__venue-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 26px;
+  color: #172033;
+  font-size: 15px;
+}
+.landmark-event-panel__venue-summary i {
+  font-size: 20px;
+}
+.landmark-event-panel__field--schedule-choices {
+  display: block;
+  padding: 0 0 12px;
+  border: 0;
+}
+.landmark-event-panel__field--schedule-choices > .landmark-event-panel__label,
+.landmark-event-panel__single-heading {
+  display: block;
+  margin-bottom: 10px;
+  color: #172033;
+  font-size: 20px;
+  font-weight: 800;
+  text-transform: none;
+}
+.landmark-event-panel__single-heading {
+  padding-top: 16px;
+  border-top: 1px solid rgba(21, 35, 55, 0.1);
+}
+.landmark-event-panel__field--date,
+.landmark-event-panel__field--time {
+  display: block;
+  padding: 3px 0;
+  border: 0;
+}
+.landmark-event-panel__field--date .landmark-event-panel__label,
+.landmark-event-panel__field--time .landmark-event-panel__label {
+  display: none;
+}
+.landmark-event-panel__field--date .landmark-event-panel__value,
+.landmark-event-panel__field--time .landmark-event-panel__value {
+  font-size: 16px;
+  font-weight: 500;
+}
+.landmark-event-panel__date-heading {
+  font-size: 16px;
+  font-weight: 700;
+}
+.landmark-event-panel__date-group {
+  margin: 0 0 20px;
+}
+.landmark-event-panel__sessions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 8px;
+}
+.landmark-event-panel__sessions .landmark-event-panel__session {
+  text-align: left;
+  background: #f0f1f3;
+  border-color: transparent;
+  font-size: 15px;
+}
+.landmark-event-panel__sessions
+  .landmark-event-panel__session[aria-pressed="true"] {
+  border-color: #078f94;
+  background: #e5f5f4;
+}
+.landmark-event-panel__calendar .landmark-event-panel__session {
+  border-radius: 0;
+}
+.landmark-event-panel__detail-actions {
+  padding: 20px 0 28px;
+}
+.landmark-event-panel__detail-actions .landmark-event-panel__action {
+  justify-content: center;
+  min-height: 46px;
+  padding: 10px 20px;
+  font-size: 15px;
+}
+.landmark-event-panel__detail-actions .landmark-event-panel__link {
+  flex: 1;
+  background: #08a4a5;
+  border-color: #08a4a5;
+  color: #fff;
+}
+.landmark-event-panel__description {
+  border: 0;
+  padding-top: 0;
+}
+.landmark-event-panel__section-title {
+  color: #172033;
+  font-size: 20px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Match the discovery reference's readable detail scale. */
+.landmark-event-panel__event-title {
+  font-size: 25px;
+}
+.landmark-event-panel__category,
+.landmark-event-panel__venue-summary {
+  font-size: 17px;
+}
+.landmark-event-panel__field--date .landmark-event-panel__value,
+.landmark-event-panel__field--time .landmark-event-panel__value {
+  font-size: 18px;
+}
+.landmark-event-panel__date-heading {
+  font-size: 18px;
+}
+.landmark-event-panel__sessions .landmark-event-panel__session {
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.landmark-event-panel__schedule-icon {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 12px;
+  font-size: 22px;
+  vertical-align: middle;
+}
+
+.landmark-event-panel__artwork--compact {
+  aspect-ratio: 3.2;
+}
+
+.landmark-event-panel__field--schedule-guidance {
+  display: block;
+  padding: 4px 0 0;
+  border: 0;
+}
+
+.landmark-event-panel__field--schedule-guidance .landmark-event-panel__label {
+  display: none;
+}
+
+.landmark-event-panel__field--schedule-guidance .landmark-event-panel__value {
+  color: #53637c;
+  font-size: 15px;
+}
+
+.landmark-event-panel__schedule-value--calendar .landmark-event-panel__sessions {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr));
 }

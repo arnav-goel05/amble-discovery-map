@@ -13,7 +13,7 @@ import {
   loadApprovedSnapshotGeometry,
   resolveActiveSnapshotAsset,
 } from "../scripts/lib/approved-snapshot.mjs";
-function fixture(t) {
+function fixture(t, overrides = {}) {
   const f = temporaryState("snapshot-metadata-cache-");
   t.after(f.cleanup);
   const events = JSON.stringify([{ padding: "x".repeat(2 * 1024 * 1024) }]);
@@ -21,6 +21,7 @@ function fixture(t) {
     root: f.root,
     snapshot: approvedSnapshot({
       snapshotId: "cache-one",
+      ...overrides,
       landmarksRef: "landmarks.json",
       poisRef: "pois.json",
       tilesetRef: "tileset.json",
@@ -199,4 +200,14 @@ test("pointer changes select the new verified snapshot and bounded LRU eviction 
     () => loadApprovedSnapshot({ root: first.root }),
     /manifest hash/,
   );
+});
+
+
+test("explicitly outdated manifests stay stale before their deadline, including cache hits", (t) => {
+  const f = fixture(t, { freshness: "potentially_outdated", staleAfter: "2099-01-01T00:00:00.000Z" });
+  for (let i = 0; i < 2; i++) {
+    const active = loadApprovedSnapshot({ root: f.root, now: new Date("2026-07-15T00:00:00.000Z") });
+    assert.equal(active.stale, true);
+    assert.match(active.warning, /potentially outdated/);
+  }
 });

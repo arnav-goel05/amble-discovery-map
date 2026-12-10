@@ -155,11 +155,23 @@ function createPillDom(landmark, panelId, mapContainer, discoveryPins) {
   const copy = makeElement("div", "landmark-event-pill__copy");
   copy.append(makeElement("div", "landmark-event-pill__title"));
   copy.append(makeElement("div", "landmark-event-pill__location"));
+  const count = makeElement("span", "landmark-event-pill__count");
+  count.setAttribute("aria-hidden", "true");
+  copy.append(count);
   card.append(copy);
   root.appendChild(card);
+  const pin = discoveryPins
+    ? makeElement("button", "landmark-event-pill__compact-pin")
+    : null;
+  if (pin) {
+    pin.type = "button";
+    pin.hidden = true;
+    pin.setAttribute("aria-controls", "event-discovery-list");
+    root.appendChild(pin);
+  }
   if (mapContainer) root.style.position = "absolute";
   (mapContainer ?? document.body).appendChild(root);
-  return { card, root };
+  return { card, pin, root };
 }
 
 function renderState(state) {
@@ -169,6 +181,17 @@ function renderState(state) {
   const location = state.root.querySelector(".landmark-event-pill__location");
   location.textContent = event.locationLabel;
   location.hidden = !event.locationLabel;
+  const count = state.matchingActivityCount ?? state.visibleEventIndices.length;
+  const badge = state.root.querySelector(".landmark-event-pill__count");
+  badge.textContent = state.discoveryPins && count > 4 ? String(count) : "";
+  const label = state.discoveryPins
+    ? `View ${count} matching ${count === 1 ? "event" : "events"} at ${state.landmark.label}`
+    : `Open ${state.landmark.label} event details`;
+  state.card.setAttribute("aria-label", label);
+  if (state.pin) {
+    state.pin.textContent = String(count);
+    state.pin.setAttribute("aria-label", label);
+  }
 }
 
 function updatePosition(map, state, minZoom, onHidden, point, width, height) {
@@ -190,10 +213,13 @@ function updatePosition(map, state, minZoom, onHidden, point, width, height) {
 
   if (state.isVisible && !isNearLocation) {
     const wasInteracting =
-      state.card.contains(document.activeElement) ||
+      state.root.contains(document.activeElement) ||
       state.card.getAttribute("aria-expanded") === "true";
     if (wasInteracting) {
-      onHidden?.({ landmark: state.landmark, trigger: state.card });
+      onHidden?.({
+        landmark: state.landmark,
+        trigger: state.pin && !state.pin.hidden ? state.pin : state.card,
+      });
       const visibleMapControl = document.querySelector(
         ".maplibregl-ctrl-zoom-in",
       );
@@ -295,6 +321,51 @@ export function createLandmarkEventPillLayer({
           x: point.x,
           y: point.y,
         });
+      }
+    }
+    if (discoveryPins) {
+      // Keep the full card's layout box for collision checks, even when the
+      // smaller control at its anchor is displayed.
+      const visible = states.filter((state) => state.isVisible);
+      const rects = visible.map((state) => state.card.getBoundingClientRect());
+      const compact = new Set();
+      const mapBounds = mapContainer.getBoundingClientRect();
+      for (let i = 0; i < visible.length; i += 1) {
+        const a = rects[i];
+        if (
+          a.left < mapBounds.left ||
+          a.right > mapBounds.right ||
+          a.top < mapBounds.top ||
+          a.bottom > mapBounds.bottom
+        ) {
+          compact.add(visible[i]);
+        }
+        for (let j = i + 1; j < visible.length; j += 1) {
+          const b = rects[j];
+          if (
+            a.left < b.right + 4 &&
+            a.right + 4 > b.left &&
+            a.top < b.bottom + 4 &&
+            a.bottom + 4 > b.top
+          ) {
+            compact.add(visible[i]);
+            compact.add(visible[j]);
+          }
+        }
+      }
+      for (const state of states) {
+        const usePin = compact.has(state);
+        const active = document.activeElement;
+        state.root.classList.toggle("has-compact-pin", usePin);
+        if (usePin) state.card.setAttribute("aria-hidden", "true");
+        else state.card.removeAttribute("aria-hidden");
+        state.card.tabIndex = state.isVisible && !usePin ? 0 : -1;
+        state.pin.hidden = !usePin;
+        if (!state.isVisible) continue;
+        if (usePin && active === state.card)
+          state.pin.focus({ preventScroll: true });
+        if (!usePin && active === state.pin)
+          state.card.focus({ preventScroll: true });
       }
     }
     clusterLayer.reconcile(clusterLocations);
@@ -444,7 +515,7 @@ export function createLandmarkEventPillLayer({
     const visibleEventIndices = visibleInputIndices(input);
     if (!visibleEventIndices.length) return null;
 
-    const { card, root } = createPillDom(
+    const { card, pin, root } = createPillDom(
       landmark,
       panelId,
       mapContainer,
@@ -453,6 +524,8 @@ export function createLandmarkEventPillLayer({
     const state = {
       activeIndex: visibleEventIndices[0],
       card,
+      pin,
+      discoveryPins,
       events: input.map(({ normalized }) => normalized),
       landmark,
       matchesSearch: true,
@@ -474,14 +547,17 @@ export function createLandmarkEventPillLayer({
       landmark.id === navigationTargetId,
     );
 
-    const select = () =>
+    const select = (trigger = card) =>
       onSelect?.({
         landmark: state.landmark,
         selectedEventIndex: state.activeIndex,
         sourceEvents: state.sourceEvents,
-        trigger: card,
+        trigger,
+        matchingActivityCount:
+          state.matchingActivityCount ?? state.visibleEventIndices.length,
       });
-    card.addEventListener("click", select);
+    pin?.addEventListener("click", () => select(pin));
+    card.addEventListener("click", () => select(card));
     card.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
@@ -580,6 +656,12 @@ export function createLandmarkEventPillLayer({
       state.matchesSearch = matches.length > 0;
       state.matchesCategory = state.matchesSearch;
       state.visibleEventIndices = matches.map((entry) => entry.index);
+      state.matchingActivityCount = new Set(
+        matches.map(
+          ({ index }) =>
+            state.sourceEvents[index]?.activityId ?? state.events[index].id,
+        ),
+      ).size;
       matchesByState.set(state, matches);
       if (
         state.matchesSearch &&
@@ -592,6 +674,7 @@ export function createLandmarkEventPillLayer({
         renderState(state);
       }
     }
+    for (const state of states) if (state.matchesSearch) renderState(state);
     updateAllPositions();
     const results = [];
     for (const event of discoveryResult?.events ?? []) {

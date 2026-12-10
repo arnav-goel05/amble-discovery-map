@@ -15,10 +15,13 @@ export function createSnapshotStatus() {
   const notice = attachMapNotice(root);
   const update = ({ state } = {}) => {
     root.dataset.state = state || "fresh";
-    root.hidden = state !== "unavailable";
+    root.hidden = state !== "unavailable" && state !== "stale";
     if (state === "unavailable")
       message.textContent =
         "Event information unavailable. Please try again later.";
+    else if (state === "stale")
+      message.textContent =
+        "Event information may be outdated. Please check with the organizer.";
     else message.textContent = "";
     notice.refresh();
   };

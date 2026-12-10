@@ -18,6 +18,14 @@ import {
   temporaryState,
   approvedSnapshot,
 } from "./helpers/baseline-fixtures.mjs";
+import sharp from "sharp";
+import {
+  buildGlb,
+  readB3dm,
+  writeB3dm,
+} from "../scripts/lib/background-lite-b3dm-container.mjs";
+import { capHighlightedTextures } from "../scripts/lib/highlighted-textures.mjs";
+
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 const b3dm = (ids) => {
   const batch = Buffer.from(JSON.stringify({ "gml:id": ids }));
@@ -28,13 +36,14 @@ const b3dm = (ids) => {
   header.writeUInt32LE(batch.length, 20);
   return Buffer.concat([header, batch]);
 };
-function fixture(
+async function fixture(
   context,
   {
     backgroundIds = ["unrelated"],
     sourceTile = "tiles/1/1/1_0.b3dm",
     duplicate = false,
     shiftedAnchor = false,
+    uncapped = false,
   } = {},
 ) {
   const state = temporaryState("snapshot-release-");
@@ -46,8 +55,25 @@ function fixture(
   const baseRelease = structuredClone(release);
   baseRelease.background.manifestSha256 = sha(baseBytes);
   const bg = b3dm(backgroundIds),
-    poi = b3dm(["selected"]),
     source = b3dm(["selected", "unrelated"]);
+  const image = await sharp({
+    create: { width: 513, height: 1, channels: 3, background: "red" },
+  })
+    .png()
+    .toBuffer();
+  const original = writeB3dm(
+    readB3dm(b3dm(["selected"])),
+    buildGlb(
+      {
+        asset: { version: "2.0" },
+        buffers: [{ byteLength: image.length }],
+        bufferViews: [{ buffer: 0, byteLength: image.length }],
+        images: [{ bufferView: 0, mimeType: "image/png" }],
+      },
+      image,
+    ),
+  );
+  const poi = uncapped ? original : await capHighlightedTextures(original, 512);
   const geometries = [bg, poi].map((bytes, i) => {
     const sourcePath = path.join(state.root, `${i}.b3dm`);
     fs.writeFileSync(sourcePath, bytes);
@@ -95,6 +121,7 @@ function fixture(
     snapshot,
     geometryAssets: geometries,
     artifacts: {
+      [`geometry-extraction-proof/${sha(original)}.b3dm`]: original,
       "landmarks.json": "[]",
       "events.json": "[]",
       "pois.json": JSON.stringify(pois),
@@ -120,6 +147,7 @@ function fixture(
   );
   const manifestDir = path.join(state.root, "public/poi-tiles/fixture");
   fs.mkdirSync(manifestDir, { recursive: true });
+
   fs.writeFileSync(
     path.join(manifestDir, "extraction-manifest.json"),
     JSON.stringify({
@@ -131,7 +159,8 @@ function fixture(
           originalBatchIds: [0],
           gmlIds: ["selected"],
           poiTriangles: 1,
-          poiSha256: sha(poi),
+          poiSha256: sha(original),
+          poiFile: "original.b3dm",
         },
       ],
     }),
@@ -146,9 +175,9 @@ function fixture(
   };
 }
 
-test("release verification checks exact snapshot objects and separated identities", (context) => {
-  const state = fixture(context);
-  const result = verifyActiveSnapshotGeometry(state);
+test("release verification checks exact snapshot objects and separated identities", async (context) => {
+  const state = await fixture(context);
+  const result = await verifyActiveSnapshotGeometry(state);
   assert.equal(result.complete, true);
   assert.equal(result.geometryObjects, 2);
   assert.equal(result.overlayFragments, 1);
@@ -158,18 +187,19 @@ for (const [name, options] of [
     "selected building still in effective background",
     { backgroundIds: ["selected", "unrelated"] },
   ],
+  ["uncapped overlay with internally consistent inventory", { uncapped: true }],
   ["unrelated background building lost", { backgroundIds: [] }],
   ["overlay bound to foreign source", { sourceTile: "tiles/1/1/2_0.b3dm" }],
   ["duplicate overlay fragment", { duplicate: true }],
   ["changed pinned background anchor", { shiftedAnchor: true }],
 ])
-  test(`release verification rejects ${name}`, (context) =>
-    assert.throws(() =>
-      verifyActiveSnapshotGeometry(fixture(context, options)),
-    ));
+  test(`release verification rejects ${name}`, async (context) => {
+    const state = await fixture(context, options);
+    await assert.rejects(verifyActiveSnapshotGeometry(state));
+  });
 
 test("release hydration downloads only absent exact snapshot objects and rejects corrupt bytes", async (context) => {
-  const state = fixture(context);
+  const state = await fixture(context);
   const directory = path.join(
     state.root,
     "data/snapshots",
@@ -207,7 +237,7 @@ test("release hydration downloads only absent exact snapshot objects and rejects
       fetchBytes: async (url) =>
         url.pathname.endsWith("tileset.json")
           ? state.baseBytes
-          : b3dm(["tampered"]),
+          : Buffer.alloc(state.geometries[1].bytes),
     }),
     /hash\/format mismatch/,
   );
@@ -220,7 +250,7 @@ test("release hydration downloads only absent exact snapshot objects and rejects
 });
 
 test("snapshot staging is plan-only by default and validates all content before writes", async (context) => {
-  const state = fixture(context);
+  const state = await fixture(context);
   const writes = [];
   const putObject = async (object) => writes.push(object);
   const plan = await stageSnapshotGeometry({ root: state.root, putObject });
@@ -249,7 +279,7 @@ test("snapshot staging is plan-only by default and validates all content before 
       state.snapshot.snapshotId,
       state.geometries[1].path,
     ),
-    b3dm(["tampered"]),
+    Buffer.alloc(state.geometries[1].bytes),
   );
   await assert.rejects(
     stageSnapshotGeometry({ root: state.root, execute: true, putObject }),
@@ -259,7 +289,7 @@ test("snapshot staging is plan-only by default and validates all content before 
 });
 
 test("snapshot staging rejects pointer changes before another upload batch", async (context) => {
-  const state = fixture(context);
+  const state = await fixture(context);
   const pointer = path.join(state.root, "data/approved-snapshot.json");
   await assert.rejects(
     stageSnapshotGeometry({

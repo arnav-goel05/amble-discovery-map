@@ -11,7 +11,14 @@ import {
 
 const root = path.resolve(import.meta.dirname, "..");
 
-test("checked-in source identity evidence exactly covers the active POI catalogue", async () => {
+const productionOnly = {
+  skip:
+    process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1"
+      ? "Fixture CI exercises the isolated geometry release contract"
+      : false,
+};
+
+test("source evidence covers the active POIs", productionOnly, async () => {
   const active = loadApprovedPoiCatalogue({ root });
   const evidence = JSON.parse(
     await readFile(
@@ -68,16 +75,21 @@ test("checked-in source identity evidence exactly covers the active POI catalogu
     };
     visit(background.root);
   }
-  assert.equal(records.size, expectedSources.size);
+  assert.deepEqual(new Set(records.keys()), expectedSources);
 });
 
-test("source identity evidence rejects snapshot, hash, and coverage drift", async () => {
-  const original = JSON.parse(
-    await readFile(
-      path.join(root, "data/poi-source-identity-evidence.json"),
-      "utf8",
-    ),
-  );
+test("source identity evidence rejects snapshot, hash, and duplicate-source drift", () => {
+  const original = {
+    schemaVersion: "poi-source-identity-evidence-v1",
+    snapshotId: "fixture-snapshot",
+    records: [
+      {
+        sourceTile: "tiles/1/1/1_0.b3dm",
+        sourceSha256: "a".repeat(64),
+        gmlIds: ["fixture-building"],
+      },
+    ],
+  };
   assert.throws(
     () =>
       indexPoiSourceIdentityEvidence({
