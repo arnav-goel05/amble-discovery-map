@@ -154,16 +154,20 @@ test("staged successful snapshot mounts every landmark once and opens the shared
     }, anchor);
     const pin = page.locator(".landmark-event-pill__card:visible").first();
     await expect(pin).toBeVisible();
+    const singleActivity = /^View 1 matching event at /.test(
+      (await pin.getAttribute("aria-label")) ?? "",
+    );
     await pin.press("Enter");
-    const revealedRow = page
-      .locator(".event-discovery__row.is-venue-match")
-      .first();
-    await expect(revealedRow).toBeFocused();
-    const rowId = await revealedRow.getAttribute("data-row-id");
-    const trigger = page.locator(`[data-row-id=${JSON.stringify(rowId)}]`);
-    await trigger.press("Enter");
-    await expect(page.locator("#landmark-event-panel")).toBeVisible();
+    let trigger = pin;
+    if (!singleActivity) {
+      trigger = page.locator(".event-discovery__row.is-venue-match").first();
+      await expect(trigger).toBeFocused();
+      await trigger.press("Enter");
+    }
+    const panel = page.locator("#landmark-event-panel");
+    await expect(panel).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(panel).toBeHidden();
     await expect(trigger).toBeFocused();
   }
   await expect(page.locator("body")).not.toHaveAttribute(
@@ -182,7 +186,7 @@ test("staged successful snapshot mounts every landmark once and opens the shared
   });
 });
 
-test("staged stale metadata retains its state without restoring the removed notice or replacing the previous snapshot", async ({
+test("staged stale metadata warns without replacing the previous snapshot", async ({
   page,
   request,
 }) => {
@@ -200,11 +204,13 @@ test("staged stale metadata retains its state without restoring the removed noti
     "potentially-outdated",
   );
   const warning = page.locator("#snapshot-status");
-  await expect(warning).toBeHidden();
+  await expect(warning).toBeVisible();
   await expect(warning).toHaveAttribute("role", "status");
   await expect(warning).toHaveAttribute("aria-live", "polite");
   await expect(warning).toHaveAttribute("data-state", "stale");
-  await expect(page.locator("#snapshot-freshness")).toHaveText("");
+  await expect(page.locator("#snapshot-freshness")).toContainText(
+    "Event information may be outdated",
+  );
   await expect(
     page.locator("#map-notice-stack > #snapshot-status"),
   ).toHaveCount(1);
