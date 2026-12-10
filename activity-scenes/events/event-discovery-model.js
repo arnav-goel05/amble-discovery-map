@@ -142,17 +142,22 @@ function activityResult(
     const matchingSessions = matchingOccurrences.flatMap((occurrence) => {
       const groupId = occurrence.sourceEvent?.projectedVenueGroupId;
       const candidates = groupId
-        ? venueGroups.find((group) => group.venueGroupId === groupId)?.occurrences ?? []
+        ? (venueGroups.find((group) => group.venueGroupId === groupId)
+            ?.occurrences ?? [])
         : sessions;
       const ids = new Set(occurrence.matchingSessionIds ?? []);
       return candidates.filter((session) =>
-        ids.size ? ids.has(session.sessionId) : matchingSessionIds.has(session.sessionId),
+        ids.size
+          ? ids.has(session.sessionId)
+          : matchingSessionIds.has(session.sessionId),
       );
     });
     return {
       ...representative,
       ...canonicalActivity,
-      freshness: matchingSessions.some((session) => session.freshness === "stale")
+      freshness: matchingSessions.some(
+        (session) => session.freshness === "stale",
+      )
         ? "stale"
         : "current",
       identity: canonicalActivity.activityId,
@@ -451,8 +456,7 @@ function matchingSessionIds(event, range, window, nowMs) {
     return (
       range === "anytime"
         ? event.scheduleKind === "anytime"
-        : !window ||
-          sessionMatchesWindow(occurrenceSession(event), window)
+        : !window || sessionMatchesWindow(occurrenceSession(event), window)
     )
       ? []
       : null;
@@ -471,10 +475,15 @@ function matchingSessionIds(event, range, window, nowMs) {
 
 function sessionMatchesWindow(session, window) {
   const value = sessionWindow(session);
-  if (!["exact", "range"].includes(value.kind) || !Number.isFinite(value.start)) return false;
+  if (!["exact", "range"].includes(value.kind) || !Number.isFinite(value.start))
+    return false;
   const schedule = session.schedule ?? {};
-  const last = value.explicitEnd && value.end >= value.start ? value.end : value.start;
-  const precision = value.explicitEnd && value.end >= value.start ? schedule.endPrecision : schedule.startPrecision;
+  const last =
+    value.explicitEnd && value.end >= value.start ? value.end : value.start;
+  const precision =
+    value.explicitEnd && value.end >= value.start
+      ? schedule.endPrecision
+      : schedule.startPrecision;
   const end = precision === "date" ? localDay(singaporeDate(last), true) : last;
   return value.start <= window.end && end >= window.start;
 }

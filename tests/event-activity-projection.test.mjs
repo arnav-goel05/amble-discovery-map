@@ -1183,22 +1183,73 @@ test("session freshness remains scoped to each occurrence", () => {
   );
 });
 
-
 test("current corroboration refreshes only the equivalent session", () => {
-  const common = { authorityRefs: ["organizer:show"], date: "2026-08-01T10:00:00+08:00" };
-  const a = { ...occurrence({ ...common, id: "fresh-a" }), freshness: "stale", fieldFreshness: { schedule: "current" } };
-  const b = { ...occurrence({ ...common, id: "stale-b", source: "Catch.sg", listing: "Catch.sg:show" }), freshness: "stale" };
-  const result = projectEventActivities({ runId: "fresh-corroboration", events: [a, b] }).activities.records[0];
+  const common = {
+    authorityRefs: ["organizer:show"],
+    date: "2026-08-01T10:00:00+08:00",
+  };
+  const a = {
+    ...occurrence({ ...common, id: "fresh-a" }),
+    freshness: "stale",
+    fieldFreshness: { schedule: "current" },
+  };
+  const b = {
+    ...occurrence({
+      ...common,
+      id: "stale-b",
+      source: "Catch.sg",
+      listing: "Catch.sg:show",
+    }),
+    freshness: "stale",
+  };
+  const result = projectEventActivities({
+    runId: "fresh-corroboration",
+    events: [a, b],
+  }).activities.records[0];
   assert.equal(result.sessions.length, 1);
   assert.equal(result.sessions[0].freshness, "current");
 });
 
 test("projects freshness of displayed shared fields and each selected venue", () => {
-  const first = { ...occurrence({ id: "a", date: "2026-08-01T10:00:00+08:00" }), description: "Carried description", freshness: "stale", fieldFreshness: { title: "current", description: "stale", location: "stale", schedule: "current" } };
-  const second = { ...occurrence({ id: "b", date: "2026-08-02T10:00:00+08:00", venue: "Other Hall", approvedLocationId: "other-hall" }), freshness: "current", fieldFreshness: { title: "current", location: "current", schedule: "current" } };
-  const activity = projectEventActivities({ runId: "field-freshness", events: [first, second] }).activities.records[0];
+  const first = {
+    ...occurrence({ id: "a", date: "2026-08-01T10:00:00+08:00" }),
+    description: "Carried description",
+    freshness: "stale",
+    fieldFreshness: {
+      title: "current",
+      description: "stale",
+      location: "stale",
+      schedule: "current",
+    },
+  };
+  const second = {
+    ...occurrence({
+      id: "b",
+      date: "2026-08-02T10:00:00+08:00",
+      venue: "Other Hall",
+      approvedLocationId: "other-hall",
+    }),
+    freshness: "current",
+    fieldFreshness: {
+      title: "current",
+      location: "current",
+      schedule: "current",
+    },
+  };
+  const activity = projectEventActivities({
+    runId: "field-freshness",
+    events: [first, second],
+  }).activities.records[0];
   assert.equal(activity.fieldFreshness.description, "stale");
   assert.equal(activity.sessions[0].freshness, "current");
-  assert.equal(activity.venueGroups.find((group) => group.label === "Victoria Theatre").freshness, "stale");
-  assert.equal(activity.venueGroups.find((group) => group.label === "Other Hall").freshness, "current");
+  assert.equal(
+    activity.venueGroups.find((group) => group.label === "Victoria Theatre")
+      .freshness,
+    "stale",
+  );
+  assert.equal(
+    activity.venueGroups.find((group) => group.label === "Other Hall")
+      .freshness,
+    "current",
+  );
 });

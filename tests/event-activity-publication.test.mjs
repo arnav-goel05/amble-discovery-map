@@ -3,7 +3,10 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { hydrateInternalLandmarks } from "../scripts/event-frontend-snapshot.mjs";
 import { normalizeSchedule } from "../scripts/lib/event-sources/activity-policy.mjs";
-import { createSessionProjector, isCurrentSession } from "../activity-scenes/events/event-session-projection.js";
+import {
+  createSessionProjector,
+  isCurrentSession,
+} from "../activity-scenes/events/event-session-projection.js";
 import {
   ApiClientError,
   loadPublicSnapshot,
@@ -102,15 +105,25 @@ test("projects one compact activity and strips internal occurrence evidence", ()
 test("source schedule precision survives publication and browser projection", () => {
   const input = internalActivities();
   const schedule = normalizeSchedule({ start: "2026-07-24" });
-  input.records[0].sessions[0].schedule = { ...schedule, endPrecision: "date", endInferred: true };
+  input.records[0].sessions[0].schedule = {
+    ...schedule,
+    endPrecision: "date",
+    endInferred: true,
+  };
   const activity = projectPublicActivityCatalogue(input).records[0];
   const session = createSessionProjector()(activity).sessions[0];
   assert.equal(session.schedule.startPrecision, "date");
   assert.equal(session.schedule.endPrecision, "date");
   assert.equal(session.schedule.endInferred, true);
   assert.equal(session.time, null);
-  assert.equal(isCurrentSession(session, Date.parse("2026-07-24T20:00:00+08:00")), true);
-  assert.equal(isCurrentSession(session, Date.parse("2026-07-25T00:00:00+08:00")), false);
+  assert.equal(
+    isCurrentSession(session, Date.parse("2026-07-24T20:00:00+08:00")),
+    true,
+  );
+  assert.equal(
+    isCurrentSession(session, Date.parse("2026-07-25T00:00:00+08:00")),
+    false,
+  );
 });
 
 test("landmarks reference canonical activities and mapped venue groups", () => {
@@ -256,7 +269,6 @@ test("public gate rejects remote approved point and area coordinates", () => {
     );
   }
 });
-
 
 test("public projection retains field and venue freshness", () => {
   const input = internalActivities();

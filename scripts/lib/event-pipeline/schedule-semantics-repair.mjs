@@ -300,7 +300,11 @@ export function repairScheduleEvents({ events, previousActivities }) {
           event.schedule?.displayText ?? event.dateText,
         ),
       }))
-      .filter(({ parsed }) => parsed.reasonCode === "enumerated_dates_parsed" && parsed.performances.length > 1)
+      .filter(
+        ({ parsed }) =>
+          parsed.reasonCode === "enumerated_dates_parsed" &&
+          parsed.performances.length > 1,
+      )
       .sort(
         (a, b) =>
           b.parsed.performances.length - a.parsed.performances.length ||

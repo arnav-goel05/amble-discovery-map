@@ -30,9 +30,13 @@ function publicSchedule(schedule) {
     recurrence: schedule.recurrence ?? null,
     displayText: schedule.displayText ?? null,
     finalKnownOccurrence: schedule.finalKnownOccurrence ?? null,
-    ...(schedule.startPrecision ? { startPrecision: schedule.startPrecision } : {}),
+    ...(schedule.startPrecision
+      ? { startPrecision: schedule.startPrecision }
+      : {}),
     ...(schedule.endPrecision ? { endPrecision: schedule.endPrecision } : {}),
-    ...(typeof schedule.endInferred === "boolean" ? { endInferred: schedule.endInferred } : {}),
+    ...(typeof schedule.endInferred === "boolean"
+      ? { endInferred: schedule.endInferred }
+      : {}),
   };
 }
 
@@ -94,7 +98,9 @@ function publicActivity(activity) {
     price: activity.price ?? null,
     lifecycleState: activity.lifecycleState ?? "active",
     freshness: activity.freshness ?? "current",
-    ...(activity.fieldFreshness ? { fieldFreshness: { ...activity.fieldFreshness } } : {}),
+    ...(activity.fieldFreshness
+      ? { fieldFreshness: { ...activity.fieldFreshness } }
+      : {}),
     sources: [...new Set(activity.sources ?? [])].sort(),
     sessions: (activity.sessions ?? []).map(publicSession),
     venueGroups: (activity.venueGroups ?? []).map(publicVenueGroup),

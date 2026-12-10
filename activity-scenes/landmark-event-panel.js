@@ -301,9 +301,12 @@ export function createLandmarkEventPanel({
           : occurrence.venue,
     };
 
-    const providerManaged = ["anytime", "selectable", "recurring", "unverified"].includes(
-      occurrence.schedule?.kind,
-    );
+    const providerManaged = [
+      "anytime",
+      "selectable",
+      "recurring",
+      "unverified",
+    ].includes(occurrence.schedule?.kind);
     const applicableReferences = (
       activity.sourceOffers ?? activity.references
     ).filter(
@@ -415,8 +418,14 @@ export function createLandmarkEventPanel({
       };
       const datedGroups = dateGroups.filter(([key]) => key.startsWith("day:"));
       const hasCalendar = datedGroups.length > 3;
-      artwork.classList.toggle("landmark-event-panel__artwork--compact", hasCalendar);
-      value.classList.toggle("landmark-event-panel__schedule-value--calendar", hasCalendar);
+      artwork.classList.toggle(
+        "landmark-event-panel__artwork--compact",
+        hasCalendar,
+      );
+      value.classList.toggle(
+        "landmark-event-panel__schedule-value--calendar",
+        hasCalendar,
+      );
       if (hasCalendar) {
         const selectedStart = singaporeDate(occurrence.schedule?.start)
           ? occurrence.schedule.start
@@ -493,10 +502,13 @@ export function createLandmarkEventPanel({
               String(day),
               key === singaporeDate(occurrence.schedule?.start),
             );
-            button.setAttribute("aria-label", new Intl.DateTimeFormat("en-SG", {
-              dateStyle: "full",
-              timeZone: "Asia/Singapore",
-            }).format(Date.parse(group[1][0].schedule.start)));
+            button.setAttribute(
+              "aria-label",
+              new Intl.DateTimeFormat("en-SG", {
+                dateStyle: "full",
+                timeZone: "Asia/Singapore",
+              }).format(Date.parse(group[1][0].schedule.start)),
+            );
             calendar.appendChild(button);
           } else
             calendar.appendChild(
@@ -520,21 +532,26 @@ export function createLandmarkEventPanel({
         const [first] = items;
         const dated = key.startsWith("day:");
         const headingDate = dated
-          ? new Intl.DateTimeFormat("en-SG", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Singapore" }).format(Date.parse(first.schedule.start))
+          ? new Intl.DateTimeFormat("en-SG", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+              timeZone: "Asia/Singapore",
+            }).format(Date.parse(first.schedule.start))
           : first.date || "Schedule to be confirmed";
         const dateOnly = dated && items.length === 1 && !first.time;
         const heading = dateOnly ? first.date || headingDate : headingDate;
         group.appendChild(
-          makeElement(
-            "strong",
-            "landmark-event-panel__date-heading",
-            heading,
-          ),
+          makeElement("strong", "landmark-event-panel__date-heading", heading),
         );
         if (dateOnly) {
           if (heading === headingDate)
             group.appendChild(
-              makeElement("p", "landmark-event-panel__schedule-note", "Time not listed"),
+              makeElement(
+                "p",
+                "landmark-event-panel__schedule-note",
+                "Time not listed",
+              ),
             );
           value.appendChild(group);
           continue;
@@ -625,7 +642,9 @@ export function createLandmarkEventPanel({
         makeElement(
           "dd",
           "landmark-event-panel__value",
-          provider ? `See ${provider} for session times.` : "See the event website for session times.",
+          provider
+            ? `See ${provider} for session times.`
+            : "See the event website for session times.",
         ),
       );
       fields.appendChild(guidance);
@@ -664,8 +683,12 @@ export function createLandmarkEventPanel({
       const scopeLabel =
         primaryReference?.scope === "activity" ? " (all dates)" : "";
       const actionLabel = providerManaged
-        ? (provider ? `Check times on ${provider}` : "Check session times")
-        : (provider ? `View on ${provider}` : "View event");
+        ? provider
+          ? `Check times on ${provider}`
+          : "Check session times"
+        : provider
+          ? `View on ${provider}`
+          : "View event";
       viewEvent.lastChild.textContent = ` ${actionLabel}`;
       viewEvent.title = `${actionLabel}${scopeLabel}`;
       viewEvent.setAttribute(
@@ -828,7 +851,8 @@ export function createLandmarkEventPanel({
       )
         return false;
       if (!direct) {
-        if (args.referenceId) window.open(referenceUrl, "_blank", "noopener,noreferrer");
+        if (args.referenceId)
+          window.open(referenceUrl, "_blank", "noopener,noreferrer");
         else {
           invokingExternal = true;
           viewEvent.click();

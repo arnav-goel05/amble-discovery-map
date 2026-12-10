@@ -647,33 +647,73 @@ test("Singapore-looking social subdomains cannot become recovery authority", asy
 });
 
 test("blank occurrences remain research candidates when older missing-venue exclusions exist", async (t) => {
-  const runDir = join(tmpdir(), `venue-recovery-mixed-${process.pid}-${Date.now()}`);
+  const runDir = join(
+    tmpdir(),
+    `venue-recovery-mixed-${process.pid}-${Date.now()}`,
+  );
   t.after(() => rmSync(runDir, { recursive: true, force: true }));
   mkdirSync(join(runDir, "raw"), { recursive: true });
   mkdirSync(join(runDir, "normalized"), { recursive: true });
   const records = [
     { ...record, sourceId: "old", reasonCode: "missing_venue" },
     { ...record, sourceId: "new", title: "Another performance" },
-    { ...record, sourceId: "secret", title: "Secret location", description: "The venue is undisclosed and will not be revealed." },
-    ...["secret_tba", "mobile_route", "structural_venue_label"].map((reasonCode) => ({
-      ...record, sourceId: `stale-${reasonCode}`, reasonCode,
-    })),
-    { ...record, sourceId: "confirmed-secret", reasonCode: "secret_tba", locationDisclosure: "undisclosed" },
-    { ...record, sourceId: "confirmed-route", reasonCode: "mobile_route", mobileRouteConfirmed: true },
+    {
+      ...record,
+      sourceId: "secret",
+      title: "Secret location",
+      description: "The venue is undisclosed and will not be revealed.",
+    },
+    ...["secret_tba", "mobile_route", "structural_venue_label"].map(
+      (reasonCode) => ({
+        ...record,
+        sourceId: `stale-${reasonCode}`,
+        reasonCode,
+      }),
+    ),
+    {
+      ...record,
+      sourceId: "confirmed-secret",
+      reasonCode: "secret_tba",
+      locationDisclosure: "undisclosed",
+    },
+    {
+      ...record,
+      sourceId: "confirmed-route",
+      reasonCode: "mobile_route",
+      mobileRouteConfirmed: true,
+    },
     { ...record, sourceId: "other-exclusion", reasonCode: "outside_singapore" },
   ];
   writeFileSync(join(runDir, "raw/events.json"), JSON.stringify({ records }));
-  writeFileSync(join(runDir, "normalized/excluded.json"), JSON.stringify({ records: [
-    { reasonCode: "missing_venue", sourceRecordRef: "raw/events.json#/records/0", occurrenceIndex: 0 },
-  ] }));
+  writeFileSync(
+    join(runDir, "normalized/excluded.json"),
+    JSON.stringify({
+      records: [
+        {
+          reasonCode: "missing_venue",
+          sourceRecordRef: "raw/events.json#/records/0",
+          occurrenceIndex: 0,
+        },
+      ],
+    }),
+  );
   const refs = records.map((_, i) => `raw/events.json#/records/${i}`);
   let searches = 0;
   const result = await recoverMissingEventVenues({
     runDir,
     state: { sources: { Source: { processedSourceRecordRefs: refs } } },
-    run: { runId: "mixed", window: { start: "2026-07-21T00:00:00+08:00", end: "2026-07-28T23:59:59+08:00" } },
+    run: {
+      runId: "mixed",
+      window: {
+        start: "2026-07-21T00:00:00+08:00",
+        end: "2026-07-28T23:59:59+08:00",
+      },
+    },
     config,
-    searchClient: async () => { searches++; return { results: [] }; },
+    searchClient: async () => {
+      searches++;
+      return { results: [] };
+    },
     renderedClient: { fetchBatch: async () => assert.fail("no candidates") },
   });
   assert.equal(result.counts.candidates, 5);

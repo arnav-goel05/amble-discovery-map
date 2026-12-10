@@ -819,30 +819,93 @@ test("private holds retain ambiguous siblings and retire only unsupported contri
 });
 
 test("returning private hold restores aliases only for the current source occurrence", () => {
-  const source = (name) => ({ source: name, sourceId: "listing#provider-show", sourceUrl: `https://${name}.test/show` });
+  const source = (name) => ({
+    source: name,
+    sourceId: "listing#provider-show",
+    sourceUrl: `https://${name}.test/show`,
+  });
   const held = {
-    id: "shared", occurrenceId: "shared", identityAnchor: "shared",
-    venue: "Hall", mappingStatus: "approved", approvedLocationId: "hall",
+    id: "shared",
+    occurrenceId: "shared",
+    identityAnchor: "shared",
+    venue: "Hall",
+    mappingStatus: "approved",
+    approvedLocationId: "hall",
     sources: [source("A"), source("B")],
-    sourceContributions: ["A", "B"].map((name) => ({ sourceRecordId: `${name}:listing#provider-show` })),
+    sourceContributions: ["A", "B"].map((name) => ({
+      sourceRecordId: `${name}:listing#provider-show`,
+    })),
     sourceOccurrenceIds: ["A:listing#provider-show", "B:listing#provider-show"],
-    stableSourceOccurrenceIds: ["A:listing#provider-show", "B:listing#provider-show"],
+    stableSourceOccurrenceIds: [
+      "A:listing#provider-show",
+      "B:listing#provider-show",
+    ],
   };
-  const incoming = { ...held, id: "A:listing#provider-show", occurrenceId: "A:listing#provider-show", identityAnchor: undefined, sources: [source("A")], sourceContributions: [held.sourceContributions[0]], sourceOccurrenceIds: [held.sourceOccurrenceIds[0]], stableSourceOccurrenceIds: [held.stableSourceOccurrenceIds[0]] };
-  const result = reconcileSourceAvailability({ previousLocationHolds: [{ event: held }], currentEvents: [incoming], sourceStatuses: { A: "success", B: "success" }, asOf: "2026-12-10" });
+  const incoming = {
+    ...held,
+    id: "A:listing#provider-show",
+    occurrenceId: "A:listing#provider-show",
+    identityAnchor: undefined,
+    sources: [source("A")],
+    sourceContributions: [held.sourceContributions[0]],
+    sourceOccurrenceIds: [held.sourceOccurrenceIds[0]],
+    stableSourceOccurrenceIds: [held.stableSourceOccurrenceIds[0]],
+  };
+  const result = reconcileSourceAvailability({
+    previousLocationHolds: [{ event: held }],
+    currentEvents: [incoming],
+    sourceStatuses: { A: "success", B: "success" },
+    asOf: "2026-12-10",
+  });
   assert.equal(result.locationHolds.length, 0);
-  for (const field of ["sourceOccurrenceIds", "stableSourceOccurrenceIds"]) assert.ok(result.events[0][field].every((id) => !id.startsWith("B:")));
+  for (const field of ["sourceOccurrenceIds", "stableSourceOccurrenceIds"])
+    assert.ok(result.events[0][field].every((id) => !id.startsWith("B:")));
 });
 
 test("matched current occurrence retains only owned stale links and offers with truthful freshness", () => {
   const a = { source: "A", sourceId: "show", sourceUrl: "https://a.test/show" };
   const b = { source: "B", sourceId: "show", sourceUrl: "https://b.test/show" };
-  const previous = { id: "shared", occurrenceId: "shared", identityAnchor: "shared", venue: "Hall", sources: [a, b], sourceContributions: [{ sourceRecordId: "A:show" }, { sourceRecordId: "B:show" }], sourceOccurrenceIds: ["A:show", "B:show"], stableSourceOccurrenceIds: ["A:show", "B:show"], sourceLinks: [a.sourceUrl, b.sourceUrl, "https://other.test/show"], sourceOffers: [{ url: a.sourceUrl }, { url: b.sourceUrl }, { url: "https://other.test/show" }] };
-  const current = { ...previous, sources: [a], sourceContributions: [{ sourceRecordId: "A:show" }], sourceOccurrenceIds: ["A:show"], stableSourceOccurrenceIds: ["A:show"], sourceLinks: [a.sourceUrl], sourceOffers: [{ url: a.sourceUrl }] };
-  const run = (incoming) => reconcileSourceAvailability({ previousEvents: [previous], currentEvents: [incoming], sourceStatuses: { A: "success", B: "failed" }, asOf: "2026-12-10" });
+  const previous = {
+    id: "shared",
+    occurrenceId: "shared",
+    identityAnchor: "shared",
+    venue: "Hall",
+    sources: [a, b],
+    sourceContributions: [
+      { sourceRecordId: "A:show" },
+      { sourceRecordId: "B:show" },
+    ],
+    sourceOccurrenceIds: ["A:show", "B:show"],
+    stableSourceOccurrenceIds: ["A:show", "B:show"],
+    sourceLinks: [a.sourceUrl, b.sourceUrl, "https://other.test/show"],
+    sourceOffers: [
+      { url: a.sourceUrl },
+      { url: b.sourceUrl },
+      { url: "https://other.test/show" },
+    ],
+  };
+  const current = {
+    ...previous,
+    sources: [a],
+    sourceContributions: [{ sourceRecordId: "A:show" }],
+    sourceOccurrenceIds: ["A:show"],
+    stableSourceOccurrenceIds: ["A:show"],
+    sourceLinks: [a.sourceUrl],
+    sourceOffers: [{ url: a.sourceUrl }],
+  };
+  const run = (incoming) =>
+    reconcileSourceAvailability({
+      previousEvents: [previous],
+      currentEvents: [incoming],
+      sourceStatuses: { A: "success", B: "failed" },
+      asOf: "2026-12-10",
+    });
   const result = run(current).events[0];
   assert.deepEqual(result.sourceLinks, [a.sourceUrl, b.sourceUrl]);
-  assert.deepEqual(result.sourceOffers, [{ url: a.sourceUrl }, { url: b.sourceUrl }]);
+  assert.deepEqual(result.sourceOffers, [
+    { url: a.sourceUrl },
+    { url: b.sourceUrl },
+  ]);
   assert.equal(result.freshness, "stale");
   assert.equal(result.staleReason, "source_unavailable");
   const moved = run({ ...current, venue: "Other Hall" });
@@ -852,113 +915,320 @@ test("matched current occurrence retains only owned stale links and offers with 
 });
 
 test("unmatched merged occurrences preserve retained freshness and discard removed sources", () => {
-  const sources = ["A", "B"].map((source) => ({ source, sourceId: "show", sourceUrl: `https://${source}.test/show` }));
+  const sources = ["A", "B"].map((source) => ({
+    source,
+    sourceId: "show",
+    sourceUrl: `https://${source}.test/show`,
+  }));
   for (const freshness of ["current", "stale"]) {
     for (const otherStatus of ["success", "disabled", "failed"]) {
       const previous = {
-        id: "merged", sources,
-        sourceContributions: sources.map(({ source }) => ({ sourceRecordId: `${source}:show`, freshness: source === "A" ? freshness : "current", fields: ["title"], ...(source === "A" && freshness === "stale" ? { staleReason: "date_needs_review" } : {}) })),
+        id: "merged",
+        sources,
+        sourceContributions: sources.map(({ source }) => ({
+          sourceRecordId: `${source}:show`,
+          freshness: source === "A" ? freshness : "current",
+          fields: ["title"],
+          ...(source === "A" && freshness === "stale"
+            ? { staleReason: "date_needs_review" }
+            : {}),
+        })),
         sourceOccurrenceIds: ["A:show", "B:show"],
         sourceLinks: sources.map(({ sourceUrl }) => sourceUrl),
         sourceOffers: sources.map(({ sourceUrl }) => ({ url: sourceUrl })),
       };
-      const result = reconcileSourceAvailability({ previousEvents: [previous], sourceStatuses: { A: "retained", B: otherStatus }, asOf: "2026-12-10" }).events[0];
+      const result = reconcileSourceAvailability({
+        previousEvents: [previous],
+        sourceStatuses: { A: "retained", B: otherStatus },
+        asOf: "2026-12-10",
+      }).events[0];
       assert.equal(result.sourceContributions[0].freshness, freshness);
-      assert.equal(result.sourceContributions[0].staleReason, freshness === "stale" ? "date_needs_review" : undefined);
-      assert.equal(result.freshness, freshness === "stale" || otherStatus === "failed" ? "stale" : "current");
-      assert.deepEqual(result.sources.map(({ source }) => source), otherStatus === "failed" ? ["A", "B"] : ["A"]);
-      assert.deepEqual(result.sourceOffers.map(({ url }) => url), otherStatus === "failed" ? sources.map(({ sourceUrl }) => sourceUrl) : [sources[0].sourceUrl]);
-      if (otherStatus === "failed") assert.equal(result.sourceContributions[1].staleReason, "source_unavailable");
+      assert.equal(
+        result.sourceContributions[0].staleReason,
+        freshness === "stale" ? "date_needs_review" : undefined,
+      );
+      assert.equal(
+        result.freshness,
+        freshness === "stale" || otherStatus === "failed" ? "stale" : "current",
+      );
+      assert.deepEqual(
+        result.sources.map(({ source }) => source),
+        otherStatus === "failed" ? ["A", "B"] : ["A"],
+      );
+      assert.deepEqual(
+        result.sourceOffers.map(({ url }) => url),
+        otherStatus === "failed"
+          ? sources.map(({ sourceUrl }) => sourceUrl)
+          : [sources[0].sourceUrl],
+      );
+      if (otherStatus === "failed")
+        assert.equal(
+          result.sourceContributions[1].staleReason,
+          "source_unavailable",
+        );
     }
   }
 });
 
 test("removed source text cannot survive an outage without matching value evidence", () => {
   const prior = {
-    id: "merged", title: "A-only title", description: "A-only description",
-    sources: [{ source: "A", sourceId: "one" }, { source: "B", sourceId: "one" }],
+    id: "merged",
+    title: "A-only title",
+    description: "A-only description",
+    sources: [
+      { source: "A", sourceId: "one" },
+      { source: "B", sourceId: "one" },
+    ],
     sourceContributions: [
-      { sourceRecordId: "A:one", fields: ["title", "description"], fieldValues: { title: "A-only title", description: "A-only description" } },
-      { sourceRecordId: "B:one", fields: ["title"], fieldValues: { title: "B title" } },
+      {
+        sourceRecordId: "A:one",
+        fields: ["title", "description"],
+        fieldValues: {
+          title: "A-only title",
+          description: "A-only description",
+        },
+      },
+      {
+        sourceRecordId: "B:one",
+        fields: ["title"],
+        fieldValues: { title: "B title" },
+      },
     ],
   };
-  const sibling = { id: "sibling", title: "Sibling", sources: [{ source: "B", sourceId: "two" }], sourceContributions: [{ sourceRecordId: "B:two", fields: ["title"], fieldValues: { title: "Sibling" } }] };
-  const result = reconcileSourceAvailability({ previousEvents: [prior, sibling], sourceStatuses: { A: "success", B: "failed" }, asOf: "2026-12-10T00:00:00Z" });
-  assert.deepEqual(result.events.map(({ id }) => id), ["sibling"]);
-  assert.ok(result.traces.some(({ reasonCode }) => reasonCode === "unattributed_title"));
+  const sibling = {
+    id: "sibling",
+    title: "Sibling",
+    sources: [{ source: "B", sourceId: "two" }],
+    sourceContributions: [
+      {
+        sourceRecordId: "B:two",
+        fields: ["title"],
+        fieldValues: { title: "Sibling" },
+      },
+    ],
+  };
+  const result = reconcileSourceAvailability({
+    previousEvents: [prior, sibling],
+    sourceStatuses: { A: "success", B: "failed" },
+    asOf: "2026-12-10T00:00:00Z",
+  });
+  assert.deepEqual(
+    result.events.map(({ id }) => id),
+    ["sibling"],
+  );
+  assert.ok(
+    result.traces.some(({ reasonCode }) => reasonCode === "unattributed_title"),
+  );
 });
 
 test("unattributed titles remain private holds until an attributable occurrence returns, is excluded, or expires", () => {
   const previous = {
-    id: "published:one", identityAnchor: "published:one", publishedEventId: "published:one",
-    title: "Removed title", approvedLocationId: "poi:one", mappingStatus: "approved",
-    schedule: { kind: "exact", start: "2026-12-20T20:00:00+08:00", finalKnownOccurrence: "2026-12-20T20:00:00+08:00" },
-    sources: [{ source: "A", sourceId: "one" }, { source: "B", sourceId: "one" }],
+    id: "published:one",
+    identityAnchor: "published:one",
+    publishedEventId: "published:one",
+    title: "Removed title",
+    approvedLocationId: "poi:one",
+    mappingStatus: "approved",
+    schedule: {
+      kind: "exact",
+      start: "2026-12-20T20:00:00+08:00",
+      finalKnownOccurrence: "2026-12-20T20:00:00+08:00",
+    },
+    sources: [
+      { source: "A", sourceId: "one" },
+      { source: "B", sourceId: "one" },
+    ],
     sourceContributions: [
-      { sourceRecordId: "A:one", fields: ["title"], fieldValues: { title: "Removed title" } },
-      { sourceRecordId: "B:one", fields: ["title"], fieldValues: { title: "Different title" } },
+      {
+        sourceRecordId: "A:one",
+        fields: ["title"],
+        fieldValues: { title: "Removed title" },
+      },
+      {
+        sourceRecordId: "B:one",
+        fields: ["title"],
+        fieldValues: { title: "Different title" },
+      },
     ],
   };
-  const held = reconcileSourceAvailability({ previousEvents: [previous], sourceStatuses: { A: "success", B: "failed" }, asOf: "2026-12-10T00:00:00Z" });
+  const held = reconcileSourceAvailability({
+    previousEvents: [previous],
+    sourceStatuses: { A: "success", B: "failed" },
+    asOf: "2026-12-10T00:00:00Z",
+  });
   assert.equal(held.events.length, 0);
   assert.equal(held.locationHolds.length, 1);
   assert.equal(held.locationHolds[0].reasonCode, "unattributed_title");
-  assert.deepEqual(held.locationHolds[0].event.sources.map(({ source }) => source), ["B"]);
-  const pending = reconcileSourceAvailability({ previousLocationHolds: held.locationHolds, sourceStatuses: { A: "retained", B: "failed" }, asOf: "2026-12-11T00:00:00Z" });
+  assert.deepEqual(
+    held.locationHolds[0].event.sources.map(({ source }) => source),
+    ["B"],
+  );
+  const pending = reconcileSourceAvailability({
+    previousLocationHolds: held.locationHolds,
+    sourceStatuses: { A: "retained", B: "failed" },
+    asOf: "2026-12-11T00:00:00Z",
+  });
   assert.equal(pending.events.length, 0);
   assert.equal(pending.locationHolds.length, 1);
-  const incoming = { id: "new", title: "Confirmed title", approvedLocationId: "poi:one", mappingStatus: "approved", schedule: previous.schedule, sources: [{ source: "B", sourceId: "one" }], sourceContributions: [{ sourceRecordId: "B:one", fields: ["title"], fieldValues: { title: "Confirmed title" } }] };
-  const returned = reconcileSourceAvailability({ previousLocationHolds: pending.locationHolds, currentEvents: [incoming], sourceStatuses: { A: "retained", B: "success" }, asOf: "2026-12-12T00:00:00Z" });
+  const incoming = {
+    id: "new",
+    title: "Confirmed title",
+    approvedLocationId: "poi:one",
+    mappingStatus: "approved",
+    schedule: previous.schedule,
+    sources: [{ source: "B", sourceId: "one" }],
+    sourceContributions: [
+      {
+        sourceRecordId: "B:one",
+        fields: ["title"],
+        fieldValues: { title: "Confirmed title" },
+      },
+    ],
+  };
+  const returned = reconcileSourceAvailability({
+    previousLocationHolds: pending.locationHolds,
+    currentEvents: [incoming],
+    sourceStatuses: { A: "retained", B: "success" },
+    asOf: "2026-12-12T00:00:00Z",
+  });
   assert.equal(returned.locationHolds.length, 0);
   assert.equal(returned.events[0].identityAnchor, "published:one");
   assert.equal(returned.events[0].title, "Confirmed title");
-  const excluded = reconcileSourceAvailability({ previousLocationHolds: pending.locationHolds, excludedOccurrences: [incoming], sourceStatuses: { A: "retained", B: "success" }, asOf: "2026-12-12T00:00:00Z" });
+  const excluded = reconcileSourceAvailability({
+    previousLocationHolds: pending.locationHolds,
+    excludedOccurrences: [incoming],
+    sourceStatuses: { A: "retained", B: "success" },
+    asOf: "2026-12-12T00:00:00Z",
+  });
   assert.equal(excluded.locationHolds.length, 0);
-  const expired = reconcileSourceAvailability({ previousLocationHolds: pending.locationHolds, sourceStatuses: { A: "retained", B: "failed" }, asOf: "2026-12-22T00:00:00Z" });
+  const expired = reconcileSourceAvailability({
+    previousLocationHolds: pending.locationHolds,
+    sourceStatuses: { A: "retained", B: "failed" },
+    asOf: "2026-12-22T00:00:00Z",
+  });
   assert.equal(expired.locationHolds.length, 0);
 });
 
 test("removing the only venue and occurrence evidence holds the merged event through an outage", () => {
   const schedule = { kind: "exact", start: "2026-12-20T20:00:00+08:00" };
   const previous = {
-    id: "merged", identityAnchor: "merged", title: "Shared title", venue: "Hall", venueName: "Hall", address: "1 Road", schedule,
-    approvedLocationId: "poi:one", mappingStatus: "approved",
-    sources: [{ source: "A", sourceId: "one" }, { source: "B", sourceId: "one" }],
+    id: "merged",
+    identityAnchor: "merged",
+    title: "Shared title",
+    venue: "Hall",
+    venueName: "Hall",
+    address: "1 Road",
+    schedule,
+    approvedLocationId: "poi:one",
+    mappingStatus: "approved",
+    sources: [
+      { source: "A", sourceId: "one" },
+      { source: "B", sourceId: "one" },
+    ],
     sourceContributions: [
-      { sourceRecordId: "A:one", fieldValues: { location: { venue: "Hall", venueName: "Hall", address: "1 Road" }, occurrence: { schedule } } },
+      {
+        sourceRecordId: "A:one",
+        fieldValues: {
+          location: { venue: "Hall", venueName: "Hall", address: "1 Road" },
+          occurrence: { schedule },
+        },
+      },
       { sourceRecordId: "B:one", fieldValues: { title: "Shared title" } },
     ],
   };
-  const sibling = { id: "sibling", title: "Sibling", sources: [{ source: "B", sourceId: "two" }], sourceContributions: [{ sourceRecordId: "B:two" }] };
-  const held = reconcileSourceAvailability({ previousEvents: [previous, sibling], sourceStatuses: { A: "success", B: "failed" }, asOf: "2026-12-10" });
-  assert.deepEqual(held.events.map(({ id }) => id), ["sibling"]);
+  const sibling = {
+    id: "sibling",
+    title: "Sibling",
+    sources: [{ source: "B", sourceId: "two" }],
+    sourceContributions: [{ sourceRecordId: "B:two" }],
+  };
+  const held = reconcileSourceAvailability({
+    previousEvents: [previous, sibling],
+    sourceStatuses: { A: "success", B: "failed" },
+    asOf: "2026-12-10",
+  });
+  assert.deepEqual(
+    held.events.map(({ id }) => id),
+    ["sibling"],
+  );
   assert.equal(held.locationHolds[0].reasonCode, "unattributed_location");
-  const pending = reconcileSourceAvailability({ previousLocationHolds: held.locationHolds, sourceStatuses: { A: "success", B: "failed" }, asOf: "2026-12-11" });
+  const pending = reconcileSourceAvailability({
+    previousLocationHolds: held.locationHolds,
+    sourceStatuses: { A: "success", B: "failed" },
+    asOf: "2026-12-11",
+  });
   assert.equal(pending.locationHolds.length, 1);
-  const incoming = { ...previous, id: "B:one", identityAnchor: "B:one", sources: [previous.sources[1]], sourceContributions: [previous.sourceContributions[1]] };
-  const returned = reconcileSourceAvailability({ previousLocationHolds: pending.locationHolds, currentEvents: [incoming], sourceStatuses: { A: "success", B: "success" }, asOf: "2026-12-12" });
+  const incoming = {
+    ...previous,
+    id: "B:one",
+    identityAnchor: "B:one",
+    sources: [previous.sources[1]],
+    sourceContributions: [previous.sourceContributions[1]],
+  };
+  const returned = reconcileSourceAvailability({
+    previousLocationHolds: pending.locationHolds,
+    currentEvents: [incoming],
+    sourceStatuses: { A: "success", B: "success" },
+    asOf: "2026-12-12",
+  });
   assert.equal(returned.locationHolds.length, 0);
   assert.equal(returned.events[0].id, "merged");
 });
 
 test("shared coarse address does not carry a removed source's precise location or optional fields", () => {
   const location = { venue: "Hall", venueName: "Hall", address: "1 Road" };
-  const occurrence = { schedule: { kind: "exact", start: "2026-12-20T20:00:00+08:00" } };
-  const precise = { approvedLocationId: "poi:a", coordinates: { lat: 1.3, lng: 103.8 }, venueId: null };
+  const occurrence = {
+    schedule: { kind: "exact", start: "2026-12-20T20:00:00+08:00" },
+  };
+  const precise = {
+    approvedLocationId: "poi:a",
+    coordinates: { lat: 1.3, lng: 103.8 },
+    venueId: null,
+  };
   const previous = {
-    id: "merged-precise", title: "Shared title", ...location, ...occurrence, ...precise,
-    mappingStatus: "approved", category: "A category", price: "A price", organizer: "A organizer",
-    sources: [{ source: "A", sourceId: "one" }, { source: "B", sourceId: "one" }],
+    id: "merged-precise",
+    title: "Shared title",
+    ...location,
+    ...occurrence,
+    ...precise,
+    mappingStatus: "approved",
+    category: "A category",
+    price: "A price",
+    organizer: "A organizer",
+    sources: [
+      { source: "A", sourceId: "one" },
+      { source: "B", sourceId: "one" },
+    ],
     sourceContributions: [
-      { sourceRecordId: "A:one", fieldValues: { title: "Shared title", location, occurrence, approvedLocation: precise, category: "A category", price: "A price", organizer: "A organizer" } },
-      { sourceRecordId: "B:one", fieldValues: { title: "Shared title", location, occurrence } },
+      {
+        sourceRecordId: "A:one",
+        fieldValues: {
+          title: "Shared title",
+          location,
+          occurrence,
+          approvedLocation: precise,
+          category: "A category",
+          price: "A price",
+          organizer: "A organizer",
+        },
+      },
+      {
+        sourceRecordId: "B:one",
+        fieldValues: { title: "Shared title", location, occurrence },
+      },
     ],
   };
-  const run = (event) => reconcileSourceAvailability({ previousEvents: [event], sourceStatuses: { A: "success", B: "failed" }, asOf: "2026-12-10" });
+  const run = (event) =>
+    reconcileSourceAvailability({
+      previousEvents: [event],
+      sourceStatuses: { A: "success", B: "failed" },
+      asOf: "2026-12-10",
+    });
   const held = run(previous);
   assert.equal(held.events.length, 0);
   assert.equal(held.locationHolds[0].reasonCode, "unattributed_location");
-  for (const field of ["category", "price", "organizer"]) assert.equal(held.locationHolds[0].event[field], undefined);
+  for (const field of ["category", "price", "organizer"])
+    assert.equal(held.locationHolds[0].event[field], undefined);
   const corroborated = structuredClone(previous);
   corroborated.sourceContributions[1].fieldValues.approvedLocation = precise;
   corroborated.sourceContributions[1].fieldValues.category = "A category";

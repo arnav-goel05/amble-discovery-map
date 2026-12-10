@@ -60,7 +60,11 @@ function blockerCodeForHttpStatus(status) {
   return "source_unavailable";
 }
 
-export async function readBoundedResponseText(response, maximumResponseBytes, provider = "TinyFish") {
+export async function readBoundedResponseText(
+  response,
+  maximumResponseBytes,
+  provider = "TinyFish",
+) {
   const declaredLength = Number(response.headers?.get?.("content-length"));
   if (
     Number.isFinite(declaredLength) &&
@@ -74,9 +78,12 @@ export async function readBoundedResponseText(response, maximumResponseBytes, pr
   if (!response.body?.getReader) {
     const text = await response.text();
     if (Buffer.byteLength(text) > maximumResponseBytes)
-      throw Object.assign(new Error(`${provider} response exceeded size limit`), {
-        code: "response_too_large",
-      });
+      throw Object.assign(
+        new Error(`${provider} response exceeded size limit`),
+        {
+          code: "response_too_large",
+        },
+      );
     return text;
   }
   const reader = response.body.getReader();
@@ -88,9 +95,12 @@ export async function readBoundedResponseText(response, maximumResponseBytes, pr
     bytes += value.byteLength;
     if (bytes > maximumResponseBytes) {
       await reader.cancel();
-      throw Object.assign(new Error(`${provider} response exceeded size limit`), {
-        code: "response_too_large",
-      });
+      throw Object.assign(
+        new Error(`${provider} response exceeded size limit`),
+        {
+          code: "response_too_large",
+        },
+      );
     }
     chunks.push(Buffer.from(value));
   }

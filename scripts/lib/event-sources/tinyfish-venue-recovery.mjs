@@ -777,9 +777,12 @@ export async function recoverMissingEventVenues({
           occurrence.mode !== "online" &&
           record.mode !== "online" &&
           (!(occurrence.reasonCode ?? record.reasonCode) ||
-            ["secret_tba", "mobile_route", "missing_venue", "structural_venue_label"].includes(
-              occurrence.reasonCode ?? record.reasonCode,
-            )) &&
+            [
+              "secret_tba",
+              "mobile_route",
+              "missing_venue",
+              "structural_venue_label",
+            ].includes(occurrence.reasonCode ?? record.reasonCode)) &&
           policy.eligible
         )
           candidates.push({

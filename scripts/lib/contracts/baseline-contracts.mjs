@@ -285,7 +285,10 @@ export function validateApprovedSnapshot(value, { now = null } = {}) {
     snapshot.staleAfter,
     "snapshot_stale_after_invalid",
   );
-  if (staleAfter <= publishedAt && snapshot.freshness !== "potentially_outdated")
+  if (
+    staleAfter <= publishedAt &&
+    snapshot.freshness !== "potentially_outdated"
+  )
     fail("snapshot_freshness_invalid", "staleAfter must follow publishedAt");
   const window = object(snapshot.coveredWindow, "snapshot_window_invalid");
   if (

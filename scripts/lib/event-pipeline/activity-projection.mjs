@@ -547,7 +547,10 @@ function sessionFor(
       ]),
     ),
     schedule,
-    freshness: (event.fieldFreshness?.schedule ?? event.freshness) === "stale" ? "stale" : "current",
+    freshness:
+      (event.fieldFreshness?.schedule ?? event.freshness) === "stale"
+        ? "stale"
+        : "current",
     availability:
       event.availability ?? event.sessions?.[0]?.availability ?? "unknown",
     venueGroupIds: [],
@@ -1288,12 +1291,17 @@ export function projectEventActivities({
         ? "stale"
         : "current",
       fieldFreshness: Object.fromEntries(
-        ["title", "description", "category", "organizer", "price"].flatMap((field) => {
-          const selected = field === "title" ? primary : members.find((item) => clean(item[field]));
-          return selected?.fieldFreshness?.[field]
-            ? [[field, selected.fieldFreshness[field]]]
-            : [];
-        }),
+        ["title", "description", "category", "organizer", "price"].flatMap(
+          (field) => {
+            const selected =
+              field === "title"
+                ? primary
+                : members.find((item) => clean(item[field]));
+            return selected?.fieldFreshness?.[field]
+              ? [[field, selected.fieldFreshness[field]]]
+              : [];
+          },
+        ),
       ),
       sourceParentActivityIds: unique(
         members.flatMap((event) =>

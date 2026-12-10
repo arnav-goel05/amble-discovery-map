@@ -11,7 +11,15 @@ import {
 } from "../activity-scenes/events/event-session-projection.js";
 
 test("cross-day summaries retain confirmed dates while detail pairs the end date and time", () => {
-  const session = { schedule: { kind: "range", start: "2027-08-09T14:00:00+08:00", end: "2027-08-10T16:00:00+08:00", startPrecision: "time", endPrecision: "time" } };
+  const session = {
+    schedule: {
+      kind: "range",
+      start: "2027-08-09T14:00:00+08:00",
+      end: "2027-08-10T16:00:00+08:00",
+      startPrecision: "time",
+      endPrecision: "time",
+    },
+  };
   assert.equal(summarizeSessions([session]), "9 Aug 2027 – 10 Aug 2027");
   assert.equal(sessionDateLabel(session), "9 Aug 2027");
   assert.match(sessionTimeLabel(session), /2:00 PM – 10 Aug 2027, 4:00 PM/);
@@ -84,9 +92,17 @@ test("each venue membership receives its own location and freshness", () => {
   activity.venueGroups[0].freshness = "stale";
   activity.venueGroups[1].freshness = "current";
   const reversed = createSessionProjector()(activity);
-  assert.deepEqual(reversed.groups.map((group) => group.occurrences[0].freshness), ["stale", "current"]);
+  assert.deepEqual(
+    reversed.groups.map((group) => group.occurrences[0].freshness),
+    ["stale", "current"],
+  );
   activity.fieldFreshness.title = "stale";
-  assert.deepEqual(createSessionProjector()(activity).groups.map((group) => group.occurrences[0].freshness), ["stale", "stale"]);
+  assert.deepEqual(
+    createSessionProjector()(activity).groups.map(
+      (group) => group.occurrences[0].freshness,
+    ),
+    ["stale", "stale"],
+  );
 });
 
 test("active December snapshot date-only source label does not create midnight", () => {

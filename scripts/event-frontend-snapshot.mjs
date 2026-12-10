@@ -442,8 +442,10 @@ export function bindApprovedSourceLocations(event, location, aliases) {
           entry.poiId ?? entry.approvedLocationId,
           coordinates(
             entry.locationKind === "area"
-              ? approvedPointLocation({ ...entry, approvalStatus: entry.status })
-                  .coordinates
+              ? approvedPointLocation({
+                  ...entry,
+                  approvalStatus: entry.status,
+                }).coordinates
               : entry.coordinates,
           ),
         ]),
@@ -473,7 +475,9 @@ export function bindApprovedSourceLocations(event, location, aliases) {
     const point = ["fixed_point", "area"].includes(entry.locationKind)
       ? approvedPointLocation({ ...entry, approvalStatus: entry.status })
       : null;
-    const entryCoordinates = coordinates(point?.coordinates ?? entry.coordinates);
+    const entryCoordinates = coordinates(
+      point?.coordinates ?? entry.coordinates,
+    );
     const locationCoordinates = coordinates(location.coordinates);
     if (
       (point?.approvedLocationId ?? entry.poiId) !==

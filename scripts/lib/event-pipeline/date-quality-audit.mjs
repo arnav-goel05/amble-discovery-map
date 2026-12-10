@@ -112,7 +112,11 @@ export function assessEventDateQuality(
   const end = firstParsed(endFields, { endOfDay: true }) ?? start;
   const reasons = [];
   if (record.schedule?.evidenceReasonCode === "ambiguous_date_time_association")
-    addReason(reasons, "ambiguous_date_time_association", "The source lists multiple dates and times without establishing which times belong to each date.");
+    addReason(
+      reasons,
+      "ambiguous_date_time_association",
+      "The source lists multiple dates and times without establishing which times belong to each date.",
+    );
 
   const intentionalFlexibleSchedule =
     ["anytime", "selectable"].includes(record.schedule?.kind) ||

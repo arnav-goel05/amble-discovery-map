@@ -43,9 +43,11 @@ const contradictoryStableIds = (a, b) => {
     const bIds = right.filter((id) => provider(id) === name).map(normalized);
     // An overlap does not prove that extra IDs are aliases: they may be
     // independently scheduled siblings. Only equivalent sets are safe.
-    return bIds.length > 0 &&
+    return (
+      bIds.length > 0 &&
       (aIds.some((id) => !bIds.includes(id)) ||
-        bIds.some((id) => !aIds.includes(id)));
+        bIds.some((id) => !aIds.includes(id)))
+    );
   });
 };
 const aliases = (event) => {
@@ -189,14 +191,25 @@ export function createOccurrenceMatcher(
       // when the entire related same-start, same-venue group is one-to-one;
       // otherwise same-start performances may be different siblings.
       const sameStartVenue = (a, b) => {
-        const left = windows.get(a), right = windows.get(b);
-        return left.start !== null && left.start === right.start &&
-          sameLocation(a, b) && !contradictoryStableIds(a, b);
+        const left = windows.get(a),
+          right = windows.get(b);
+        return (
+          left.start !== null &&
+          left.start === right.start &&
+          sameLocation(a, b) &&
+          !contradictoryStableIds(a, b)
+        );
       };
-      if (prior.schedule?.startPrecision === "time" &&
-          incoming.schedule?.startPrecision === "time" && sameStartVenue(prior, incoming) &&
-          [...relatedPrior].filter((item) => sameStartVenue(item, incoming)).length === 1 &&
-          [...relatedEvents(prior, currentRelations)].filter((item) => sameStartVenue(prior, item)).length === 1)
+      if (
+        prior.schedule?.startPrecision === "time" &&
+        incoming.schedule?.startPrecision === "time" &&
+        sameStartVenue(prior, incoming) &&
+        [...relatedPrior].filter((item) => sameStartVenue(item, incoming))
+          .length === 1 &&
+        [...relatedEvents(prior, currentRelations)].filter((item) =>
+          sameStartVenue(prior, item),
+        ).length === 1
+      )
         add(prior, 25);
       if (
         old.start === null &&

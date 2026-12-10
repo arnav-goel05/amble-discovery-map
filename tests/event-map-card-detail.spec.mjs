@@ -58,9 +58,13 @@ test("map cards show event titles and open scoped results or detail", async ({
   await expect(
     page.getByRole("dialog", { name: "Second Upcoming Event" }),
   ).toBeVisible();
-  await expect(detail.getByRole("button", { name: "Previous event" })).toBeHidden();
+  await expect(
+    detail.getByRole("button", { name: "Previous event" }),
+  ).toBeHidden();
   await page.getByRole("checkbox", { name: "Exhibitions" }).uncheck();
-  await expect(detail.getByRole("button", { name: "Previous event" })).toBeEnabled();
+  await expect(
+    detail.getByRole("button", { name: "Previous event" }),
+  ).toBeEnabled();
   // The selected second event is filtered out while the originally opened
   // first event remains. Never apply the first event's sessions to the second.
   await page.getByRole("checkbox", { name: "Performances" }).check();

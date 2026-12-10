@@ -100,7 +100,9 @@ function eventReferences(event, eventUrl) {
 
 function scheduleTime(schedule, fallbackStart) {
   const effective = effectiveSchedule(schedule);
-  return sessionTimeLabel({ schedule: { ...effective, start: effective.start ?? fallbackStart } });
+  return sessionTimeLabel({
+    schedule: { ...effective, start: effective.start ?? fallbackStart },
+  });
 }
 
 function scheduleDate(schedule) {
@@ -254,7 +256,9 @@ function normalizeEvent(event, landmark, index) {
     price: optionalText(event.price),
     availability: optionalText(event.availability),
     description: optionalText(event.description),
-    artworkUrl: event.artworkUrl?.startsWith?.("https://") ? event.artworkUrl : null,
+    artworkUrl: event.artworkUrl?.startsWith?.("https://")
+      ? event.artworkUrl
+      : null,
     organizer: optionalText(event.organizer),
     freshness: event.freshness ?? "current",
     scheduleFreshness: event.scheduleFreshness ?? event.freshness ?? "current",

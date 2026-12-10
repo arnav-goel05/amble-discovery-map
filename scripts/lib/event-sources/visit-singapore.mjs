@@ -351,7 +351,9 @@ function parseVisitDetail(
   const repaired = {
     ...parsed,
     ...(listingRecord?.sourceId ? { sourceId: listingRecord.sourceId } : {}),
-    ...(listingRecord?.artworkUrl ? { artworkUrl: listingRecord.artworkUrl } : {}),
+    ...(listingRecord?.artworkUrl
+      ? { artworkUrl: listingRecord.artworkUrl }
+      : {}),
     title: useListingTitle ? listingRecord.title : parsed.title,
     dateText: performance?.dateText ?? parsed.dateText,
     timeText: performance?.timeText ?? parsed.timeText,

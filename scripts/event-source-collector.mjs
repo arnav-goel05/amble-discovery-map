@@ -914,9 +914,11 @@ export function mapSisticDetail(detail, listing, detailUrl, listingPage) {
             kind: "selectable",
             finalKnownOccurrence:
               text(detail.end_date) ?? text(listing.end_date),
-            evidenceReasonCode: enumerated.reasonCode === "date_range" || enumerated.reasonCode === "not_enumerated"
-              ? "schedule_dates_not_expanded"
-              : "ambiguous_date_time_association",
+            evidenceReasonCode:
+              enumerated.reasonCode === "date_range" ||
+              enumerated.reasonCode === "not_enumerated"
+                ? "schedule_dates_not_expanded"
+                : "ambiguous_date_time_association",
           },
         },
       ];

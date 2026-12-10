@@ -2080,10 +2080,13 @@ test("event panel renders the complete display contract and only exposes validat
     );
     const directionsLink = { hidden: directions.hidden, href: directions.href };
     const equalActionWidths =
-      Math.abs(link.getBoundingClientRect().width - directions.getBoundingClientRect().width) < 1;
-    const priceBelowVenue = document
-      .querySelector(".landmark-event-panel__venue-summary")
-      ?.nextElementSibling?.textContent;
+      Math.abs(
+        link.getBoundingClientRect().width -
+          directions.getBoundingClientRect().width,
+      ) < 1;
+    const priceBelowVenue = document.querySelector(
+      ".landmark-event-panel__venue-summary",
+    )?.nextElementSibling?.textContent;
     const header = {
       backLabel: document
         .querySelector(".landmark-event-panel__back")
@@ -2324,8 +2327,14 @@ test("event panel exposes canonical source offers and complete sessions from map
     return { mapInitial, mapEvening, filtered, refreshedScope, expanded };
   });
   expect(result.mapInitial.groups).toEqual([
-    { date: "26 Jul 2026", times: [{ label: "12:00 AM – 2:00 AM", selected: "true" }] },
-    { date: "27 Jul 2026", times: [{ label: "6:30 PM – 8:30 PM", selected: "false" }] },
+    {
+      date: "26 Jul 2026",
+      times: [{ label: "12:00 AM – 2:00 AM", selected: "true" }],
+    },
+    {
+      date: "27 Jul 2026",
+      times: [{ label: "6:30 PM – 8:30 PM", selected: "false" }],
+    },
   ]);
   expect(result.mapInitial.state.referenceIds).toEqual(["offer:fever"]);
   expect(result.mapEvening.state.selectedOccurrenceId).toBe("session:evening");
@@ -2845,7 +2854,8 @@ test("calendar distinguishes date-only ranges, untimed dates, and midnight sessi
             kind: "exact",
             start: midnight(day),
             end: midnight(day),
-            displayText: day === "11" ? "11 Dec 2026, 12:00 AM" : `2026-12-${day}`,
+            displayText:
+              day === "11" ? "11 Dec 2026, 12:00 AM" : `2026-12-${day}`,
           },
         })),
       ],
@@ -2861,7 +2871,9 @@ test("calendar distinguishes date-only ranges, untimed dates, and midnight sessi
   await expect(dateGroup).toContainText("9 Dec 2026 – 13 Dec 2026");
   await expect(dateGroup).not.toContainText("12:00 AM");
   await expect(dateGroup.getByRole("button")).toHaveCount(0);
-  await page.getByRole("button", { name: /Thursday, 10 December 2026/ }).click();
+  await page
+    .getByRole("button", { name: /Thursday, 10 December 2026/ })
+    .click();
   await expect(dateGroup).toContainText("Time not listed");
   await expect(dateGroup.getByRole("button")).toHaveCount(0);
   await page.getByRole("button", { name: /Friday, 11 December 2026/ }).click();
@@ -3110,9 +3122,7 @@ test("scene refresh follows the activity selected inside the panel and its match
     const title = document.querySelector(
       ".landmark-event-panel__event-title",
     )?.textContent;
-    const link = document.querySelector(
-      ".landmark-event-panel__link",
-    )?.href;
+    const link = document.querySelector(".landmark-event-panel__link")?.href;
     scene.finalize();
     return { before, intermediate, after, title, link };
   });
@@ -3187,33 +3197,73 @@ test("navigating to another activity starts on its filter-matching session", asy
     });
     document.querySelector('[aria-label="Next event"]').click();
     const selected = panel.snapshot().selectedOccurrenceId;
-    const link = document.querySelector(
-      ".landmark-event-panel__link",
-    )?.href;
+    const link = document.querySelector(".landmark-event-panel__link")?.href;
     panel.destroy();
     return { selected, link };
   });
   expect(result).toEqual({ selected: "b:2", link: "https://example.com/b/2" });
 });
 
-test("session warnings follow the selected session while stale choices remain labelled", async ({ page }) => {
+test("session warnings follow the selected session while stale choices remain labelled", async ({
+  page,
+}) => {
   await page.goto("/test-harness.html");
   const result = await page.evaluate(async () => {
-    const { createLandmarkEventPanel } = await import("/activity-scenes/landmark-event-panel.js");
-    const landmark = { id: "hall", label: "Hall", anchor: { lat: 1.29, lng: 103.85 } };
+    const { createLandmarkEventPanel } =
+      await import("/activity-scenes/landmark-event-panel.js");
+    const landmark = {
+      id: "hall",
+      label: "Hall",
+      anchor: { lat: 1.29, lng: 103.85 },
+    };
     const sessions = ["current", "stale"].map((freshness, index) => ({
       sessionId: `session:${freshness}`,
       freshness,
-      schedule: { kind: "exact", start: `2026-07-${26 + index}T10:00:00+08:00`, end: `2026-07-${26 + index}T11:00:00+08:00` },
+      schedule: {
+        kind: "exact",
+        start: `2026-07-${26 + index}T10:00:00+08:00`,
+        end: `2026-07-${26 + index}T11:00:00+08:00`,
+      },
       venueGroupIds: ["venue:hall"],
     }));
-    const activity = { schemaVersion: "1.0", activityId: "activity:show", title: "Show", freshness: "stale", sessions,
-      venueGroups: [{ venueGroupId: "venue:hall", label: "Hall", publicPlacement: "mapped", mappingStatus: "approved", approvedLocationId: "hall", sessionIds: sessions.map((item) => item.sessionId) }], sourceOffers: [] };
-    const panel = createLandmarkEventPanel({ now: () => Date.parse("2026-07-25T04:00:00Z") });
-    panel.open({ landmark, sourceEvents: [activity], trigger: document.getElementById("map-focus") });
-    const read = () => ({ warning: !!document.querySelector(".landmark-event-panel__freshness"), choices: [...document.querySelectorAll(".landmark-event-panel__date-group button")].map((button) => button.textContent) });
+    const activity = {
+      schemaVersion: "1.0",
+      activityId: "activity:show",
+      title: "Show",
+      freshness: "stale",
+      sessions,
+      venueGroups: [
+        {
+          venueGroupId: "venue:hall",
+          label: "Hall",
+          publicPlacement: "mapped",
+          mappingStatus: "approved",
+          approvedLocationId: "hall",
+          sessionIds: sessions.map((item) => item.sessionId),
+        },
+      ],
+      sourceOffers: [],
+    };
+    const panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-25T04:00:00Z"),
+    });
+    panel.open({
+      landmark,
+      sourceEvents: [activity],
+      trigger: document.getElementById("map-focus"),
+    });
+    const read = () => ({
+      warning: !!document.querySelector(".landmark-event-panel__freshness"),
+      choices: [
+        ...document.querySelectorAll(
+          ".landmark-event-panel__date-group button",
+        ),
+      ].map((button) => button.textContent),
+    });
     const initial = read();
-    document.querySelectorAll(".landmark-event-panel__date-group button")[1].click();
+    document
+      .querySelectorAll(".landmark-event-panel__date-group button")[1]
+      .click();
     const selectedStale = read();
     panel.destroy();
     return { initial, selectedStale };
@@ -3223,21 +3273,68 @@ test("session warnings follow the selected session while stale choices remain la
   expect(result.selectedStale.warning).toBe(true);
 });
 
-test("stale displayed details warn independently of fresh session schedules", async ({ page }) => {
+test("stale displayed details warn independently of fresh session schedules", async ({
+  page,
+}) => {
   await page.goto("/test-harness.html");
   const result = await page.evaluate(async () => {
-    const { createLandmarkEventPanel } = await import("/activity-scenes/landmark-event-panel.js");
-    const landmark = { id: "hall", label: "Hall", anchor: { lat: 1.29, lng: 103.85 } };
-    const sessions = [0, 1].map((index) => ({ sessionId: `session:${index}`, freshness: "current", schedule: { kind: "exact", start: `2026-07-${26 + index}T10:00:00+08:00` }, venueGroupIds: ["venue:hall"] }));
-    const activity = { schemaVersion: "1.0", activityId: "activity:show", title: "Show", description: "Old description", freshness: "stale", fieldFreshness: { title: "current", description: "stale" }, sessions, venueGroups: [{ venueGroupId: "venue:hall", label: "Hall", freshness: "current", publicPlacement: "mapped", mappingStatus: "approved", approvedLocationId: "hall", sessionIds: sessions.map((item) => item.sessionId) }], sourceOffers: [] };
-    const panel = createLandmarkEventPanel({ now: () => Date.parse("2026-07-25T04:00:00Z") });
-    panel.open({ landmark, sourceEvents: [activity], trigger: document.getElementById("map-focus") });
-    const warning = !!document.querySelector(".landmark-event-panel__freshness");
-    const choices = [...document.querySelectorAll(".landmark-event-panel__date-group button")].map((button) => button.textContent);
+    const { createLandmarkEventPanel } =
+      await import("/activity-scenes/landmark-event-panel.js");
+    const landmark = {
+      id: "hall",
+      label: "Hall",
+      anchor: { lat: 1.29, lng: 103.85 },
+    };
+    const sessions = [0, 1].map((index) => ({
+      sessionId: `session:${index}`,
+      freshness: "current",
+      schedule: {
+        kind: "exact",
+        start: `2026-07-${26 + index}T10:00:00+08:00`,
+      },
+      venueGroupIds: ["venue:hall"],
+    }));
+    const activity = {
+      schemaVersion: "1.0",
+      activityId: "activity:show",
+      title: "Show",
+      description: "Old description",
+      freshness: "stale",
+      fieldFreshness: { title: "current", description: "stale" },
+      sessions,
+      venueGroups: [
+        {
+          venueGroupId: "venue:hall",
+          label: "Hall",
+          freshness: "current",
+          publicPlacement: "mapped",
+          mappingStatus: "approved",
+          approvedLocationId: "hall",
+          sessionIds: sessions.map((item) => item.sessionId),
+        },
+      ],
+      sourceOffers: [],
+    };
+    const panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-07-25T04:00:00Z"),
+    });
+    panel.open({
+      landmark,
+      sourceEvents: [activity],
+      trigger: document.getElementById("map-focus"),
+    });
+    const warning = !!document.querySelector(
+      ".landmark-event-panel__freshness",
+    );
+    const choices = [
+      ...document.querySelectorAll(".landmark-event-panel__date-group button"),
+    ].map((button) => button.textContent);
     panel.destroy();
     return { warning, choices };
   });
   expect(result.warning).toBe(true);
   expect(result.choices).toHaveLength(2);
-  expect(result.choices.every((choice) => !choice.includes("May be outdated"))).toBe(true);
+  expect(
+    result.choices.every((choice) => !choice.includes("May be outdated")),
+  ).toBe(true);
 });

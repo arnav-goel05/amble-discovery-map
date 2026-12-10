@@ -1428,31 +1428,85 @@ test("collector preserves cross-year siblings, clock ranges and continuous evide
 });
 
 test("same-start sessions retain distinct ends and invalid clocks are held", () => {
-  const runDir = resolve(tmpdir(), `schedule-siblings-${process.pid}-${Date.now()}`);
+  const runDir = resolve(
+    tmpdir(),
+    `schedule-siblings-${process.pid}-${Date.now()}`,
+  );
   const fixtureRef = "raw/sistic/details/events.json";
-  const collect = (alias, event_date) => mapSisticDetail({
-    alias, title: alias, event_date, venue_name: { name: "The Arts House" },
-    start_date: "2026-12-01T19:00:00+08:00",
-    end_date: "2026-12-02T21:00:00+08:00",
-  }, {}, `https://www.sistic.com.sg/event-details/${alias}`, 1);
-  const valid = collect("siblings", "1 Dec 2026 7pm - 8pm, 7pm - 9pm, 7pm - 8pm & 2 Dec 2026 8pm");
+  const collect = (alias, event_date) =>
+    mapSisticDetail(
+      {
+        alias,
+        title: alias,
+        event_date,
+        venue_name: { name: "The Arts House" },
+        start_date: "2026-12-01T19:00:00+08:00",
+        end_date: "2026-12-02T21:00:00+08:00",
+      },
+      {},
+      `https://www.sistic.com.sg/event-details/${alias}`,
+      1,
+    );
+  const valid = collect(
+    "siblings",
+    "1 Dec 2026 7pm - 8pm, 7pm - 9pm, 7pm - 8pm & 2 Dec 2026 8pm",
+  );
   const invalid = collect("invalid-clock", "1 Dec 2026 25:00 & 2 Dec 2026 8pm");
   assert.equal(valid.performances.length, 3);
   assert.equal(invalid.performances[0].schedule.kind, "selectable");
   mkdirSync(dirname(join(runDir, fixtureRef)), { recursive: true });
-  writeFileSync(join(runDir, fixtureRef), JSON.stringify({ schemaVersion: "1.0", counts: { records: 2 }, records: [valid, invalid] }));
+  writeFileSync(
+    join(runDir, fixtureRef),
+    JSON.stringify({
+      schemaVersion: "1.0",
+      counts: { records: 2 },
+      records: [valid, invalid],
+    }),
+  );
   try {
-    normalizeRun({ runDir, state: { sources: { SISTIC: { status: "success", invalidSourceRecordRefs: [], processedSourceRecordRefs: [0, 1].map((i) => `${fixtureRef}#/records/${i}`) } } }, run: { runId: "siblings", window: singaporeWindow("2026-12-01") } });
-    const events = JSON.parse(readFileSync(join(runDir, "normalized/events.json"), "utf8")).records;
-    const reviews = JSON.parse(readFileSync(join(runDir, "normalized/date-reviews.json"), "utf8")).records;
+    normalizeRun({
+      runDir,
+      state: {
+        sources: {
+          SISTIC: {
+            status: "success",
+            invalidSourceRecordRefs: [],
+            processedSourceRecordRefs: [0, 1].map(
+              (i) => `${fixtureRef}#/records/${i}`,
+            ),
+          },
+        },
+      },
+      run: { runId: "siblings", window: singaporeWindow("2026-12-01") },
+    });
+    const events = JSON.parse(
+      readFileSync(join(runDir, "normalized/events.json"), "utf8"),
+    ).records;
+    const reviews = JSON.parse(
+      readFileSync(join(runDir, "normalized/date-reviews.json"), "utf8"),
+    ).records;
     assert.equal(events.length, 3);
     assert.equal(new Set(events.map((event) => event.occurrenceId)).size, 3);
-    assert.deepEqual(events.slice(0, 2).map((event) => event.schedule.end).sort(), ["2026-12-01T20:00:00+08:00", "2026-12-01T21:00:00+08:00"]);
+    assert.deepEqual(
+      events
+        .slice(0, 2)
+        .map((event) => event.schedule.end)
+        .sort(),
+      ["2026-12-01T20:00:00+08:00", "2026-12-01T21:00:00+08:00"],
+    );
     assert.equal(reviews.length, 1);
-    assert.ok(reviews[0].reasonCodes.includes("ambiguous_date_time_association"));
+    assert.ok(
+      reviews[0].reasonCodes.includes("ambiguous_date_time_association"),
+    );
     const activities = projectEventActivities({ runId: "siblings", events });
-    assert.equal(activities.activities.records.flatMap((activity) => activity.sessions).length, 3);
-  } finally { rmSync(runDir, { recursive: true, force: true }); }
+    assert.equal(
+      activities.activities.records.flatMap((activity) => activity.sessions)
+        .length,
+      3,
+    );
+  } finally {
+    rmSync(runDir, { recursive: true, force: true });
+  }
 });
 
 test("SISTIC shared-month lists and shorthand ranges retain provider schedule evidence", () => {
@@ -1470,7 +1524,10 @@ test("SISTIC shared-month lists and shorthand ranges retain provider schedule ev
       `https://www.sistic.com.sg/event-details/${alias}`,
       1,
     );
-  const listed = collect("1 Dec 2026 7pm, 2 Dec 2026 7pm & 3 Dec 2026 7pm", "list");
+  const listed = collect(
+    "1 Dec 2026 7pm, 2 Dec 2026 7pm & 3 Dec 2026 7pm",
+    "list",
+  );
   assert.deepEqual(
     listed.performances.map((p) => normalizeSchedule(p.schedule, p).start),
     [
@@ -1494,18 +1551,39 @@ test("SISTIC shared-month lists and shorthand ranges retain provider schedule ev
 });
 
 test("SISTIC comma-only dates and ambiguous shared showtimes survive normalization safely", async () => {
-  const { assessEventDateQuality } = await import("../scripts/lib/event-pipeline/date-quality-audit.mjs");
-  const collect = (event_date) => mapSisticDetail({
-    alias: "shared-dates", title: "Shared dates", event_date,
-    start_date: "2026-12-10T19:00:00+08:00",
-    end_date: "2026-12-12T21:00:00+08:00",
-  }, {}, "https://www.sistic.com.sg/event-details/shared-dates", 1);
+  const { assessEventDateQuality } =
+    await import("../scripts/lib/event-pipeline/date-quality-audit.mjs");
+  const collect = (event_date) =>
+    mapSisticDetail(
+      {
+        alias: "shared-dates",
+        title: "Shared dates",
+        event_date,
+        start_date: "2026-12-10T19:00:00+08:00",
+        end_date: "2026-12-12T21:00:00+08:00",
+      },
+      {},
+      "https://www.sistic.com.sg/event-details/shared-dates",
+      1,
+    );
   const listed = collect("10, 11, 12 Dec 2026");
-  const schedules = listed.performances.map((p) => normalizeSchedule(p.schedule, p));
-  assert.deepEqual(schedules.map((s) => s.start.slice(0, 10)), ["2026-12-10", "2026-12-11", "2026-12-12"]);
+  const schedules = listed.performances.map((p) =>
+    normalizeSchedule(p.schedule, p),
+  );
+  assert.deepEqual(
+    schedules.map((s) => s.start.slice(0, 10)),
+    ["2026-12-10", "2026-12-11", "2026-12-12"],
+  );
   assert.ok(schedules.every((s) => s.startPrecision === "date"));
-  for (const wording of ["10, 11, 12 Dec 2026, 7pm", "10 & 11 Dec 2026, 7-8pm", "10 Dec 2026 & 11 Dec 2026, 7pm"]) {
-    assert.equal(parseEnumeratedSchedule(wording).reasonCode, "ambiguous_date_time_association");
+  for (const wording of [
+    "10, 11, 12 Dec 2026, 7pm",
+    "10 & 11 Dec 2026, 7-8pm",
+    "10 Dec 2026 & 11 Dec 2026, 7pm",
+  ]) {
+    assert.equal(
+      parseEnumeratedSchedule(wording).reasonCode,
+      "ambiguous_date_time_association",
+    );
     const collected = collect(wording);
     assert.ok(collected.performances.length >= 2);
     for (const performance of collected.performances) {
@@ -1513,22 +1591,51 @@ test("SISTIC comma-only dates and ambiguous shared showtimes survive normalizati
       assert.equal(schedule.startPrecision, "date");
       assert.equal(schedule.displayText, wording);
       assert.equal(performance.timeText, null);
-      assert.ok(assessEventDateQuality({ schedule }, { asOf: "2026-12-01" }).reasons.some(({ code }) => code === "ambiguous_date_time_association"));
+      assert.ok(
+        assessEventDateQuality(
+          { schedule },
+          { asOf: "2026-12-01" },
+        ).reasons.some(
+          ({ code }) => code === "ambiguous_date_time_association",
+        ),
+      );
     }
   }
   const ambiguous = collect("10 & 11 Dec 2026, 7pm and 9pm");
-  const reviewed = ambiguous.performances.map((p) => normalizeSchedule(p.schedule, p));
-  assert.deepEqual(reviewed.map((s) => s.start.slice(0, 10)), ["2026-12-10", "2026-12-11"]);
+  const reviewed = ambiguous.performances.map((p) =>
+    normalizeSchedule(p.schedule, p),
+  );
+  assert.deepEqual(
+    reviewed.map((s) => s.start.slice(0, 10)),
+    ["2026-12-10", "2026-12-11"],
+  );
   assert.ok(reviewed.every((s) => s.startPrecision === "date"));
-  assert.ok(reviewed.every((schedule) => assessEventDateQuality({ schedule }, { asOf: "2026-12-01" }).reasons.some(({ code }) => code === "ambiguous_date_time_association")));
+  assert.ok(
+    reviewed.every((schedule) =>
+      assessEventDateQuality({ schedule }, { asOf: "2026-12-01" }).reasons.some(
+        ({ code }) => code === "ambiguous_date_time_association",
+      ),
+    ),
+  );
   const clocked = collect("26 Jul 2026, 19:00 & 2 Aug 2026, 20:00");
-  assert.deepEqual(clocked.performances.map((p) => p.startDateTime), ["2026-07-26T19:00:00+08:00", "2026-08-02T20:00:00+08:00"]);
+  assert.deepEqual(
+    clocked.performances.map((p) => p.startDateTime),
+    ["2026-07-26T19:00:00+08:00", "2026-08-02T20:00:00+08:00"],
+  );
   const invalid = collect("32 Dec 2026 & 11 Dec 2026, 7pm");
   assert.equal(invalid.performances.length, 1);
-  const held = normalizeSchedule(invalid.performances[0].schedule, invalid.performances[0]);
+  const held = normalizeSchedule(
+    invalid.performances[0].schedule,
+    invalid.performances[0],
+  );
   assert.equal(held.kind, "selectable");
   assert.equal(held.displayText, "32 Dec 2026 & 11 Dec 2026, 7pm");
-  assert.ok(assessEventDateQuality({ schedule: held }, { asOf: "2026-12-01" }).reasons.some(({ code }) => code === "ambiguous_date_time_association"));
+  assert.ok(
+    assessEventDateQuality(
+      { schedule: held },
+      { asOf: "2026-12-01" },
+    ).reasons.some(({ code }) => code === "ambiguous_date_time_association"),
+  );
 });
 
 test("concrete sibling performances stay exact while ambiguous envelopes stay non-claiming", () => {

@@ -72,12 +72,32 @@ test("phone discovery does not admit unresolved off-map rows", () => {
 });
 test("discovery distinguishes a date-only value from an exact midnight", () => {
   const event = {
-    identity: "activity", landmarkId: "venue", publicPlacement: "mapped",
-    mappingStatus: "approved", anchor: { lng: 103.8, lat: 1.3 },
+    identity: "activity",
+    landmarkId: "venue",
+    publicPlacement: "mapped",
+    mappingStatus: "approved",
+    anchor: { lng: 103.8, lat: 1.3 },
     matchingSessionIds: ["session"],
-    sessions: [{ sessionId: "session", schedule: { kind: "exact", start: "2026-12-10T00:00:00+08:00", startPrecision: "date" } }],
+    sessions: [
+      {
+        sessionId: "session",
+        schedule: {
+          kind: "exact",
+          start: "2026-12-10T00:00:00+08:00",
+          startPrecision: "date",
+        },
+      },
+    ],
   };
   assert.doesNotMatch(discoveryRows([event])[0].schedule, /12:00/);
-  const timed = { ...event, sessions: [{ ...event.sessions[0], schedule: { ...event.sessions[0].schedule, startPrecision: "time" } }] };
+  const timed = {
+    ...event,
+    sessions: [
+      {
+        ...event.sessions[0],
+        schedule: { ...event.sessions[0].schedule, startPrecision: "time" },
+      },
+    ],
+  };
   assert.match(discoveryRows([timed])[0].schedule, /12:00\s*am/i);
 });

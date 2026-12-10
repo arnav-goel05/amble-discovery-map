@@ -108,8 +108,15 @@ test("moving a building event to a point restores its source and defers a shared
     sources: [],
     lifecycleState: "active",
   };
-  const moved = { ...event, id: "moved-event", title: "Moved show", venue: "New point" };
-  write(path.join(runDir, "normalized/events.json"), { records: [event, moved] });
+  const moved = {
+    ...event,
+    id: "moved-event",
+    title: "Moved show",
+    venue: "New point",
+  };
+  write(path.join(runDir, "normalized/events.json"), {
+    records: [event, moved],
+  });
   write(path.join(runDir, "stages/moved/resolve.json"), {
     result: {
       approvedLocationId: "new-point",
@@ -152,7 +159,12 @@ test("moving a building event to a point restores its source and defers a shared
         moved: {
           venue: "New point",
           eventIds: [moved.id],
-          stages: { resolve: { status: "success", outputRef: "stages/moved/resolve.json" } },
+          stages: {
+            resolve: {
+              status: "success",
+              outputRef: "stages/moved/resolve.json",
+            },
+          },
         },
         keep: {
           venue: "Keep",
@@ -198,12 +210,30 @@ test("moving a building event to a point restores its source and defers a shared
     copiedSourceUris: [B],
     deferredSourceUris: [A],
   });
-  const landmarks = JSON.parse(fs.readFileSync(path.join(runDir, "frontend/approved-landmarks.json"))).records;
-  const pois = JSON.parse(fs.readFileSync(path.join(runDir, "frontend/approved-pois.json"))).records;
-  assert.deepEqual(landmarks.find((item) => item.id === "new-point").events.map((item) => item.id), [moved.id]);
+  const landmarks = JSON.parse(
+    fs.readFileSync(path.join(runDir, "frontend/approved-landmarks.json")),
+  ).records;
+  const pois = JSON.parse(
+    fs.readFileSync(path.join(runDir, "frontend/approved-pois.json")),
+  ).records;
+  assert.deepEqual(
+    landmarks
+      .find((item) => item.id === "new-point")
+      .events.map((item) => item.id),
+    [moved.id],
+  );
   assert.ok(!landmarks.some((item) => item.id === "gone"));
-  assert.deepEqual(pois.map((item) => item.id), ["keep"]);
-  assert.equal(fs.readFileSync(path.join(runDir, "frontend/assets/optimized-tiles", B), "utf8"), "disjoint retired raw fixture");
+  assert.deepEqual(
+    pois.map((item) => item.id),
+    ["keep"],
+  );
+  assert.equal(
+    fs.readFileSync(
+      path.join(runDir, "frontend/assets/optimized-tiles", B),
+      "utf8",
+    ),
+    "disjoint retired raw fixture",
+  );
   assert.equal(
     plan.classifications.find((item) => item.poiId === "keep").highlightAction,
     "noop",

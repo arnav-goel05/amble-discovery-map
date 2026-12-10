@@ -45,16 +45,39 @@ test("source binding compares array and object coordinates exactly", () => {
   const objectPin = Array.isArray(pin) ? { lng: pin[0], lat: pin[1] } : pin;
   const arrayPin = [objectPin.lng, objectPin.lat];
   const bind = (entries, locationCoordinates) => {
-    const event = { sourceContributions: [{ fieldValues: { location: { venue: alias.rawVenue } } }] };
-    bindApprovedSourceLocations(event, { approvedLocationId: alias.poiId, coordinates: locationCoordinates }, entries);
+    const event = {
+      sourceContributions: [
+        { fieldValues: { location: { venue: alias.rawVenue } } },
+      ],
+    };
+    bindApprovedSourceLocations(
+      event,
+      { approvedLocationId: alias.poiId, coordinates: locationCoordinates },
+      entries,
+    );
     return event.sourceContributions[0].fieldValues.approvedLocation;
   };
   const arrayAlias = { ...alias, coordinates: arrayPin };
   const objectAlias = { ...alias, coordinates: objectPin };
   assert.ok(bind([arrayAlias, objectAlias], objectPin));
   assert.ok(bind([objectAlias], arrayPin));
-  assert.equal(bind([arrayAlias], [arrayPin[0] + 0.001, arrayPin[1]]), undefined);
-  assert.equal(bind([arrayAlias, { ...objectAlias, coordinates: { ...objectPin, lat: objectPin.lat + 0.001 } }], objectPin), undefined);
+  assert.equal(
+    bind([arrayAlias], [arrayPin[0] + 0.001, arrayPin[1]]),
+    undefined,
+  );
+  assert.equal(
+    bind(
+      [
+        arrayAlias,
+        {
+          ...objectAlias,
+          coordinates: { ...objectPin, lat: objectPin.lat + 0.001 },
+        },
+      ],
+      objectPin,
+    ),
+    undefined,
+  );
   assert.equal(bind([arrayAlias], {}), undefined);
 });
 

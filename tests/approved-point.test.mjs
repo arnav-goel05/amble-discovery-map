@@ -306,7 +306,8 @@ test("point approval requires matching immutable evidence, not just a reference"
     const evidence = {
       status: "approved",
       jurisdiction: "SG",
-      jurisdictionEvidence: "The source identifies this park as being in Singapore.",
+      jurisdictionEvidence:
+        "The source identifies this park as being in Singapore.",
       sourceUrl: "https://example.org/location",
       approvedLocationId: "park",
       locationKind: "fixed_point",
@@ -320,9 +321,19 @@ test("point approval requires matching immutable evidence, not just a reference"
       evidenceSha256: createHash("sha256").update(body).digest("hex"),
     };
     assert.equal(pointApprovalEvidenceValid(record, root), true);
-    assert.equal(pointApprovalEvidenceValid({ ...record, jurisdiction: "MY" }, root), false);
-    const overseas = { ...record, coordinates: [103.76, 1.47], jurisdiction: "MY" };
-    assert.equal(approvedPointLocation({ ...overseas, approvalStatus: "approved" }), null);
+    assert.equal(
+      pointApprovalEvidenceValid({ ...record, jurisdiction: "MY" }, root),
+      false,
+    );
+    const overseas = {
+      ...record,
+      coordinates: [103.76, 1.47],
+      jurisdiction: "MY",
+    };
+    assert.equal(
+      approvedPointLocation({ ...overseas, approvalStatus: "approved" }),
+      null,
+    );
     for (const altered of [
       { ...evidence, jurisdiction: "MY" },
       { ...evidence, jurisdictionEvidence: "" },
@@ -330,7 +341,18 @@ test("point approval requires matching immutable evidence, not just a reference"
     ]) {
       const alteredBody = JSON.stringify(altered);
       fs.writeFileSync(path.join(root, "evidence.json"), alteredBody);
-      assert.equal(pointApprovalEvidenceValid({ ...record, evidenceSha256: createHash("sha256").update(alteredBody).digest("hex") }, root), false);
+      assert.equal(
+        pointApprovalEvidenceValid(
+          {
+            ...record,
+            evidenceSha256: createHash("sha256")
+              .update(alteredBody)
+              .digest("hex"),
+          },
+          root,
+        ),
+        false,
+      );
     }
     fs.writeFileSync(path.join(root, "evidence.json"), body);
     assert.equal(

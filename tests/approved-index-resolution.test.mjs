@@ -152,8 +152,16 @@ test("resolver reuses a room's approved parent but holds mixed postal evidence",
     alias,
     { ...alias, rawVenue: "Conflicting Room" },
     { ...alias, rawVenue: "Wrong Building Room" },
-    { ...alias, rawVenue: "Array Wrong Building", coordinates: [103.8003, 1.3003] },
-    { ...alias, rawVenue: "Array Distant Pin", coordinates: [103.8003, 1.3003] },
+    {
+      ...alias,
+      rawVenue: "Array Wrong Building",
+      coordinates: [103.8003, 1.3003],
+    },
+    {
+      ...alias,
+      rawVenue: "Array Distant Pin",
+      coordinates: [103.8003, 1.3003],
+    },
     { ...alias, rawVenue: "Invalid Coordinate", coordinates: [103.8003, null] },
     {
       ...alias,
@@ -219,9 +227,20 @@ test("resolver reuses a room's approved parent but holds mixed postal evidence",
       records: [
         { eventId: "event-0", postalCodes: ["123456"], units: ["#02-01"] },
         { eventId: "event-1", postalCodes: ["123456", "654321"] },
-        { eventId: "event-2", postalCodes: ["123456"], addressCandidates: ["New Venue, 1 Complex Road, Singapore 123456"] },
-        { eventId: "event-3", postalCodes: ["123456"], addressCandidates: ["New Venue, 1 Complex Road, Singapore 123456"] },
-        { eventId: "event-4", coordinateCandidates: [{ lat: 1.31, lng: 103.81 }] },
+        {
+          eventId: "event-2",
+          postalCodes: ["123456"],
+          addressCandidates: ["New Venue, 1 Complex Road, Singapore 123456"],
+        },
+        {
+          eventId: "event-3",
+          postalCodes: ["123456"],
+          addressCandidates: ["New Venue, 1 Complex Road, Singapore 123456"],
+        },
+        {
+          eventId: "event-4",
+          coordinateCandidates: [{ lat: 1.31, lng: 103.81 }],
+        },
         { eventId: "event-5", postalCodes: ["123456"] },
         { eventId: "event-6", postalCodes: ["123456"] },
         {

@@ -15,7 +15,10 @@ import { optimizeStagedBackgrounds } from "./lib/event-pipeline/optimize-staged-
 import { verifySnapshotGeometry } from "./lib/event-pipeline/verify-snapshot-geometry.mjs";
 
 import { createHash } from "node:crypto";
-import { approvedPointLocation, pointApprovalEvidenceValid } from "./lib/event-pipeline/approved-point.mjs";
+import {
+  approvedPointLocation,
+  pointApprovalEvidenceValid,
+} from "./lib/event-pipeline/approved-point.mjs";
 import {
   pinnedRenderBase,
   previousSnapshotInputProof,
@@ -85,7 +88,10 @@ import {
   statusSummary,
   summarizeEvidenceLevels,
 } from "./lib/event-pipeline/reporting.mjs";
-import { computeVenueEvidenceHash, computePointLocationEvidenceHash } from "./lib/event-pipeline/evidence-hash.mjs";
+import {
+  computeVenueEvidenceHash,
+  computePointLocationEvidenceHash,
+} from "./lib/event-pipeline/evidence-hash.mjs";
 import { isStructuralVenueLabel } from "./lib/event-pipeline/venue-values.mjs";
 import { validateDateReviewArtifact } from "./lib/event-pipeline/date-quality-audit.mjs";
 import {
@@ -2077,10 +2083,14 @@ function validateStageEventIds(stage, expectedEventIds, result) {
 function validateHighlightArtifacts(result, root = ROOT, resolution = null) {
   if (result.stage !== "highlight" || result.status !== "success") return;
   if (["fixed_point", "area"].includes(resolution?.locationKind)) {
-    if (result.result?.geometry !== "not_applicable" ||
-        result.result?.locationKind !== resolution.locationKind ||
-        result.result?.approvedLocationId !== resolution.approvedLocationId ||
-        result.result?.poiTilesetUrl || result.result?.extractionManifestUrl || result.result?.poiId)
+    if (
+      result.result?.geometry !== "not_applicable" ||
+      result.result?.locationKind !== resolution.locationKind ||
+      result.result?.approvedLocationId !== resolution.approvedLocationId ||
+      result.result?.poiTilesetUrl ||
+      result.result?.extractionManifestUrl ||
+      result.result?.poiId
+    )
       fail("Point highlight must explicitly omit building geometry");
     return;
   }
@@ -2415,13 +2425,24 @@ function validateApprovedResolution(result, root = ROOT) {
   if (value.resolutionStatus !== "approved")
     fail("Successful resolve requires resolutionStatus approved");
   if (["fixed_point", "area"].includes(value.locationKind)) {
-    const point = approvedPointLocation({ ...value.approvalRecord, approvalStatus: value.approvalRecord?.status });
-    if (!point || !value.canonicalVenue || value.poiId || value.sourceTiles ||
-        value.gmlId || value.gmlIds?.length ||
-        point.approvedLocationId !== value.approvedLocationId ||
-        point.locationKind !== value.locationKind ||
-        JSON.stringify(point.coordinates) !== JSON.stringify(value.coordinates))
-      fail("Approved point resolution requires matching explicit approval and no building geometry");
+    const point = approvedPointLocation({
+      ...value.approvalRecord,
+      approvalStatus: value.approvalRecord?.status,
+    });
+    if (
+      !point ||
+      !value.canonicalVenue ||
+      value.poiId ||
+      value.sourceTiles ||
+      value.gmlId ||
+      value.gmlIds?.length ||
+      point.approvedLocationId !== value.approvedLocationId ||
+      point.locationKind !== value.locationKind ||
+      JSON.stringify(point.coordinates) !== JSON.stringify(value.coordinates)
+    )
+      fail(
+        "Approved point resolution requires matching explicit approval and no building geometry",
+      );
     return;
   }
   if (
@@ -3745,36 +3766,50 @@ function recordStageValue(options, result, resultPath) {
     const local = readJson(join(runDir, "local-venue-resolution.json"));
     const coverage = pinnedIndexCoverage(runDir, state, local);
     const row = local.results?.find((item) => item.venueId === options.venue);
-    if (result.result.locationKind === "fixed_point" || result.result.locationKind === "area") {
-      if (row?.reasonCode !== "approved_point_revalidated" ||
-          JSON.stringify(row.coverage) !== JSON.stringify(coverage))
+    if (
+      result.result.locationKind === "fixed_point" ||
+      result.result.locationKind === "area"
+    ) {
+      if (
+        row?.reasonCode !== "approved_point_revalidated" ||
+        JSON.stringify(row.coverage) !== JSON.stringify(coverage)
+      )
         fail("Point approval lacks current scoped resolver evidence");
-    } else validateScopedApprovedOutcome({
-      row,
-      coverage,
-      value: result.result,
-      eventIds: venue.eventIds,
-      venueId: options.venue,
-    });
+    } else
+      validateScopedApprovedOutcome({
+        row,
+        coverage,
+        value: result.result,
+        eventIds: venue.eventIds,
+        venueId: options.venue,
+      });
     if (
       row.branchEvidenceHash &&
       row.branchEvidenceHash !== branchEvidenceHash(runDir, venue)
     )
       fail("Approved-only resolver branch evidence changed");
   }
-  if (options.stage === "resolve" && result.status === "success" &&
-      ["fixed_point", "area"].includes(result.result.locationKind)) {
+  if (
+    options.stage === "resolve" &&
+    result.status === "success" &&
+    ["fixed_point", "area"].includes(result.result.locationKind)
+  ) {
     const local = readJson(join(runDir, "local-venue-resolution.json"));
     const row = local.results?.find((item) => item.venueId === options.venue);
     const registryEntry = readJson(aliasRegistryPath()).entries?.find(
-      (entry) => normalizeText(entry.rawVenue) === normalizeText(venue.venue));
-    if (row?.reasonCode !== "approved_point_revalidated" ||
-        JSON.stringify(registryEntry) !== JSON.stringify(row.alias) ||
-        !pointApprovalEvidenceValid(registryEntry, assetRoot()) ||
-        registryEntry.locationEvidenceHash !== pointLocationEvidenceHash(runDir, venue) ||
-        row.branchEvidenceHash !== branchEvidenceHash(runDir, venue) ||
-        JSON.stringify(row.alias) !== JSON.stringify(result.result.approvalRecord) ||
-        JSON.stringify(row.eventIds) !== JSON.stringify(venue.eventIds))
+      (entry) => normalizeText(entry.rawVenue) === normalizeText(venue.venue),
+    );
+    if (
+      row?.reasonCode !== "approved_point_revalidated" ||
+      JSON.stringify(registryEntry) !== JSON.stringify(row.alias) ||
+      !pointApprovalEvidenceValid(registryEntry, assetRoot()) ||
+      registryEntry.locationEvidenceHash !==
+        pointLocationEvidenceHash(runDir, venue) ||
+      row.branchEvidenceHash !== branchEvidenceHash(runDir, venue) ||
+      JSON.stringify(row.alias) !==
+        JSON.stringify(result.result.approvalRecord) ||
+      JSON.stringify(row.eventIds) !== JSON.stringify(venue.eventIds)
+    )
       fail("Point approval does not match current evidence-bound resolver row");
   }
   let coverageContext = null;
@@ -3829,8 +3864,10 @@ function recordStageValue(options, result, resultPath) {
         );
     }
   }
-  const resolvedForHighlight = options.stage === "highlight" && venue.stages.resolve.outputRef
-    ? readJson(join(runDir, venue.stages.resolve.outputRef)).result : null;
+  const resolvedForHighlight =
+    options.stage === "highlight" && venue.stages.resolve.outputRef
+      ? readJson(join(runDir, venue.stages.resolve.outputRef)).result
+      : null;
   validateHighlightArtifacts(result, ROOT, resolvedForHighlight);
   validateResolveRecoveryEvidence(
     runDir,
@@ -3864,8 +3901,11 @@ function recordStageValue(options, result, resultPath) {
   if (options.stage === "resolve")
     venue.evidenceHash =
       result.result?.evidenceHash ?? branchEvidenceHash(runDir, venue);
-  if (options.stage === "resolve" && result.status === "success" &&
-      !["fixed_point", "area"].includes(result.result.locationKind)) {
+  if (
+    options.stage === "resolve" &&
+    result.status === "success" &&
+    !["fixed_point", "area"].includes(result.result.locationKind)
+  ) {
     const registry = readJson(aliasRegistryPath()),
       value = result.result;
     const entry = {
@@ -4418,25 +4458,48 @@ function resolveLocal(options) {
   )) {
     if (
       stateBefore.resolutionPreparation?.indexCoverage &&
-      (!["approved_alias_revalidated", "approved_point_revalidated"].includes(row.reasonCode) ||
+      (!["approved_alias_revalidated", "approved_point_revalidated"].includes(
+        row.reasonCode,
+      ) ||
         JSON.stringify(row.coverage) !==
           JSON.stringify(stateBefore.resolutionPreparation.indexCoverage))
     )
       fail("Approved-only candidate lacks current exact alias revalidation");
     if (row.reasonCode === "approved_point_revalidated") {
-      const point = approvedPointLocation({ ...row.alias, approvalStatus: row.alias.status });
+      const point = approvedPointLocation({
+        ...row.alias,
+        approvalStatus: row.alias.status,
+      });
       if (!point || JSON.stringify(point) !== JSON.stringify(row.point))
         fail("Point approval changed after local resolution");
       const timestamp = new Date().toISOString();
-      const result = { schemaVersion: "1.0", runId: options.run, stage: "resolve",
-        status: "success", startedAt: timestamp, endedAt: timestamp,
-        inputRefs: row.eventIds, outputRefs: [`stages/${row.venueId}/resolve.json`],
-        error: null, nextStep: null, result: { ...point, resolutionStatus: "approved",
-          canonicalVenue: row.alias.canonicalVenue, inputVenue: row.venue,
-          approvalRecord: row.alias, inputEventIds: row.eventIds } };
+      const result = {
+        schemaVersion: "1.0",
+        runId: options.run,
+        stage: "resolve",
+        status: "success",
+        startedAt: timestamp,
+        endedAt: timestamp,
+        inputRefs: row.eventIds,
+        outputRefs: [`stages/${row.venueId}/resolve.json`],
+        error: null,
+        nextStep: null,
+        result: {
+          ...point,
+          resolutionStatus: "approved",
+          canonicalVenue: row.alias.canonicalVenue,
+          inputVenue: row.venue,
+          approvalRecord: row.alias,
+          inputEventIds: row.eventIds,
+        },
+      };
       const resultPath = join(runDir, `resolve-local-${row.venueId}.json`);
       writeJson(resultPath, result);
-      recordStageValue({ run: options.run, venue: row.venueId, stage: "resolve", quiet: true }, result, resultPath);
+      recordStageValue(
+        { run: options.run, venue: row.venueId, stage: "resolve", quiet: true },
+        result,
+        resultPath,
+      );
       accepted += 1;
       continue;
     }
@@ -4626,8 +4689,12 @@ function venueEvidenceInput(runDir, venue) {
     deterministicRecoveryRecords: deterministicRecoveryRecords(runDir),
   };
 }
-function branchEvidenceHash(runDir, venue) { return computeVenueEvidenceHash(venueEvidenceInput(runDir, venue)); }
-function pointLocationEvidenceHash(runDir, venue) { return computePointLocationEvidenceHash(venueEvidenceInput(runDir, venue)); }
+function branchEvidenceHash(runDir, venue) {
+  return computeVenueEvidenceHash(venueEvidenceInput(runDir, venue));
+}
+function pointLocationEvidenceHash(runDir, venue) {
+  return computePointLocationEvidenceHash(venueEvidenceInput(runDir, venue));
+}
 
 function reusableResolutionEntry(
   cache,

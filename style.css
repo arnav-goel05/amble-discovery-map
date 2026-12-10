@@ -4207,7 +4207,8 @@ button {
   padding: 0;
   border-radius: 0;
 }
-.landmark-event-panel__calendar .landmark-event-panel__session[aria-pressed="true"] {
+.landmark-event-panel__calendar
+  .landmark-event-panel__session[aria-pressed="true"] {
   border-color: #087f84;
   background: rgba(8, 127, 132, 0.1);
   color: #076b70;
@@ -4441,6 +4442,7 @@ button {
   font-size: 15px;
 }
 
-.landmark-event-panel__schedule-value--calendar .landmark-event-panel__sessions {
+.landmark-event-panel__schedule-value--calendar
+  .landmark-event-panel__sessions {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr));
 }

@@ -29,9 +29,10 @@ const windows = new WeakMap();
 
 function matchesDateOnlyLabel(label, instant) {
   if (!ISO_INSTANT.test(instant ?? "")) return false;
-  const match = /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), )?(\d{1,2})\s+([A-Za-z]{3,9})(?:\s+[’'`]|\s+)(\d{2}|\d{4})$/.exec(
-    label,
-  );
+  const match =
+    /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), )?(\d{1,2})\s+([A-Za-z]{3,9})(?:\s+[’'`]|\s+)(\d{2}|\d{4})$/.exec(
+      label,
+    );
   const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(label);
   if (!match && !isoDate) return false;
   const months = [
@@ -71,9 +72,8 @@ function matchesDateOnlyLabel(label, instant) {
 export function effectiveSchedule(schedule = {}) {
   if (schedule.startPrecision || schedule.endPrecision) return schedule;
   const label = (schedule.displayText ?? "").trim();
-  const dates = schedule.kind === "range"
-    ? label.split(/\s+(?:[-–—]|to)\s+/)
-    : [label];
+  const dates =
+    schedule.kind === "range" ? label.split(/\s+(?:[-–—]|to)\s+/) : [label];
   const [startLabel, endLabel = startLabel] = dates;
   if (
     dates.length > 2 ||
@@ -158,11 +158,21 @@ export function sessionDateLabel(session) {
       "Date to be confirmed"
     );
   const first = dateFormatter.format(value.start);
-  const last = value.explicitEnd && value.end >= value.start
-    ? dateFormatter.format(value.end)
-    : first;
-  if (first !== last && schedule.startPrecision !== "date" && schedule.endPrecision !== "date") return first;
-  if (first !== last && schedule.startPrecision === "date" && schedule.endPrecision === "time")
+  const last =
+    value.explicitEnd && value.end >= value.start
+      ? dateFormatter.format(value.end)
+      : first;
+  if (
+    first !== last &&
+    schedule.startPrecision !== "date" &&
+    schedule.endPrecision !== "date"
+  )
+    return first;
+  if (
+    first !== last &&
+    schedule.startPrecision === "date" &&
+    schedule.endPrecision === "time"
+  )
     return `${first} – ${last}, ${timeFormatter.format(value.end)}`;
   return first === last ? first : `${first} – ${last}`;
 }
@@ -172,14 +182,25 @@ export function sessionTimeLabel(session) {
   const schedule = effectiveSchedule(session?.schedule);
   if (!Number.isFinite(value.start)) return null;
   if (schedule.startPrecision === "date") {
-    if (schedule.endPrecision === "time" && value.explicitEnd && value.end >= value.start && dateFormatter.format(value.start) === dateFormatter.format(value.end))
+    if (
+      schedule.endPrecision === "time" &&
+      value.explicitEnd &&
+      value.end >= value.start &&
+      dateFormatter.format(value.start) === dateFormatter.format(value.end)
+    )
       return `Ends at ${timeFormatter.format(value.end)}`;
     return null;
   }
   const start = timeFormatter.format(value.start);
-  if (!value.explicitEnd || value.end <= value.start || schedule.endPrecision === "date") return start;
+  if (
+    !value.explicitEnd ||
+    value.end <= value.start ||
+    schedule.endPrecision === "date"
+  )
+    return start;
   const endDate = dateFormatter.format(value.end);
-  const prefix = dateFormatter.format(value.start) === endDate ? "" : `${endDate}, `;
+  const prefix =
+    dateFormatter.format(value.start) === endDate ? "" : `${endDate}, `;
   return `${start} – ${prefix}${timeFormatter.format(value.end)}`;
 }
 
@@ -188,7 +209,11 @@ export function summarizeSessions(sessions) {
   if (sessions.length === 1) {
     const session = sessions[0];
     const value = sessionWindow(session);
-    if (Number.isFinite(value.start) && value.explicitEnd && value.end >= value.start) {
+    if (
+      Number.isFinite(value.start) &&
+      value.explicitEnd &&
+      value.end >= value.start
+    ) {
       const first = dateFormatter.format(value.start);
       const last = dateFormatter.format(value.end);
       if (first !== last) return `${first} – ${last}`;
@@ -207,7 +232,10 @@ export function summarizeSessions(sessions) {
       known = false;
     else {
       first = Math.min(first, value.start);
-      last = Math.max(last, value.explicitEnd && value.end >= value.start ? value.end : value.start);
+      last = Math.max(
+        last,
+        value.explicitEnd && value.end >= value.start ? value.end : value.start,
+      );
     }
   }
   const count = `${sessions.length} ${known ? "upcoming " : ""}sessions`;

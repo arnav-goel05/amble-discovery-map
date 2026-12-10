@@ -21,9 +21,12 @@ const activityEvent = (activity, venueGroup, landmark) => ({
   id: activity.activityId,
   activityId: activity.activityId,
   freshness: (activity.sessions ?? []).some(
-    (session) => venueGroup?.sessionIds.includes(session.sessionId) &&
+    (session) =>
+      venueGroup?.sessionIds.includes(session.sessionId) &&
       selectedEventFreshness(activity, session, venueGroup) === "stale",
-  ) ? "stale" : "current",
+  )
+    ? "stale"
+    : "current",
   venue: venueGroup?.label ?? landmark?.label ?? "Location TBA",
   address: venueGroup?.address ?? null,
   coordinates: venueGroup?.coordinates ?? landmark?.anchor ?? null,
@@ -285,10 +288,10 @@ export function addEsplanadePerformanceScene(
       const panel = eventPanel.snapshot();
       const replacement = panel.detailOpen
         ? lastRows.find(
-          (row) =>
-            row.landmarkId === document.body.dataset.eventPanelLandmark &&
-            (row.activityId ?? row.eventId) === panel.selectedActivityId,
-        )
+            (row) =>
+              row.landmarkId === document.body.dataset.eventPanelLandmark &&
+              (row.activityId ?? row.eventId) === panel.selectedActivityId,
+          )
         : lastRows.find(({ id }) => id === selectedRow.id);
       if (!replacement) eventPanel.close({ restoreFocus: false });
       else if (panel.detailOpen) {

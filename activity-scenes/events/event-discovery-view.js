@@ -53,8 +53,16 @@ function paintRow(entry, row) {
   const artworkUrl = row.sourceEvent?.artworkUrl ?? row.artworkUrl;
   const previousArtworkUrl =
     entry.row?.sourceEvent?.artworkUrl ?? entry.row?.artworkUrl;
-  if (!entry.row || entry.row.category !== row.category || previousArtworkUrl !== artworkUrl)
-    renderEventArtwork(entry.art, { category: row.category, artworkUrl, lazy: true });
+  if (
+    !entry.row ||
+    entry.row.category !== row.category ||
+    previousArtworkUrl !== artworkUrl
+  )
+    renderEventArtwork(entry.art, {
+      category: row.category,
+      artworkUrl,
+      lazy: true,
+    });
   if (entry.row?.title !== row.title) entry.title.textContent = row.title;
   if (entry.row?.schedule !== row.schedule || !entry.row)
     entry.schedule.textContent = row.schedule || "Schedule unavailable";
@@ -262,10 +270,14 @@ export function createEventDiscoveryView({
       const selected = row.id === selectedRowId;
       if (selected) button.setAttribute("aria-current", "true");
       else button.removeAttribute("aria-current");
-      const venueMatch = Boolean(selectedVenueId && row.landmarkId === selectedVenueId);
+      const venueMatch = Boolean(
+        selectedVenueId && row.landmarkId === selectedVenueId,
+      );
       button.classList.toggle("is-venue-match", venueMatch);
       venueLine.hidden =
-        venueMatch && row.venue === selectedVenueLabel && row.locationKind !== "area";
+        venueMatch &&
+        row.venue === selectedVenueLabel &&
+        row.locationKind !== "area";
     }
   }
 

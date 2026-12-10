@@ -136,16 +136,62 @@ const canonicalActivity = {
 
 test("canonical detail displays only verified time ranges in Singapore time", () => {
   const cases = [
-    [{ start: "2026-07-26T06:00:00Z", end: "2026-07-26T08:00:00Z", startPrecision: "time", endPrecision: "time" }, "2:00 PM – 4:00 PM"],
-    [{ start: "2026-07-26T06:00:00Z", end: "2026-07-26T15:59:59Z", startPrecision: "time", endInferred: true }, "2:00 PM"],
-    [{ start: "2026-07-26T06:00:00Z", end: "2026-07-27T00:00:00+08:00", startPrecision: "time", endPrecision: "date" }, "2:00 PM"],
-    [{ start: "2026-07-26T00:00:00+08:00", end: "2026-07-26T23:59:59+08:00", startPrecision: "date", endPrecision: "date" }, null],
-    [{ start: "2026-07-26T00:00:00+08:00", end: "2026-07-26T02:00:00+08:00", startPrecision: "time", endPrecision: "time" }, "12:00 AM – 2:00 AM"],
+    [
+      {
+        start: "2026-07-26T06:00:00Z",
+        end: "2026-07-26T08:00:00Z",
+        startPrecision: "time",
+        endPrecision: "time",
+      },
+      "2:00 PM – 4:00 PM",
+    ],
+    [
+      {
+        start: "2026-07-26T06:00:00Z",
+        end: "2026-07-26T15:59:59Z",
+        startPrecision: "time",
+        endInferred: true,
+      },
+      "2:00 PM",
+    ],
+    [
+      {
+        start: "2026-07-26T06:00:00Z",
+        end: "2026-07-27T00:00:00+08:00",
+        startPrecision: "time",
+        endPrecision: "date",
+      },
+      "2:00 PM",
+    ],
+    [
+      {
+        start: "2026-07-26T00:00:00+08:00",
+        end: "2026-07-26T23:59:59+08:00",
+        startPrecision: "date",
+        endPrecision: "date",
+      },
+      null,
+    ],
+    [
+      {
+        start: "2026-07-26T00:00:00+08:00",
+        end: "2026-07-26T02:00:00+08:00",
+        startPrecision: "time",
+        endPrecision: "time",
+      },
+      "12:00 AM – 2:00 AM",
+    ],
   ];
   for (const [schedule, expected] of cases) {
     const activity = structuredClone(canonicalActivity);
-    activity.sessions = [{ ...activity.sessions[0], schedule: { kind: "exact", ...schedule } }];
-    const [detail] = projectEventDetails({ landmark, sourceEvents: [activity], activity });
+    activity.sessions = [
+      { ...activity.sessions[0], schedule: { kind: "exact", ...schedule } },
+    ];
+    const [detail] = projectEventDetails({
+      landmark,
+      sourceEvents: [activity],
+      activity,
+    });
     assert.equal(detail.occurrences[0].time, expected);
   }
 });
@@ -685,13 +731,24 @@ test("selected session combines shared and venue freshness without marking fresh
   const activity = structuredClone(canonicalActivity);
   activity.freshness = "stale";
   activity.fieldFreshness = { title: "current", description: "current" };
-  activity.sessions.forEach((session) => { session.freshness = "current"; });
+  activity.sessions.forEach((session) => {
+    session.freshness = "current";
+  });
   activity.venueGroups[0].freshness = "stale";
   activity.venueGroups[1].freshness = "current";
   let [details] = projectEventDetails({ landmark, sourceEvents: [activity] });
-  assert.deepEqual(details.occurrences.map((item) => item.freshness), ["stale", "current"]);
-  assert.deepEqual(details.occurrences.map((item) => item.scheduleFreshness), ["current", "current"]);
+  assert.deepEqual(
+    details.occurrences.map((item) => item.freshness),
+    ["stale", "current"],
+  );
+  assert.deepEqual(
+    details.occurrences.map((item) => item.scheduleFreshness),
+    ["current", "current"],
+  );
   activity.fieldFreshness.description = "stale";
   [details] = projectEventDetails({ landmark, sourceEvents: [activity] });
-  assert.deepEqual(details.occurrences.map((item) => item.freshness), ["stale", "stale"]);
+  assert.deepEqual(
+    details.occurrences.map((item) => item.freshness),
+    ["stale", "stale"],
+  );
 });

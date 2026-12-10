@@ -48,7 +48,8 @@ export function evaluateCommitEligibility(
     !enabledSources.length ||
     (enabledSources.some(
       ([, source]) =>
-        source.operatingMode !== "pilot" && !["success", "retained"].includes(source.status),
+        source.operatingMode !== "pilot" &&
+        !["success", "retained"].includes(source.status),
     ) &&
       !sourceReconciliationAccounted)
   )

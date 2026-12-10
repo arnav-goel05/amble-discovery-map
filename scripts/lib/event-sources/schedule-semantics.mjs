@@ -194,8 +194,13 @@ export function parseEnumeratedSchedule(displayText) {
     return { performances: [], reasonCode: "date_range" };
   const years = text.match(/\b20\d{2}\b/g) ?? [];
   const enumerationEvidence =
-    text.includes("&") || /\band\b/i.test(text) || years.length >= 2 ||
-    new RegExp(`\\b\\d{1,2}\\s*,\\s*\\d{1,2}(?:\\s*,\\s*\\d{1,2})*\\s+(?:${MONTH_PATTERN})\\s+\\d{4}\\b`, "i").test(text);
+    text.includes("&") ||
+    /\band\b/i.test(text) ||
+    years.length >= 2 ||
+    new RegExp(
+      `\\b\\d{1,2}\\s*,\\s*\\d{1,2}(?:\\s*,\\s*\\d{1,2})*\\s+(?:${MONTH_PATTERN})\\s+\\d{4}\\b`,
+      "i",
+    ).test(text);
   if (!text || !enumerationEvidence)
     return { performances: [], reasonCode: "not_enumerated" };
 
@@ -241,10 +246,17 @@ export function parseEnumeratedSchedule(displayText) {
   // A clock-shaped token that cannot be interpreted must not silently turn
   // into a date-only session (or leave another clock in its range intact).
   const clockCandidates = /\b\d+(?:(?::|\.)\d+)?\s*(?:am|pm)\b|\b\d+:\d+\b/gi;
-  if (clauses.some((clause) =>
-    [...clause.matchAll(clockCandidates)].some(([token]) =>
-      !/^(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})$/i.test(token) || !parseClock(token)),
-  )) return { performances: [], reasonCode: "enumeration_invalid_time" };
+  if (
+    clauses.some((clause) =>
+      [...clause.matchAll(clockCandidates)].some(
+        ([token]) =>
+          !/^(?:\d{1,2}(?:(?::|\.)\d{2})?\s*(?:am|pm)|\d{1,2}:\d{2})$/i.test(
+            token,
+          ) || !parseClock(token),
+      ),
+    )
+  )
+    return { performances: [], reasonCode: "enumeration_invalid_time" };
   const readTimes = (clause) => {
     const safe = clause.replace(ambiguousRange, (value) =>
       " ".repeat(value.length),
@@ -274,9 +286,11 @@ export function parseEnumeratedSchedule(displayText) {
       return [null];
     const date = `${item.year}-${pad(item.month)}-${pad(item.day)}`;
     const needsReview = ambiguousSharedTimes || hasAmbiguousRange[index];
-    const entries = needsReview ? [{ start: null, end: null }] : times[index].length
-      ? times[index]
-      : [{ start: null, end: null }];
+    const entries = needsReview
+      ? [{ start: null, end: null }]
+      : times[index].length
+        ? times[index]
+        : [{ start: null, end: null }];
     return entries.map(({ start, end }) => {
       let endDate = date;
       if (end && end < start) {
@@ -294,7 +308,9 @@ export function parseEnumeratedSchedule(displayText) {
           kind: "exact",
           startPrecision: start ? "time" : "date",
           displayText: needsReview ? text : item.raw,
-          evidenceReasonCode: needsReview ? "ambiguous_date_time_association" : "enumerated_dates_parsed",
+          evidenceReasonCode: needsReview
+            ? "ambiguous_date_time_association"
+            : "enumerated_dates_parsed",
         },
       };
     });
@@ -302,10 +318,24 @@ export function parseEnumeratedSchedule(displayText) {
   if (performances.some((item) => item == null))
     return { performances: [], reasonCode: "enumeration_invalid_date" };
   const unique = [
-    ...new Map(performances.map((item) => [JSON.stringify([item.startDateTime, item.endDateTime]), item])).values(),
+    ...new Map(
+      performances.map((item) => [
+        JSON.stringify([item.startDateTime, item.endDateTime]),
+        item,
+      ]),
+    ).values(),
   ];
   return unique.length >= 2
-    ? { performances: unique, reasonCode: unique.some((item) => item.schedule.evidenceReasonCode === "ambiguous_date_time_association") ? "ambiguous_date_time_association" : "enumerated_dates_parsed" }
+    ? {
+        performances: unique,
+        reasonCode: unique.some(
+          (item) =>
+            item.schedule.evidenceReasonCode ===
+            "ambiguous_date_time_association",
+        )
+          ? "ambiguous_date_time_association"
+          : "enumerated_dates_parsed",
+      }
     : { performances: [], reasonCode: "enumeration_not_distinct" };
 }
 

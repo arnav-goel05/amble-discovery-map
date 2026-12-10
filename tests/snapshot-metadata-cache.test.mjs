@@ -202,11 +202,16 @@ test("pointer changes select the new verified snapshot and bounded LRU eviction 
   );
 });
 
-
 test("explicitly outdated manifests stay stale before their deadline, including cache hits", (t) => {
-  const f = fixture(t, { freshness: "potentially_outdated", staleAfter: "2099-01-01T00:00:00.000Z" });
+  const f = fixture(t, {
+    freshness: "potentially_outdated",
+    staleAfter: "2099-01-01T00:00:00.000Z",
+  });
   for (let i = 0; i < 2; i++) {
-    const active = loadApprovedSnapshot({ root: f.root, now: new Date("2026-07-15T00:00:00.000Z") });
+    const active = loadApprovedSnapshot({
+      root: f.root,
+      now: new Date("2026-07-15T00:00:00.000Z"),
+    });
     assert.equal(active.stale, true);
     assert.match(active.warning, /potentially outdated/);
   }

@@ -13,15 +13,24 @@ test.afterAll(() => {
   for (const fn of cleanup) fn();
 });
 
-test("public multi-venue freshness stays scoped to the selected venue", async ({ page }) => {
+test("public multi-venue freshness stays scoped to the selected venue", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.setFixedTime(new Date("2026-12-15T04:00:00Z"));
   const mixed = structuredClone(snapshot);
-  const activity = mixed.activities.find((item) => item.title === "Event fixed");
-  const second = structuredClone(mixed.activities.find((item) => item.title === "Event area").venueGroups[0]);
+  const activity = mixed.activities.find(
+    (item) => item.title === "Event fixed",
+  );
+  const second = structuredClone(
+    mixed.activities.find((item) => item.title === "Event area").venueGroups[0],
+  );
   const session = activity.sessions[0];
   session.freshness = "current";
-  session.venueGroupIds = [activity.venueGroups[0].venueGroupId, second.venueGroupId];
+  session.venueGroupIds = [
+    activity.venueGroups[0].venueGroupId,
+    second.venueGroupId,
+  ];
   second.activityId = activity.activityId;
   second.sessionIds = [session.sessionId];
   activity.venueGroups[0].label = "Current test venue";
@@ -31,10 +40,16 @@ test("public multi-venue freshness stays scoped to the selected venue", async ({
   activity.venueGroups.push(second);
   activity.freshness = "stale";
   activity.fieldFreshness = { location: "stale", title: "current" };
-  mixed.activities = publicCatalogue.projectPublicActivityCatalogue({ records: [activity] }).records;
-  await page.addInitScript((value) => { globalThis.__EVENT_PIPELINE_SNAPSHOT__ = value; }, mixed);
+  mixed.activities = publicCatalogue.projectPublicActivityCatalogue({
+    records: [activity],
+  }).records;
+  await page.addInitScript((value) => {
+    globalThis.__EVENT_PIPELINE_SNAPSHOT__ = value;
+  }, mixed);
   await page.goto("/#17/1.3203/103.8203/0/0");
-  const rows = page.locator(".event-discovery__row", { hasText: "Event fixed" });
+  const rows = page.locator(".event-discovery__row", {
+    hasText: "Event fixed",
+  });
   await expect(rows).toHaveCount(2);
   const currentRow = rows.filter({ hasText: "Current test venue" });
   const staleRow = rows.filter({ hasText: "Stale test venue" });
@@ -43,14 +58,28 @@ test("public multi-venue freshness stays scoped to the selected venue", async ({
   await expect(currentRow.locator(".event-discovery__freshness")).toBeHidden();
   await expect(staleRow).toContainText("May be outdated");
   const results = await page.evaluate(async (input) => {
-    const { createSessionProjector } = await import("/activity-scenes/events/event-session-projection.js");
-    const { projectEventDetails } = await import("/activity-scenes/event-detail-projection.js");
+    const { createSessionProjector } =
+      await import("/activity-scenes/events/event-session-projection.js");
+    const { projectEventDetails } =
+      await import("/activity-scenes/event-detail-projection.js");
     const check = (staleIndex, titleStale) => {
       const item = structuredClone(input);
-      item.venueGroups.forEach((group, index) => { group.freshness = index === staleIndex ? "stale" : "current"; });
+      item.venueGroups.forEach((group, index) => {
+        group.freshness = index === staleIndex ? "stale" : "current";
+      });
       item.fieldFreshness.title = titleStale ? "stale" : "current";
-      const grouped = createSessionProjector()(item).groups.map((group) => group.occurrences[0].freshness);
-      const details = item.venueGroups.map((group) => projectEventDetails({ landmark: { id: group.approvedLocationId, label: group.label }, sourceEvents: [item], preferredVenueGroupId: group.venueGroupId, now: Date.parse("2026-12-15T04:00:00Z") })[0]?.freshness);
+      const grouped = createSessionProjector()(item).groups.map(
+        (group) => group.occurrences[0].freshness,
+      );
+      const details = item.venueGroups.map(
+        (group) =>
+          projectEventDetails({
+            landmark: { id: group.approvedLocationId, label: group.label },
+            sourceEvents: [item],
+            preferredVenueGroupId: group.venueGroupId,
+            now: Date.parse("2026-12-15T04:00:00Z"),
+          })[0]?.freshness,
+      );
       return { grouped, details };
     };
     return [check(1, false), check(0, false), check(1, true)];
@@ -217,8 +246,12 @@ test("desktop immutable snapshot markers activate and follow discovery filters",
   await expect(point).not.toHaveClass(/is-hidden/);
   await expect(area).toHaveClass(/is-hidden/);
   await search.fill("");
-  const pointControl = page.getByRole("button", { name: "View 1 matching event at fixed" });
-  const areaControl = page.getByRole("button", { name: "View 1 matching event at area" });
+  const pointControl = page.getByRole("button", {
+    name: "View 1 matching event at fixed",
+  });
+  const areaControl = page.getByRole("button", {
+    name: "View 1 matching event at area",
+  });
   await pointControl.click();
   await expect(
     page.locator(".event-discovery__row", { hasText: "Event fixed" }),

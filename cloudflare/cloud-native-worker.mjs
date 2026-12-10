@@ -104,8 +104,7 @@ function createVoiceRelay(env) {
   });
 }
 const SECURITY_HEADERS = {
-  "content-security-policy":
-    `default-src 'self'; img-src 'self' data: https://*.basemaps.cartocdn.com ${eventArtwork.artworkOrigins}; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://*.basemaps.cartocdn.com https://demotiles.maplibre.org; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
+  "content-security-policy": `default-src 'self'; img-src 'self' data: https://*.basemaps.cartocdn.com ${eventArtwork.artworkOrigins}; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https://*.basemaps.cartocdn.com https://demotiles.maplibre.org; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
   "cross-origin-resource-policy": "same-origin",
   "permissions-policy": "camera=(), microphone=(self), geolocation=(self)",
   "referrer-policy": "strict-origin-when-cross-origin",

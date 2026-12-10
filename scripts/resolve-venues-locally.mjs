@@ -11,9 +11,15 @@ import {
   preferPristineOneMapRows,
   selectAddressNamedBuilding,
 } from "./lib/venue-resolution-evidence.mjs";
-import { approvedPointLocation, pointApprovalEvidenceValid } from "./lib/event-pipeline/approved-point.mjs";
+import {
+  approvedPointLocation,
+  pointApprovalEvidenceValid,
+} from "./lib/event-pipeline/approved-point.mjs";
 import { preferAuthoritativeRecovery } from "./lib/location-evidence.mjs";
-import { computeVenueEvidenceHash, computePointLocationEvidenceHash } from "./lib/event-pipeline/evidence-hash.mjs";
+import {
+  computeVenueEvidenceHash,
+  computePointLocationEvidenceHash,
+} from "./lib/event-pipeline/evidence-hash.mjs";
 import { revalidateAdminApprovedCandidate } from "./lib/admin-approved-resolution.mjs";
 import {
   approvedAliasBuilding,
@@ -436,7 +442,9 @@ function venueEvidenceInput(branch) {
     deterministicRecoveryRecords,
   };
 }
-function venueBranchEvidenceHash(branch) { return computeVenueEvidenceHash(venueEvidenceInput(branch)); }
+function venueBranchEvidenceHash(branch) {
+  return computeVenueEvidenceHash(venueEvidenceInput(branch));
+}
 
 const results = [];
 for (const [venueId, branch] of Object.entries(state.venues)) {
@@ -498,38 +506,54 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
     /\b\d{6}\b/,
   )?.[0];
   const branchHash = venueBranchEvidenceHash(branch);
-  const point = alias?.status === "approved" && alias.locationEvidenceHash === computePointLocationEvidenceHash(venueEvidenceInput(branch)) &&
+  const point =
+    alias?.status === "approved" &&
+    alias.locationEvidenceHash ===
+      computePointLocationEvidenceHash(venueEvidenceInput(branch)) &&
     pointApprovalEvidenceValid(alias, assetRoot)
-    ? approvedPointLocation({ ...alias, approvalStatus: alias.status }) : null;
+      ? approvedPointLocation({ ...alias, approvalStatus: alias.status })
+      : null;
   // Fixed-point coordinates use GeoJSON order [longitude, latitude]; building
   // aliases use {lat, lng}. Area approvals use their validated interior point.
   const rawCoordinates = point?.coordinates ?? alias?.coordinates;
   const aliasCoordinates = Array.isArray(rawCoordinates)
     ? { lat: rawCoordinates[1], lng: rawCoordinates[0] }
     : rawCoordinates;
-  const validAliasCoordinates = Number.isFinite(aliasCoordinates?.lat) &&
+  const validAliasCoordinates =
+    Number.isFinite(aliasCoordinates?.lat) &&
     Number.isFinite(aliasCoordinates?.lng) &&
-    aliasCoordinates.lat >= 1.13 && aliasCoordinates.lat <= 1.49 &&
-    aliasCoordinates.lng >= 103.55 && aliasCoordinates.lng <= 104.15;
+    aliasCoordinates.lat >= 1.13 &&
+    aliasCoordinates.lat <= 1.49 &&
+    aliasCoordinates.lng >= 103.55 &&
+    aliasCoordinates.lng <= 104.15;
   // A named nearby building is positive competing evidence even where a
   // complex shares one postal code and its buildings are close together.
   // Generic street addresses or ambiguous names cannot identify a conflict.
   const nearbyAliasBuildings = validAliasCoordinates
-    ? buildingsNear({ latitude: aliasCoordinates.lat, longitude: aliasCoordinates.lng })
+    ? buildingsNear({
+        latitude: aliasCoordinates.lat,
+        longitude: aliasCoordinates.lng,
+      })
     : [];
   const namedCurrentBuilding = selectAddressNamedBuilding(
     locationEvidence.addressCandidates,
     nearbyAliasBuildings,
   );
-  const approvedIds = new Set(alias?.gmlIds?.length ? alias.gmlIds : [alias?.gmlId].filter(Boolean));
-  const namedBuildingConflict = namedCurrentBuilding?.gmlIds?.length &&
-    approvedIds.size && namedCurrentBuilding.gmlIds.every((id) => !approvedIds.has(id));
+  const approvedIds = new Set(
+    alias?.gmlIds?.length ? alias.gmlIds : [alias?.gmlId].filter(Boolean),
+  );
+  const namedBuildingConflict =
+    namedCurrentBuilding?.gmlIds?.length &&
+    approvedIds.size &&
+    namedCurrentBuilding.gmlIds.every((id) => !approvedIds.has(id));
   const conflictingAliasEvidence = Boolean(
     alias &&
-    (!validAliasCoordinates || namedBuildingConflict || (approvedPostal &&
-      locationEvidence.postalCodes.some(
-        (postal) => postal !== approvedPostal,
-      )) ||
+    (!validAliasCoordinates ||
+      namedBuildingConflict ||
+      (approvedPostal &&
+        locationEvidence.postalCodes.some(
+          (postal) => postal !== approvedPostal,
+        )) ||
       (locationEvidence.coordinateCandidates.length &&
         validAliasCoordinates &&
         locationEvidence.coordinateCandidates.some(
@@ -545,11 +569,18 @@ for (const [venueId, branch] of Object.entries(state.venues)) {
   // Point approvals are specific to the exact current branch evidence. A name
   // match alone must not transfer approval to changed or competing evidence.
   if (point && !conflictingAliasEvidence) {
-    results.push({ venueId, venue: branch.venue, eventIds: branch.eventIds,
-      status: "candidate_matched", reasonCode: "approved_point_revalidated",
-      reason: "Approved point matches current branch evidence", alias,
-      point, branchEvidenceHash: branchHash,
-      ...(indexCoverage ? { coverage: indexCoverage } : {}) });
+    results.push({
+      venueId,
+      venue: branch.venue,
+      eventIds: branch.eventIds,
+      status: "candidate_matched",
+      reasonCode: "approved_point_revalidated",
+      reason: "Approved point matches current branch evidence",
+      alias,
+      point,
+      branchEvidenceHash: branchHash,
+      ...(indexCoverage ? { coverage: indexCoverage } : {}),
+    });
     continue;
   }
   if (indexCoverage) {
