@@ -1,7 +1,5 @@
 import "./style.css";
 
-import { AmbientLight, DirectionalLight, LightingEffect } from "@deck.gl/core";
-import * as maplibregl from "maplibre-gl";
 import { installMapErrorReporting } from "./activity-scenes/map-error-reporting.js";
 import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { addEsplanadePerformanceScene } from "./activity-scenes/esplanade-performance";
@@ -10,7 +8,6 @@ import { addPlanBuilder } from "./activity-scenes/plan-builder";
 import { PLAN_UI_ENABLED } from "./activity-scenes/plan-feature.js";
 import { resetSavedMapView } from "./activity-scenes/map-initial-state";
 import { dismissOpenOverlaysFromMapClick } from "./activity-scenes/overlay-coordinator";
-import { createBuildingHighlightLayerManager } from "./map-layers/building-highlight-layers";
 import { loadPublicSnapshot } from "./activity-scenes/shared/api-client.js";
 import { withRequestDeadline } from "./activity-scenes/shared/request-deadline.js";
 import { createSnapshotStatus } from "./activity-scenes/snapshot-status.js";
@@ -18,8 +15,10 @@ import { attachMapNotice } from "./activity-scenes/shared/map-notice-stack.js";
 import { createExperienceIntro } from "./activity-scenes/experience-intro.js";
 import {
   createMapWithStartupErrors,
+  mapStartupFailureCode,
   showMapStartupFailure,
 } from "./activity-scenes/map-startup-error.js";
+import { createEventDiscoveryView } from "./activity-scenes/events/event-discovery-view.js";
 import { createFeatureTour } from "./activity-scenes/feature-tour.js";
 import { createAssistantController } from "./activity-scenes/assistant/assistant-controller.js";
 import { resolveVoiceUiEnabled } from "./activity-scenes/assistant/voice-ui-policy.js";
@@ -42,10 +41,6 @@ import {
   loadLocalBuildingAssetManifest,
   planLocalOverlaySnapshotReconcile,
 } from "./activity-scenes/local-building-assets.js";
-
-// Bundle the worker together with its shared ESM imports. A plain asset URL
-// would leave relative imports pointing at files absent from Vite's output.
-maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 const INITIAL_CAMERA = {
   center: [103.857897, 1.285844],
@@ -203,6 +198,7 @@ function normalizeInjectedActivityFixture(snapshot) {
 
 async function bootstrapApplication() {
   const queryParams = new URLSearchParams(window.location.search);
+  const legacyMapView = queryParams.get("view") === "map";
   let performanceVariant = null;
   if (
     queryParams.get("performanceDiagnostics") === "1" &&
@@ -223,7 +219,7 @@ async function bootstrapApplication() {
       sharedActionDispatch?.(actionId, argumentsValue),
   });
   const experienceIntro = createExperienceIntro({
-    skip: bypassIntroForE2E,
+    skip: bypassIntroForE2E || !legacyMapView,
     onEnter: () => {
       if (!map || hasInitialCameraHash) {
         window.setTimeout(() => featureTour.start(), 850);
@@ -265,27 +261,11 @@ async function bootstrapApplication() {
   };
   let contextNotice = null;
   let contextNoticesActive = true;
-  const contextAssetsPromise = Promise.all([
-    loadContextAsset(discoveryAreasUrl),
-    loadContextAsset(transitContextUrl),
-  ]).then(([discoveryAreas, transitContext]) => {
-    if (!contextNoticesActive) return;
-    if (discoveryAreas) discoveryAreaAsset = discoveryAreas;
-    if (transitContext) transitContextAsset = transitContext;
-    document.body.dataset.mapContextState =
-      discoveryAreas && transitContext ? "ready" : "unavailable";
-    document.getElementById("map-context-status")?.__mapNotice?.destroy();
-    contextNotice = null;
-    if (contextNoticesActive && (!discoveryAreas || !transitContext)) {
-      const notice = document.createElement("p");
-      notice.id = "map-context-status";
-      notice.className = "map-context-notice";
-      notice.setAttribute("role", "status");
-      notice.textContent =
-        "Some area or transit information couldn't load. Reload to try again.";
-      contextNotice = attachMapNotice(notice);
-    }
-  });
+  const discoveryAreasPromise = loadContextAsset(discoveryAreasUrl).then(
+    (areas) => {
+      if (areas) discoveryAreaAsset = areas;
+    },
+  );
   const snapshotStatus = createSnapshotStatus();
   if (queryParams.has("emptyApprovedSnapshot")) {
     document.body.dataset.snapshotState = "empty-test-fixture";
@@ -325,29 +305,83 @@ async function bootstrapApplication() {
       snapshotStatus.update({ state: "unavailable" });
     }
   }
-  const localBuildingAssets = await loadLocalBuildingAssetManifest({
-    enabled:
-      import.meta.env.DEV && import.meta.env.VITE_LOCAL_BUILDING_ASSETS === "1",
-    manifestUrl:
-      import.meta.env.VITE_LOCAL_BUILDING_ASSET_MANIFEST_URL || undefined,
+  const mapScenes = [];
+  let eventSceneController = null;
+  let performanceVariantController = null;
+  let startMapPromise = null;
+  let canStartMap = false;
+  let mapCanvas = null;
+  let savedDiscoveryCamera = null;
+  let mapErrorNotice = null;
+  let assetManifest = null;
+  const discoveryView = legacyMapView
+    ? null
+    : createEventDiscoveryView({
+        root: document.body,
+        mapElement: document.getElementById("map"),
+        onQueryChange: (query) => eventSceneController?.setTitleQuery(query),
+        onSelectRow: (row, trigger) =>
+          eventSceneController?.selectDiscoveryRow(row, trigger),
+        onResetFilters: () =>
+          eventSceneController?.dispatch("event.clearfilters"),
+        onModeChange: (mode) => {
+          eventSceneController?.refreshDiscoveryMode();
+          if (mode === "phone") disposeMap(map);
+          else if (canStartMap) ensureMap();
+        },
+        onMapVisibilityChange: (visible) => {
+          if (visible) map?.resize();
+        },
+        onZoomIn: () => map?.zoomIn({ duration: mapZoomDuration() }),
+        onZoomOut: () => map?.zoomOut({ duration: mapZoomDuration() }),
+      });
+  const mapZoomDuration = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300;
+  const locationController = createLocationController({
+    model: createLocationModel({
+      resolveCoarseArea: (coordinates) =>
+        resolveCoarseAreaFromFeatures(coordinates, discoveryAreaAsset),
+    }),
   });
-  document.body.dataset.localBuildingAssetState = localBuildingAssets.state;
-  document.body.dataset.localBuildingAssetObservedState =
-    localBuildingAssets.observedState ?? "";
-  document.body.dataset.localBuildingAssetError =
-    localBuildingAssets.error ?? "";
-  document.body.dataset.localBuildingAssetManifestUrl =
-    localBuildingAssets.url ?? "";
-  const offlineE2eMap = import.meta.env.VITE_AMBLE_E2E_OFFLINE_MAP === "1";
-  const { background: tilesetUrl, overlays: poiTilesetUrl } =
-    selectBuildingAssetUrls({
-      release: buildingAssetRelease,
-      snapshot: injectedSnapshot,
-      activeMetadata: activeSnapshot?.metadata,
-      geometryFixture: import.meta.env.VITE_AMBLE_E2E_GEOMETRY_FIXTURE === "1",
+  const areaIdOf = ({ event, landmark }) => {
+    const explicit = event?.areaId || landmark?.areaId || landmark?.subzoneId;
+    if (explicit) return explicit;
+    const source = event?.coordinates || landmark?.anchor;
+    return resolveCoarseAreaFromFeatures(
+      Array.isArray(source) ? source : [source?.lng, source?.lat],
+      discoveryAreaAsset,
+    );
+  };
+  if (discoveryView?.getMode() !== "phone") await discoveryAreasPromise;
+  const initialDiscoveryAreaAsset = discoveryAreaAsset;
+  if (performanceVariant?.workloads.interface !== false) {
+    const eventScenes = addEsplanadePerformanceScene(null, {
+      landmarks: approvedLandmarks,
+      activities: approvedActivities,
+      locationController,
+      discoveryAreaAsset,
+      areaIdOf,
+      discoveryView,
+      onLandmarkSelected: (landmarkId) =>
+        buildingHighlights?.setSelectedPoi(landmarkId),
+      diagnosticWorkloads: performanceVariant?.workloads ?? null,
     });
-  const assetManifest =
-    injectedSnapshot?.buildingAssetManifest ?? localBuildingAssets.manifest;
+    eventSceneController = eventScenes.find(
+      ({ id }) => id === "landmark-event-pills",
+    );
+    if (discoveryView && eventSceneController) {
+      document.body.dataset.interfaceUsableAt = String(performance.now());
+      document.body.dataset.interfaceUsable = "true";
+    }
+    void discoveryAreasPromise.then(() => {
+      if (
+        contextNoticesActive &&
+        discoveryAreaAsset !== initialDiscoveryAreaAsset
+      )
+        eventSceneController?.refreshDiscoveryAreas();
+    });
+  }
+
   const builtInPoiTilesets = [
     {
       id: "esplanade",
@@ -378,137 +412,581 @@ async function bootstrapApplication() {
     ];
   };
   let poiTilesets = composePoiTilesets(approvedLandmarks, approvedPois);
-  const optimizedTilesMemoryMb = 192;
-  const baseMapSource = offlineE2eMap
-    ? {
-        type: "geojson",
-        data: {
-          type: "FeatureCollection",
-          features: [
-            {
-              type: "Feature",
-              properties: {},
-              geometry: {
-                type: "Polygon",
-                coordinates: [
-                  [
-                    [-180, -85],
-                    [180, -85],
-                    [180, 85],
-                    [-180, 85],
-                    [-180, -85],
-                  ],
-                ],
-              },
-            },
-          ],
-        },
-      }
-    : {
-        type: "raster",
-        tiles: [
-          "https://a.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
-          "https://b.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
-          "https://c.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
-          "https://d.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
-        ].map((url) => {
-          const key = import.meta.env.VITE_CARTO_BASEMAP_API_KEY?.trim();
-          return key ? `${url}?key=${encodeURIComponent(key)}` : url;
-        }),
-        tileSize: 256,
-        attribution:
-          '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> / <a href="https://carto.com/attributions">CARTO</a> / <a href="https://www.sla.gov.sg/">SLA</a> / <a href="https://www.onemap.gov.sg/legal/termsofuse.html">OneMap</a>',
-      };
-
-  map = window._map = createMapWithStartupErrors(maplibregl, {
-    container: "map",
-    attributionControl: false,
-    style: {
-      version: 8,
-      glyphs: offlineE2eMap
-        ? "/__fixture-fonts/{fontstack}/{range}.pbf"
-        : "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
-      sources: {
-        "carto-voyager-nolabels": baseMapSource,
-      },
-      layers: [
-        {
-          id: "carto-voyager-nolabels",
-          type: offlineE2eMap ? "fill" : "raster",
-          source: "carto-voyager-nolabels",
-          paint: offlineE2eMap
-            ? { "fill-color": "#eef1ed" }
-            : {
-                // Keep the raster ground locked to continuously rendered 3D geometry
-                // instead of crossfading between integer tile zoom levels.
-                "raster-fade-duration": 0,
-              },
-        },
-      ],
-    },
-    minZoom: 8,
-    minPitch: 45,
-    maxPitch: 45,
-    canvasContextAttributes: { antialias: true },
-    renderWorldCopies: false,
-    hash: true,
-    ...INITIAL_CAMERA,
-  });
-  installMapErrorReporting(map);
-  globalThis.__performanceDiagnostics?.attachMap?.(map);
-  document.body.dataset.mapInitialized = "true";
-  document.body.dataset.mapInitializedAt = String(performance.now());
-
-  const mapCanvas = map.getCanvas();
   const dismissPanelsFromMap = (event) => {
     if (event.button !== undefined && event.button !== 0) return;
     dismissOpenOverlaysFromMapClick(event);
   };
-  mapCanvas.addEventListener("click", dismissPanelsFromMap);
+  async function startMap() {
+    const transitContextPromise = loadContextAsset(transitContextUrl);
+    const [
+      { AmbientLight, DirectionalLight, LightingEffect },
+      maplibregl,
+      { createBuildingHighlightLayerManager },
+    ] = await Promise.all([
+      import("@deck.gl/core"),
+      import("maplibre-gl"),
+      import("./map-layers/building-highlight-layers"),
+    ]);
+    if (discoveryView?.getMode() === "phone") return false;
+    if (!contextNoticesActive) return false;
+    // Vite bundles the worker's shared ESM imports with this URL.
+    maplibregl.setWorkerUrl(maplibreWorkerUrl);
+    const localBuildingAssets = await loadLocalBuildingAssetManifest({
+      enabled:
+        import.meta.env.DEV &&
+        import.meta.env.VITE_LOCAL_BUILDING_ASSETS === "1",
+      manifestUrl:
+        import.meta.env.VITE_LOCAL_BUILDING_ASSET_MANIFEST_URL || undefined,
+    });
+    document.body.dataset.localBuildingAssetState = localBuildingAssets.state;
+    document.body.dataset.localBuildingAssetObservedState =
+      localBuildingAssets.observedState ?? "";
+    document.body.dataset.localBuildingAssetError =
+      localBuildingAssets.error ?? "";
+    document.body.dataset.localBuildingAssetManifestUrl =
+      localBuildingAssets.url ?? "";
+    const offlineE2eMap = import.meta.env.VITE_AMBLE_E2E_OFFLINE_MAP === "1";
+    const { background: tilesetUrl, overlays: poiTilesetUrl } =
+      selectBuildingAssetUrls({
+        release: buildingAssetRelease,
+        snapshot: injectedSnapshot,
+        activeMetadata: activeSnapshot?.metadata,
+        geometryFixture:
+          import.meta.env.VITE_AMBLE_E2E_GEOMETRY_FIXTURE === "1",
+      });
+    assetManifest =
+      injectedSnapshot?.buildingAssetManifest ?? localBuildingAssets.manifest;
+    if (discoveryView?.getMode() === "phone" || !contextNoticesActive)
+      return false;
+    const optimizedTilesMemoryMb = 192;
+    const baseMapSource = offlineE2eMap
+      ? {
+          type: "geojson",
+          data: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                properties: {},
+                geometry: {
+                  type: "Polygon",
+                  coordinates: [
+                    [
+                      [-180, -85],
+                      [180, -85],
+                      [180, 85],
+                      [-180, 85],
+                      [-180, -85],
+                    ],
+                  ],
+                },
+              },
+            ],
+          },
+        }
+      : {
+          type: "raster",
+          tiles: [
+            "https://a.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
+            "https://b.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
+            "https://c.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
+            "https://d.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png",
+          ].map((url) => {
+            const key = import.meta.env.VITE_CARTO_BASEMAP_API_KEY?.trim();
+            return key ? `${url}?key=${encodeURIComponent(key)}` : url;
+          }),
+          tileSize: 256,
+          attribution:
+            '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> / <a href="https://carto.com/attributions">CARTO</a> / <a href="https://www.sla.gov.sg/">SLA</a> / <a href="https://www.onemap.gov.sg/legal/termsofuse.html">OneMap</a>',
+        };
 
-  map.dragRotate.enable();
-  map.touchZoomRotate.enableRotation();
-  document.body.dataset.mouseRotation = "enabled";
+    map = window._map = createMapWithStartupErrors(maplibregl, {
+      container: "map",
+      attributionControl: false,
+      style: {
+        version: 8,
+        glyphs: offlineE2eMap
+          ? "/__fixture-fonts/{fontstack}/{range}.pbf"
+          : "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
+        sources: {
+          "carto-voyager-nolabels": baseMapSource,
+        },
+        layers: [
+          {
+            id: "carto-voyager-nolabels",
+            type: offlineE2eMap ? "fill" : "raster",
+            source: "carto-voyager-nolabels",
+            paint: offlineE2eMap
+              ? { "fill-color": "#eef1ed" }
+              : {
+                  // Keep the raster ground locked to continuously rendered 3D geometry
+                  // instead of crossfading between integer tile zoom levels.
+                  "raster-fade-duration": 0,
+                },
+          },
+        ],
+      },
+      minZoom: 8,
+      minPitch: 45,
+      maxPitch: 45,
+      canvasContextAttributes: { antialias: true },
+      renderWorldCopies: false,
+      hash: true,
+      ...(savedDiscoveryCamera ?? INITIAL_CAMERA),
+    });
+    installMapErrorReporting(map);
+    globalThis.__performanceDiagnostics?.attachMap?.(map);
+    document.body.dataset.mapInitialized = "true";
+    document.body.dataset.mapInitializedAt = String(performance.now());
 
-  const ambientLight = new AmbientLight({
-    intensity: 5.5,
-  });
+    mapCanvas = map.getCanvas();
+    mapCanvas.addEventListener("click", dismissPanelsFromMap);
 
-  const directionalLight1 = new DirectionalLight({
-    color: [235, 238, 238],
-    intensity: 3.2,
-    direction: [0, -1, 0.1],
-  });
+    map.dragRotate.enable();
+    map.touchZoomRotate.enableRotation();
+    document.body.dataset.mouseRotation = "enabled";
 
-  const directionalLight2 = new DirectionalLight({
-    color: [235, 238, 238],
-    intensity: 1.4,
-    direction: [0, 1, 0.1],
-  });
+    const ambientLight = new AmbientLight({
+      intensity: 5.5,
+    });
 
-  const lightingEffect = new LightingEffect({
-    ambientLight,
-    directionalLight1,
-    directionalLight2,
-  });
+    const directionalLight1 = new DirectionalLight({
+      color: [235, 238, 238],
+      intensity: 3.2,
+      direction: [0, -1, 0.1],
+    });
 
-  buildingHighlights = createBuildingHighlightLayerManager({
-    assetManifest,
-    background: {
-      data: assetManifest?.background?.url ?? tilesetUrl,
-      maximumMemoryUsage: optimizedTilesMemoryMb,
-    },
-    lightingEffect,
-    map,
-    backgroundScreenSpaceError:
-      injectedSnapshot?.backgroundScreenSpaceError ?? 8,
-    pois: poiTilesets,
-    poiTilesetUrl: assetManifest?.overlays?.url ?? poiTilesetUrl,
-    diagnosticWorkloads: performanceVariant?.workloads ?? null,
-  });
-  let activityScenes = [];
-  let eventSceneController = null;
-  let performanceVariantController = null;
+    const directionalLight2 = new DirectionalLight({
+      color: [235, 238, 238],
+      intensity: 1.4,
+      direction: [0, 1, 0.1],
+    });
+
+    const lightingEffect = new LightingEffect({
+      ambientLight,
+      directionalLight1,
+      directionalLight2,
+    });
+
+    buildingHighlights = createBuildingHighlightLayerManager({
+      assetManifest,
+      background: {
+        data: assetManifest?.background?.url ?? tilesetUrl,
+        maximumMemoryUsage: optimizedTilesMemoryMb,
+      },
+      lightingEffect,
+      map,
+      backgroundScreenSpaceError:
+        injectedSnapshot?.backgroundScreenSpaceError ?? 8,
+      pois: poiTilesets,
+      poiTilesetUrl: assetManifest?.overlays?.url ?? poiTilesetUrl,
+      diagnosticWorkloads: performanceVariant?.workloads ?? null,
+    });
+    const dockActivityActions = () => {
+      const controls = document.querySelector(
+        ".landmark-event-search__controls",
+      );
+      const restaurantButton = document.getElementById(
+        "restaurant-search-button",
+      );
+      const planButton = document.getElementById("plan-builder-button");
+      if (!controls || !planButton) return;
+
+      const actions = document.createElement("div");
+      actions.className = "landmark-event-search__actions";
+      actions.setAttribute("aria-label", "Map actions");
+      if (restaurantButton) actions.append(restaurantButton);
+      actions.append(planButton);
+      controls.appendChild(actions);
+    };
+
+    const addOverlayLayers = () => {
+      if (!map.getSource("water-overlay")) {
+        map.addSource("water-overlay", {
+          type: "geojson",
+          data: "data/water.geojson",
+        });
+      }
+
+      if (!map.getSource("parks-overlay")) {
+        map.addSource("parks-overlay", {
+          type: "geojson",
+          data: "data/parks.geojson",
+        });
+      }
+
+      if (!map.getLayer("water-overlay-fill")) {
+        map.addLayer({
+          id: "water-overlay-fill",
+          type: "fill",
+          source: "water-overlay",
+          filter: ["==", ["geometry-type"], "Polygon"],
+          paint: {
+            "fill-antialias": true,
+            "fill-color": "#66c5d5",
+            "fill-opacity": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              10,
+              0.38,
+              14,
+              0.5,
+              18,
+              0.62,
+            ],
+          },
+        });
+      }
+
+      if (!map.getLayer("parks-overlay-fill")) {
+        map.addLayer({
+          id: "parks-overlay-fill",
+          type: "fill",
+          source: "parks-overlay",
+          filter: ["==", ["geometry-type"], "Polygon"],
+          paint: {
+            "fill-antialias": true,
+            "fill-color": "#65b96f",
+            "fill-opacity": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              10,
+              0.32,
+              14,
+              0.48,
+              18,
+              0.58,
+            ],
+          },
+        });
+      }
+
+      if (!map.getLayer("water-overlay-line")) {
+        map.addLayer({
+          id: "water-overlay-line",
+          type: "line",
+          source: "water-overlay",
+          filter: ["==", ["geometry-type"], "LineString"],
+          paint: {
+            "line-color": "#3eb3c9",
+            "line-opacity": 0.72,
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              10,
+              0.8,
+              14,
+              1.8,
+              18,
+              4,
+            ],
+          },
+        });
+      }
+
+      if (!map.getLayer("parks-overlay-line")) {
+        map.addLayer({
+          id: "parks-overlay-line",
+          type: "line",
+          source: "parks-overlay",
+          filter: ["==", ["geometry-type"], "LineString"],
+          paint: {
+            "line-color": "#3e9650",
+            "line-opacity": 0.52,
+            "line-width": [
+              "interpolate",
+              ["linear"],
+              ["zoom"],
+              10,
+              0.6,
+              14,
+              1.4,
+              18,
+              3,
+            ],
+          },
+        });
+      }
+
+      document.body.dataset.overlayLayersLoaded = "true";
+      document.body.dataset.overlayLayersLoadedAt = String(performance.now());
+    };
+
+    const currentMap = map;
+    currentMap.once("load", async () => {
+      document.body.dataset.mapLoaded = "true";
+      addOverlayLayers();
+      // Geometry and optional geographic context load in parallel, never serially.
+      buildingHighlights.start();
+      const [transitContext] = await Promise.all([
+        transitContextPromise,
+        discoveryAreasPromise,
+      ]);
+      if (!contextNoticesActive || map !== currentMap) return;
+      eventSceneController?.attachMap(map, discoveryAreaAsset);
+      if (transitContext) transitContextAsset = transitContext;
+      document.body.dataset.mapContextState =
+        discoveryAreaAsset.features.length && transitContext
+          ? "ready"
+          : "unavailable";
+      document.getElementById("map-context-status")?.__mapNotice?.destroy();
+      contextNotice = null;
+      if (
+        contextNoticesActive &&
+        (!discoveryAreaAsset.features.length || !transitContext)
+      ) {
+        const notice = document.createElement("p");
+        notice.id = "map-context-status";
+        notice.className = "map-context-notice";
+        notice.setAttribute("role", "status");
+        notice.textContent =
+          "Some area or transit information couldn't load. Reload to try again.";
+        contextNotice = attachMapNotice(notice);
+      }
+
+      const start = async () => {
+        const discoveryAreaLayers = createDiscoveryAreaLayerManager({
+          map,
+          featureCollection: discoveryAreaAsset,
+          beforeLayerId: "buildings-3d",
+          reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+            .matches,
+        });
+        discoveryAreaLayers.start();
+        window._discoveryAreaLayers = discoveryAreaLayers;
+        mapScenes.push({
+          id: "discovery-area-layers",
+          finalize: () => {
+            discoveryAreaLayers.destroy();
+            delete window._discoveryAreaLayers;
+          },
+        });
+        const locationLayers = createLocationContextLayerManager({
+          map,
+          beforeLayerId: "buildings-3d",
+          reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+            .matches,
+        });
+        const transitLayers = createTransitContextLayerManager({
+          map,
+          featureCollection: transitContextAsset,
+          beforeLayerId: "buildings-3d",
+          reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)")
+            .matches,
+        });
+        locationLayers.start();
+        transitLayers.start();
+        const unsubscribeLocationLayers = locationController.subscribe(
+          (snapshot) => locationLayers.reconcile(snapshot),
+        );
+        if (!locationController.startWatch())
+          void locationController.requestLocation();
+        mapScenes.push({
+          id: "location-context-layers",
+          finalize: () => {
+            unsubscribeLocationLayers();
+            locationLayers.destroy();
+            transitLayers.destroy();
+          },
+        });
+        const restaurantController = RESTAURANT_UI_ENABLED
+          ? addRestaurantExplorer(map)
+          : null;
+        const planningController = PLAN_UI_ENABLED
+          ? addPlanBuilder({ map, locationController })
+          : null;
+        if (restaurantController) mapScenes.push(restaurantController);
+        if (planningController) mapScenes.push(planningController);
+        let applicationControls = null;
+        let assistantController = null;
+        const mapGuidanceController = null;
+        sharedActionDispatch = createRuntimeActionDispatcher({
+          map,
+          initialCamera: INITIAL_CAMERA,
+          featureTour,
+          experienceIntro,
+          eventController: eventSceneController,
+          restaurantController,
+          planningController,
+          locationController,
+          locationLayers,
+          transitLayers,
+          discoveryAreaLayers,
+          applicationControls: () => applicationControls,
+          invokeConnector: (actionId, argumentsValue) => {
+            if (
+              !assistantController ||
+              (!actionId.startsWith("map.") &&
+                !actionId.startsWith("event.") &&
+                !actionId.startsWith("navigation.") &&
+                !actionId.startsWith("plan.") &&
+                !actionId.startsWith("restaurant.") &&
+                !actionId.startsWith("tour."))
+            )
+              return null;
+            return assistantController.executeCapability(
+              actionId,
+              argumentsValue,
+            );
+          },
+        });
+        const dispatchRegisteredCapability = (actionId, argumentsValue) =>
+          sharedActionDispatch(actionId, argumentsValue);
+        restaurantController?.setDirectActionDispatcher?.(
+          dispatchRegisteredCapability,
+        );
+        planningController?.setDirectActionDispatcher?.(
+          dispatchRegisteredCapability,
+        );
+        applicationControls = createApplicationActionControls({
+          dispatch: dispatchRegisteredCapability,
+        });
+        mapScenes.push(applicationControls);
+        assistantController = createAssistantController({
+          voiceUiEnabled: VOICE_UI_ENABLED,
+          getCandidateEnvelope: () =>
+            globalThis.__ASSISTANT_APPROVED_CANDIDATES__ || {
+              schemaVersion: "1.0",
+              sourceSnapshotId:
+                document.body.dataset.snapshotId || "in-memory-current",
+              generatedAt: new Date().toISOString(),
+              ...resolveCandidateEnvelopeAreas(
+                {
+                  candidates: [
+                    ...(eventSceneController?.getApprovedCandidates?.() || []),
+                    ...(restaurantController?.getCandidates?.() || []),
+                    ...(planningController?.getApprovedCandidates?.() || []),
+                  ],
+                },
+                discoveryAreaAsset,
+              ),
+              sources: [],
+            },
+          onSelectCandidate: (candidateId) => {
+            if (candidateId.startsWith("event:"))
+              eventSceneController?.selectCandidate?.(candidateId);
+            else if (candidateId.startsWith("restaurant:"))
+              restaurantController?.selectCandidate?.(candidateId);
+            else planningController?.selectCandidate?.(candidateId);
+          },
+          map,
+          areaLayerManager: discoveryAreaLayers,
+          locationLayers,
+          transitLayers,
+          eventController: eventSceneController,
+          restaurantController,
+          planningController,
+          featureTour,
+          mapGuidanceController,
+          experienceIntro,
+          getTransitStations: () => transitLayers.getStations?.() || [],
+          locationController,
+          dispatchAction: sharedActionDispatch,
+        });
+        mapScenes.push(assistantController);
+        if (
+          queryParams.get("performanceDiagnostics") === "1" &&
+          queryParams.has("performanceVariant")
+        ) {
+          const { installPerformanceVariantController } =
+            await import("./activity-scenes/performance-diagnostic-variants.js");
+          if (map !== currentMap) return;
+          performanceVariantController = installPerformanceVariantController({
+            map,
+            buildingHighlights,
+            eventScene: eventSceneController,
+            search: window.location.search,
+          });
+        }
+        if (legacyMapView) dockActivityActions();
+      };
+
+      start();
+    });
+
+    currentMap.once("remove", () => {
+      if (map !== currentMap) return;
+      if (legacyMapView) cleanupAppLayers({ mapRemoved: true });
+      else disposeMap(currentMap, { remove: false });
+    });
+    document.body.dataset.mapState = "available";
+    mapErrorNotice?.remove();
+    mapErrorNotice = null;
+    return true;
+  }
+
+  function ensureMap() {
+    if (!startMapPromise) {
+      startMapPromise = startMap()
+        .then((started) => {
+          if (!started) startMapPromise = null;
+        })
+        .catch((error) => {
+          disposeMap(map);
+          startMapPromise = null;
+          if (discoveryView?.getMode() === "phone") return;
+          document.body.dataset.mapState = "unavailable";
+          if (legacyMapView) showMapStartupFailure(error);
+          else showDiscoveryMapFailure(error);
+          console.error("Amble could not start the map.", error);
+        });
+    }
+    return startMapPromise;
+  }
+
+  function showDiscoveryMapFailure(error) {
+    mapErrorNotice?.remove();
+    const notice = document.createElement("div");
+    notice.className = "event-discovery-map-error";
+    notice.setAttribute("role", "status");
+    const message = document.createElement("p");
+    message.textContent =
+      mapStartupFailureCode(error) === "webgl2_unavailable"
+        ? "The event map needs WebGL 2. You can still browse events in the list."
+        : "The event map couldn’t load. You can still browse events in the list.";
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Retry map";
+    retry.addEventListener("click", () => {
+      retry.disabled = true;
+      ensureMap();
+    });
+    notice.append(message, retry);
+    discoveryView.element.querySelector("#event-discovery-map").append(notice);
+    mapErrorNotice = notice;
+  }
+
+  function disposeMap(currentMap, { remove = true } = {}) {
+    if (!currentMap || currentMap !== map) return;
+    savedDiscoveryCamera = {
+      center: currentMap.getCenter(),
+      zoom: currentMap.getZoom(),
+      pitch: currentMap.getPitch(),
+      bearing: currentMap.getBearing(),
+    };
+    map = null;
+    delete window._map;
+    mapCanvas?.removeEventListener("click", dismissPanelsFromMap);
+    mapCanvas = null;
+    eventSceneController?.detachMap();
+    for (const scene of mapScenes.splice(0).reverse()) scene.finalize?.();
+    sharedActionDispatch = null;
+    contextNotice?.destroy();
+    contextNotice = null;
+    performanceVariantController?.destroy();
+    performanceVariantController = null;
+    globalThis.__performanceDiagnostics?.attachMap?.(null);
+    buildingHighlights?.destroy();
+    buildingHighlights = null;
+    locationController.stopWatch();
+    startMapPromise = null;
+    if (remove) currentMap.remove();
+    delete document.body.dataset.mapInitialized;
+    delete document.body.dataset.mapLoaded;
+  }
 
   const reconcileActiveSnapshot = async () => {
     try {
@@ -534,7 +1012,7 @@ async function bootstrapApplication() {
         nextSnapshotId: next.metadata.snapshotId,
         nextTilesetUrl: next.metadata.tilesetRef,
       });
-      const geometry = buildingHighlights.reconcile({
+      const geometry = buildingHighlights?.reconcile({
         pois: overlayPlan.pois,
         poiTilesetUrl: overlayPlan.tilesetUrl,
         backgroundTilesetUrl:
@@ -548,7 +1026,7 @@ async function bootstrapApplication() {
         snapshotId: overlayPlan.snapshotMismatch
           ? assetManifest.snapshotId
           : next.metadata.snapshotId,
-      });
+      }) ?? { changed: false };
       document.body.dataset.localOverlaySnapshotState = overlayPlan.pinned
         ? overlayPlan.snapshotMismatch
           ? "pinned-snapshot-mismatch"
@@ -594,369 +1072,30 @@ async function bootstrapApplication() {
     requestSnapshotRefresh,
   );
 
-  const cleanupAppLayers = () => {
+  const cleanupAppLayers = ({ mapRemoved = false } = {}) => {
     globalThis.__performanceDiagnostics?.destroy?.();
     delete globalThis.__performanceDiagnostics;
     experienceIntro.destroy();
     featureTour.destroy();
-    mapCanvas.removeEventListener("click", dismissPanelsFromMap);
-    for (const scene of activityScenes.splice(0)) scene.finalize?.();
+    disposeMap(map, { remove: !mapRemoved });
+    eventSceneController?.finalize();
     window.removeEventListener(
       "whats-here:snapshot-refresh",
       requestSnapshotRefresh,
     );
     snapshotStatus.destroy();
     contextNoticesActive = false;
-    contextNotice?.destroy();
-    performanceVariantController?.destroy();
-    buildingHighlights.destroy();
+    mapErrorNotice?.remove();
+    locationController.destroy();
+    discoveryView?.destroy?.();
   };
 
-  const dockActivityActions = () => {
-    const controls = document.querySelector(".landmark-event-search__controls");
-    const restaurantButton = document.getElementById(
-      "restaurant-search-button",
-    );
-    const planButton = document.getElementById("plan-builder-button");
-    if (!controls || !planButton) return;
-
-    const actions = document.createElement("div");
-    actions.className = "landmark-event-search__actions";
-    actions.setAttribute("aria-label", "Map actions");
-    if (restaurantButton) actions.append(restaurantButton);
-    actions.append(planButton);
-    controls.appendChild(actions);
-  };
-
-  const addOverlayLayers = () => {
-    if (!map.getSource("water-overlay")) {
-      map.addSource("water-overlay", {
-        type: "geojson",
-        data: "data/water.geojson",
-      });
-    }
-
-    if (!map.getSource("parks-overlay")) {
-      map.addSource("parks-overlay", {
-        type: "geojson",
-        data: "data/parks.geojson",
-      });
-    }
-
-    if (!map.getLayer("water-overlay-fill")) {
-      map.addLayer({
-        id: "water-overlay-fill",
-        type: "fill",
-        source: "water-overlay",
-        filter: ["==", ["geometry-type"], "Polygon"],
-        paint: {
-          "fill-antialias": true,
-          "fill-color": "#66c5d5",
-          "fill-opacity": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            10,
-            0.38,
-            14,
-            0.5,
-            18,
-            0.62,
-          ],
-        },
-      });
-    }
-
-    if (!map.getLayer("parks-overlay-fill")) {
-      map.addLayer({
-        id: "parks-overlay-fill",
-        type: "fill",
-        source: "parks-overlay",
-        filter: ["==", ["geometry-type"], "Polygon"],
-        paint: {
-          "fill-antialias": true,
-          "fill-color": "#65b96f",
-          "fill-opacity": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            10,
-            0.32,
-            14,
-            0.48,
-            18,
-            0.58,
-          ],
-        },
-      });
-    }
-
-    if (!map.getLayer("water-overlay-line")) {
-      map.addLayer({
-        id: "water-overlay-line",
-        type: "line",
-        source: "water-overlay",
-        filter: ["==", ["geometry-type"], "LineString"],
-        paint: {
-          "line-color": "#3eb3c9",
-          "line-opacity": 0.72,
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            10,
-            0.8,
-            14,
-            1.8,
-            18,
-            4,
-          ],
-        },
-      });
-    }
-
-    if (!map.getLayer("parks-overlay-line")) {
-      map.addLayer({
-        id: "parks-overlay-line",
-        type: "line",
-        source: "parks-overlay",
-        filter: ["==", ["geometry-type"], "LineString"],
-        paint: {
-          "line-color": "#3e9650",
-          "line-opacity": 0.52,
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            10,
-            0.6,
-            14,
-            1.4,
-            18,
-            3,
-          ],
-        },
-      });
-    }
-
-    document.body.dataset.overlayLayersLoaded = "true";
-    document.body.dataset.overlayLayersLoadedAt = String(performance.now());
-  };
-
-  map.once("load", async () => {
-    document.body.dataset.mapLoaded = "true";
-    addOverlayLayers();
-    // Geometry and optional geographic context load in parallel, never serially.
-    buildingHighlights.start();
-    await contextAssetsPromise;
-
-    const start = async () => {
-      if (document.body.dataset.landmarkEventPills !== "mounted") {
-        const discoveryAreaLayers = createDiscoveryAreaLayerManager({
-          map,
-          featureCollection: discoveryAreaAsset,
-          beforeLayerId: "buildings-3d",
-          reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)")
-            .matches,
-        });
-        discoveryAreaLayers.start();
-        window._discoveryAreaLayers = discoveryAreaLayers;
-        const locationController = createLocationController({
-          model: createLocationModel({
-            resolveCoarseArea: (coordinates) =>
-              resolveCoarseAreaFromFeatures(coordinates, discoveryAreaAsset),
-          }),
-        });
-        activityScenes =
-          performanceVariant?.workloads.interface === false
-            ? []
-            : addEsplanadePerformanceScene(map, {
-                landmarks: approvedLandmarks,
-                activities: approvedActivities,
-                locationController,
-                discoveryAreaAsset,
-                areaIdOf: ({ event, landmark }) => {
-                  const explicit =
-                    event?.areaId ||
-                    landmark?.areaId ||
-                    landmark?.subzoneId ||
-                    null;
-                  if (explicit) return explicit;
-                  const source = event?.coordinates || landmark?.anchor;
-                  const coordinates = Array.isArray(source)
-                    ? source
-                    : [Number(source?.lng), Number(source?.lat)];
-                  return resolveCoarseAreaFromFeatures(
-                    coordinates,
-                    discoveryAreaAsset,
-                  );
-                },
-                onLandmarkSelected: (landmarkId) =>
-                  buildingHighlights.setSelectedPoi(landmarkId),
-                diagnosticWorkloads: performanceVariant?.workloads ?? null,
-              });
-        activityScenes.push({
-          id: "discovery-area-layers",
-          finalize: () => {
-            discoveryAreaLayers.destroy();
-            delete window._discoveryAreaLayers;
-          },
-        });
-        eventSceneController =
-          activityScenes.find(({ id }) => id === "landmark-event-pills") ||
-          null;
-        const locationLayers = createLocationContextLayerManager({
-          map,
-          beforeLayerId: "buildings-3d",
-          reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)")
-            .matches,
-        });
-        const transitLayers = createTransitContextLayerManager({
-          map,
-          featureCollection: transitContextAsset,
-          beforeLayerId: "buildings-3d",
-          reducedMotion: window.matchMedia?.("(prefers-reduced-motion: reduce)")
-            .matches,
-        });
-        locationLayers.start();
-        transitLayers.start();
-        const unsubscribeLocationLayers = locationController.subscribe(
-          (snapshot) => locationLayers.reconcile(snapshot),
-        );
-        if (!locationController.startWatch())
-          void locationController.requestLocation();
-        activityScenes.push({
-          id: "location-context-layers",
-          finalize: () => {
-            unsubscribeLocationLayers();
-            locationController.destroy();
-            locationLayers.destroy();
-            transitLayers.destroy();
-          },
-        });
-        const restaurantController = RESTAURANT_UI_ENABLED
-          ? addRestaurantExplorer(map)
-          : null;
-        const planningController = PLAN_UI_ENABLED
-          ? addPlanBuilder({ map, locationController })
-          : null;
-        if (restaurantController) activityScenes.push(restaurantController);
-        if (planningController) activityScenes.push(planningController);
-        let applicationControls = null;
-        let assistantController = null;
-        const mapGuidanceController = null;
-        sharedActionDispatch = createRuntimeActionDispatcher({
-          map,
-          initialCamera: INITIAL_CAMERA,
-          featureTour,
-          experienceIntro,
-          eventController: eventSceneController,
-          restaurantController,
-          planningController,
-          locationController,
-          locationLayers,
-          transitLayers,
-          discoveryAreaLayers,
-          applicationControls: () => applicationControls,
-          invokeConnector: (actionId, argumentsValue) => {
-            if (
-              !assistantController ||
-              (!actionId.startsWith("map.") &&
-                !actionId.startsWith("event.") &&
-                !actionId.startsWith("navigation.") &&
-                !actionId.startsWith("plan.") &&
-                !actionId.startsWith("restaurant.") &&
-                !actionId.startsWith("tour."))
-            )
-              return null;
-            return assistantController.executeCapability(
-              actionId,
-              argumentsValue,
-            );
-          },
-        });
-        const dispatchRegisteredCapability = (actionId, argumentsValue) =>
-          sharedActionDispatch(actionId, argumentsValue);
-        restaurantController?.setDirectActionDispatcher?.(
-          dispatchRegisteredCapability,
-        );
-        planningController?.setDirectActionDispatcher?.(
-          dispatchRegisteredCapability,
-        );
-        applicationControls = createApplicationActionControls({
-          dispatch: dispatchRegisteredCapability,
-        });
-        activityScenes.push(applicationControls);
-        assistantController = createAssistantController({
-          voiceUiEnabled: VOICE_UI_ENABLED,
-          getCandidateEnvelope: () =>
-            globalThis.__ASSISTANT_APPROVED_CANDIDATES__ || {
-              schemaVersion: "1.0",
-              sourceSnapshotId:
-                document.body.dataset.snapshotId || "in-memory-current",
-              generatedAt: new Date().toISOString(),
-              ...resolveCandidateEnvelopeAreas(
-                {
-                  candidates: [
-                    ...(eventSceneController?.getApprovedCandidates?.() || []),
-                    ...(restaurantController?.getCandidates?.() || []),
-                    ...(planningController?.getApprovedCandidates?.() || []),
-                  ],
-                },
-                discoveryAreaAsset,
-              ),
-              sources: [],
-            },
-          onSelectCandidate: (candidateId) => {
-            if (candidateId.startsWith("event:"))
-              eventSceneController?.selectCandidate?.(candidateId);
-            else if (candidateId.startsWith("restaurant:"))
-              restaurantController?.selectCandidate?.(candidateId);
-            else planningController?.selectCandidate?.(candidateId);
-          },
-          map,
-          areaLayerManager: discoveryAreaLayers,
-          locationLayers,
-          transitLayers,
-          eventController: eventSceneController,
-          restaurantController,
-          planningController,
-          featureTour,
-          mapGuidanceController,
-          experienceIntro,
-          getTransitStations: () => transitLayers.getStations?.() || [],
-          locationController,
-          dispatchAction: sharedActionDispatch,
-        });
-        activityScenes.push(assistantController);
-        if (
-          queryParams.get("performanceDiagnostics") === "1" &&
-          queryParams.has("performanceVariant")
-        ) {
-          const { installPerformanceVariantController } =
-            await import("./activity-scenes/performance-diagnostic-variants.js");
-          performanceVariantController = installPerformanceVariantController({
-            map,
-            buildingHighlights,
-            eventScene: eventSceneController,
-            search: window.location.search,
-          });
-        }
-        dockActivityActions();
-      }
-    };
-
-    start();
-  });
-
-  map.once("remove", cleanupAppLayers);
-
+  canStartMap = true;
+  if (discoveryView?.getMode() !== "phone") await ensureMap();
   if (import.meta.hot) import.meta.hot.dispose(cleanupAppLayers);
 }
 
 bootstrapApplication().catch((error) => {
-  showMapStartupFailure(error, {
-    GPUInitializationError: maplibregl.GPUInitializationError,
-  });
+  showMapStartupFailure(error);
   console.error("Amble could not start.", error);
 });

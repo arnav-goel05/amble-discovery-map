@@ -6,6 +6,7 @@ import { focusMapLocation } from "./map-location-focus.js";
 import { createEventDiscoveryModel } from "./events/event-discovery-model.js";
 import { eventCategory } from "./landmark-event-pill.js";
 import { createEventDensityMinimap } from "./event-density-minimap.js";
+import { discoveryRows } from "./events/event-discovery-rows.js";
 
 const NAVBAR_CATEGORIES = [
   "Exhibitions",
@@ -27,7 +28,12 @@ const activityEvent = (activity, venueGroup, landmark) => ({
   offMapSubtype: venueGroup?.offMapSubtype ?? null,
   projectedVenueGroupId: venueGroup?.venueGroupId ?? null,
   projectedSessionIds: [...(venueGroup?.sessionIds ?? [])],
-  schedule: activity.sessions?.[0]?.schedule ?? null,
+  schedule:
+    activity.sessions?.find(({ sessionId }) =>
+      venueGroup?.sessionIds.includes(sessionId),
+    )?.schedule ??
+    activity.sessions?.[0]?.schedule ??
+    null,
   dateText:
     activity.scheduleSummary?.label ??
     activity.sessions?.[0]?.schedule?.displayText ??
@@ -50,22 +56,40 @@ const toLandmarkScene = (landmarks, activities) => {
     anchor: landmark.anchor,
     areaId: landmark.areaId,
     subzoneId: landmark.subzoneId,
-    events: (landmark.activityRefs ?? []).map((reference) => {
+    events: (landmark.activityRefs ?? []).flatMap((reference) => {
       const activity = byId.get(reference.activityId);
       if (!activity)
         throw new Error(
           `landmark_activity_reference_missing:${landmark.id}:${reference.activityId}`,
         );
-      const venueGroup = activity.venueGroups.find((group) =>
-        reference.venueGroupIds?.includes(group.venueGroupId),
+      if (activity.lifecycleState === "held") return [];
+      const groups = activity.venueGroups.filter(
+        (group) =>
+          reference.venueGroupIds?.includes(group.venueGroupId) &&
+          group.approvedLocationId === landmark.id &&
+          group.publicPlacement === "mapped" &&
+          group.mappingStatus === "approved",
       );
-      return {
-        ...activityEvent(activity, venueGroup, landmark),
-        venueVerified: true,
-      };
+      if (!groups.length) return [];
+      return [
+        {
+          ...activityEvent(activity, groups[0], landmark),
+          projectedSessionIds: [
+            ...new Set(groups.flatMap(({ sessionIds }) => sessionIds)),
+          ],
+          venueVerified: true,
+        },
+      ];
     }),
   }));
 };
+
+const toOffMapEvents = (activities) =>
+  activities.flatMap((activity) =>
+    activity.venueGroups
+      .filter((group) => group.publicPlacement === "off_map")
+      .map((group) => activityEvent(activity, group, null)),
+  );
 
 export function addEsplanadePerformanceScene(
   map,
@@ -79,51 +103,47 @@ export function addEsplanadePerformanceScene(
     onLandmarkSelected,
     sourceSnapshotId: initialSourceSnapshotId,
     diagnosticWorkloads = null,
+    discoveryView = null,
   } = {},
 ) {
   if (document.getElementById("esplanade-event-pill")) return [];
 
+  let pillLayer = null;
+  let densityMinimap = null;
+  let selectedRow = null;
+  let pendingMapSelection = null;
+  let mapAreaFilterActive = false;
+  let lastDiscoveryResult = null;
+  let lastRows = [];
+  let restoreDiscoveryList = false;
   const eventPanel = createLandmarkEventPanel({
-    onClose: () => onLandmarkSelected?.(null),
-  });
-  let activities = approvedActivities;
-  let landmarks = toLandmarkScene(approvedLandmarks, activities);
-  let offMapEvents = activities
-    .filter(
-      (activity) =>
-        !activity.venueGroups.some(
-          (group) => group.publicPlacement === "mapped",
-        ),
-    )
-    .map((activity) =>
-      activityEvent(
-        activity,
-        activity.venueGroups.find(
-          (group) => group.publicPlacement === "off_map",
-        ),
-        null,
-      ),
-    );
-  let pillLayer;
-  pillLayer = createLandmarkEventPillLayer({
-    map,
-    onHidden: () => eventPanel.close({ restoreFocus: false }),
-    onEventsChanged: (change) => eventPanel.refresh(change),
-    panelId: eventPanel.id,
-    onSelect: (selection) => {
-      onLandmarkSelected?.(selection.landmark.id);
-      pillLayer.setNavigationTarget(null);
-      focusMapLocation(map, selection.landmark.anchor);
-      eventPanel.open(selection);
+    isModal: () => discoveryView?.getMode() === "phone",
+    onBeforeClose: () => {
+      if (restoreDiscoveryList) discoveryView?.showList();
+      restoreDiscoveryList = false;
+    },
+    onClose: () => {
+      onLandmarkSelected?.(null);
+      pillLayer?.setNavigationTarget(null);
+      discoveryView?.setSelectedRow(null);
+      selectedRow = null;
+      pendingMapSelection = null;
     },
   });
-  pillLayer.reconcile({
-    runStatus: "success",
-    landmarks: landmarks.map((landmark) => ({
-      landmark,
-      sourceEvents: landmark.events,
-    })),
-  });
+  let landmarks = toLandmarkScene(approvedLandmarks, approvedActivities);
+  let offMapEvents = toOffMapEvents(approvedActivities);
+  const reconcilePills = () =>
+    pillLayer?.reconcile({
+      runStatus: "success",
+      landmarks: landmarks.map((landmark) => ({
+        landmark,
+        sourceEvents: landmark.events,
+      })),
+    });
+  const reduceMotion = () =>
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const focusVenue = (anchor) =>
+    focusMapLocation(map, anchor, { duration: reduceMotion() ? 0 : 700 });
   let sourceSnapshotId =
     initialSourceSnapshotId || document.body.dataset.snapshotId || null;
   const createDiscoveryModel = () =>
@@ -135,60 +155,73 @@ export function addEsplanadePerformanceScene(
       performanceDiagnostics: Boolean(diagnosticWorkloads),
     });
   let discoveryModel = createDiscoveryModel();
-  const densityMinimap =
-    diagnosticWorkloads?.densityMinimap === false
-      ? {
-          destroy() {},
-          setDiscoveryModel() {},
-          setDiscoveryResult() {},
-        }
-      : createEventDensityMinimap({
-          discoveryAreaAsset,
-          discoveryModel,
-          map,
-          trackViewport: diagnosticWorkloads?.minimapViewportTracking !== false,
-          performanceDiagnostics: Boolean(diagnosticWorkloads),
-          renderMode: diagnosticWorkloads?.minimapRenderMode,
-        });
   const availableCategories = new Set(discoveryModel.categories());
+  const selectMapVenue = (result, landmark) => {
+    if (!pillLayer) {
+      pendingMapSelection = { result, landmark };
+      return;
+    }
+    pillLayer.selectResult(result, { notify: false });
+    onLandmarkSelected?.(landmark.id);
+    pillLayer.setNavigationTarget(landmark.id);
+    focusVenue(landmark.anchor);
+  };
+  const detailInput = (result, landmark, trigger) => ({
+    landmark: landmark ?? {
+      id: `off-map-${result.eventId}`,
+      label: result.venue || "Location TBA",
+      anchor: null,
+    },
+    sourceEvents: landmark?.events ?? [result.sourceEvent],
+    selectedEventIndex: landmark ? (result.eventIndex ?? 0) : 0,
+    activity:
+      result.id && result.sourceEvent
+        ? { ...result.sourceEvent, candidateId: result.candidateId }
+        : result,
+    selectedOccurrenceId: result.matchingOccurrences?.[0]?.occurrenceId,
+    preferredVenueGroupId: result.sourceEvent?.projectedVenueGroupId,
+    nameByEventTitle: Boolean(result.id && discoveryView),
+    trigger,
+  });
   const selectEventResult = (result, trigger = document.activeElement) => {
     const landmark = landmarks.find((item) => item.id === result?.landmarkId);
-    if (!landmark) {
-      const event = result?.sourceEvent;
-      if (!event || !(trigger instanceof HTMLElement)) return false;
-      eventPanel.open({
-        landmark: {
-          id: `off-map-${result.eventId}`,
-          label: result.venue || "Location TBA",
-          anchor: null,
-        },
-        sourceEvents: [event],
-        activity: result,
-        selectedEventIndex: 0,
-        trigger,
-      });
-      onLandmarkSelected?.(null);
-      return true;
+    const useMap = landmark && discoveryView?.getMode() !== "phone";
+    if (!landmark && !result?.sourceEvent) return false;
+    if (useMap) {
+      restoreDiscoveryList = Boolean(
+        result.id && discoveryView?.getMode() === "compact",
+      );
+      discoveryView?.showMap();
+      selectMapVenue(result, landmark);
     }
-    if (!pillLayer.selectResult(result, { notify: false })) return false;
-    onLandmarkSelected?.(landmark.id);
-    eventPanel.open({
-      landmark,
-      sourceEvents: landmark.events,
-      selectedEventIndex: result.eventIndex,
-      activity: result,
-      trigger,
-    });
-    pillLayer.setNavigationTarget(landmark.id);
-    focusMapLocation(map, landmark.anchor);
-    return true;
+    if (result.id && discoveryView) {
+      selectedRow = { id: result.id, trigger };
+      discoveryView.setSelectedRow(result.id);
+    }
+    return eventPanel.open(detailInput(result, landmark, trigger));
+  };
+  const updateRows = (result) => {
+    if (!discoveryView || !result) return;
+    lastRows = discoveryRows(result.occurrences ?? [], {
+      includeOffMap: discoveryView.getMode() === "phone",
+    }).map((row) => ({
+      ...row,
+      category: eventCategory(row.sourceEvent, { fallback: "Other" }),
+    }));
+    discoveryView.setRows(lastRows);
+    if (selectedRow && !lastRows.some(({ id }) => id === selectedRow.id))
+      eventPanel.close({ restoreFocus: false });
   };
   const eventSearch = createLandmarkEventSearch({
     categories: NAVBAR_CATEGORIES.filter((category) =>
       availableCategories.has(category),
     ),
     discoveryModel,
-    getMapBounds: () => map.getBounds?.() ?? null,
+    filterHost: discoveryView?.filterHost,
+    showMapArea: () => discoveryView?.getMode() !== "phone",
+    onTitleQueryChange: (query) => discoveryView?.setQuery(query),
+    getMapBounds: () =>
+      discoveryView?.getMode() === "phone" ? null : (map?.getBounds() ?? null),
     requestLocation: async () => {
       const current = locationController?.snapshot?.({ includeExact: true });
       if (Array.isArray(current?.coordinates)) return current.coordinates;
@@ -201,8 +234,15 @@ export function addEsplanadePerformanceScene(
       );
     },
     onFilterResult: (result) => {
-      densityMinimap.setDiscoveryResult(result);
-      return pillLayer.applyDiscoveryResult(result);
+      if (lastDiscoveryResult !== result) updateRows(result);
+      lastDiscoveryResult = result;
+      densityMinimap?.setDiscoveryResult(result);
+      return (
+        pillLayer?.applyDiscoveryResult(result) ?? {
+          ...result,
+          results: result.events,
+        }
+      );
     },
     onResultSelect: selectEventResult,
   });
@@ -217,6 +257,8 @@ export function addEsplanadePerformanceScene(
       ? "full"
       : "viewport";
   const refreshEventSearch = () => {
+    if (discoveryView && !diagnosticWorkloads && !mapAreaFilterActive)
+      return null;
     const startedAt = diagnosticWorkloads ? performance.now() : 0;
     const result =
       moveEndRefreshMode === "full"
@@ -234,7 +276,60 @@ export function addEsplanadePerformanceScene(
     return result;
   };
   let refreshOnMoveEnd = diagnosticWorkloads?.moveEndSearchRefresh !== false;
-  if (refreshOnMoveEnd) map.on?.("moveend", refreshEventSearch);
+  const attachMap = (nextMap, nextDiscoveryAreaAsset = discoveryAreaAsset) => {
+    if (pillLayer || !nextMap) return;
+    map = nextMap;
+    pillLayer = createLandmarkEventPillLayer({
+      map,
+      onHidden: ({ trigger }) => {
+        if (trigger?.getAttribute("aria-expanded") === "true")
+          eventPanel.close({ restoreFocus: false });
+      },
+      onEventsChanged: (change) => eventPanel.refresh(change),
+      panelId: eventPanel.id,
+      discoveryPins: Boolean(discoveryView),
+      onSelect: (selection) => {
+        const { landmark, trigger } = selection;
+        if (discoveryView) eventPanel.close({ restoreFocus: false });
+        onLandmarkSelected?.(landmark.id);
+        if (discoveryView) {
+          pillLayer.setNavigationTarget(landmark.id);
+          discoveryView.revealVenue(landmark.id);
+        } else {
+          pillLayer.setNavigationTarget(null);
+          focusVenue(landmark.anchor);
+          eventPanel.open({ ...selection, trigger });
+        }
+      },
+    });
+    reconcilePills();
+    if (diagnosticWorkloads?.densityMinimap !== false)
+      densityMinimap = createEventDensityMinimap({
+        discoveryAreaAsset: nextDiscoveryAreaAsset,
+        discoveryModel,
+        map,
+        trackViewport: diagnosticWorkloads?.minimapViewportTracking !== false,
+        performanceDiagnostics: Boolean(diagnosticWorkloads),
+        renderMode: diagnosticWorkloads?.minimapRenderMode,
+      });
+    if (refreshOnMoveEnd) map.on("moveend", refreshEventSearch);
+    eventSearch.refreshViewport();
+    if (discoveryView?.getMode() === "phone") return;
+    if (pendingMapSelection) {
+      const { result, landmark } = pendingMapSelection;
+      pendingMapSelection = null;
+      selectMapVenue(result, landmark);
+    }
+  };
+  const detachMap = () => {
+    if (!map) return;
+    map.off("moveend", refreshEventSearch);
+    densityMinimap?.destroy();
+    pillLayer?.destroy();
+    map = null;
+    pillLayer = null;
+    densityMinimap = null;
+  };
   if (diagnosticWorkloads) {
     document.body.dataset.eventSearchMoveEndRefreshEnabled =
       String(refreshOnMoveEnd);
@@ -283,7 +378,13 @@ export function addEsplanadePerformanceScene(
     const snapshot = eventSnapshot();
     for (const subscriber of eventSubscribers) subscriber(snapshot);
   };
-  const unsubscribeEventSearch = eventSearch.subscribe(publishEventSnapshot);
+  const unsubscribeEventSearch = eventSearch.subscribe((snapshot) => {
+    mapAreaFilterActive = snapshot.filterTokens.some(
+      ({ optionId }) => optionId === "where:map-area",
+    );
+    discoveryView?.setActiveFilterCount(snapshot.filterTokens.length);
+    publishEventSnapshot();
+  });
   const unsubscribeEventPanel = eventPanel.subscribe(publishEventSnapshot);
   const searchActionIds = new Set([
     "event.applyquery",
@@ -322,16 +423,34 @@ export function addEsplanadePerformanceScene(
     return eventPanel.dispatch(actionId, args);
   };
 
+  if (map) attachMap(map);
+  else eventSearch.refresh();
+
   return [
     {
       id: "landmark-event-pills",
+      attachMap,
+      detachMap,
+      setTitleQuery: (query) => eventSearch.setQuery?.(query),
+      selectDiscoveryRow: (row, trigger) => selectEventResult(row, trigger),
+      refreshDiscoveryAreas: () => {
+        discoveryModel = createDiscoveryModel();
+        densityMinimap?.setDiscoveryModel(discoveryModel);
+        eventSearch.setDiscoveryModel(discoveryModel);
+        publishDiscoveryCandidates();
+      },
+      refreshDiscoveryMode: () => {
+        eventPanel.syncModality();
+        updateRows(lastDiscoveryResult);
+        eventSearch.refreshViewport();
+      },
       setDiagnosticMinimapViewportTracking: (enabled) =>
-        densityMinimap.setViewportTracking?.(enabled) ?? false,
+        densityMinimap?.setViewportTracking?.(enabled) ?? false,
       setDiagnosticMoveEndSearchRefresh: (enabled) => {
         const next = Boolean(enabled);
         if (next === refreshOnMoveEnd) return false;
-        if (next) map.on?.("moveend", refreshEventSearch);
-        else map.off?.("moveend", refreshEventSearch);
+        if (next) map?.on?.("moveend", refreshEventSearch);
+        else map?.off?.("moveend", refreshEventSearch);
         refreshOnMoveEnd = next;
         document.body.dataset.eventSearchMoveEndRefreshEnabled =
           String(refreshOnMoveEnd);
@@ -374,22 +493,7 @@ export function addEsplanadePerformanceScene(
         );
         const previousHash = JSON.stringify(landmarks);
         const nextHash = JSON.stringify(nextLandmarks);
-        const nextOffMap = canonicalActivities
-          .filter(
-            (activity) =>
-              !activity.venueGroups.some(
-                (group) => group.publicPlacement === "mapped",
-              ),
-          )
-          .map((activity) =>
-            activityEvent(
-              activity,
-              activity.venueGroups.find(
-                (group) => group.publicPlacement === "off_map",
-              ),
-              null,
-            ),
-          );
+        const nextOffMap = toOffMapEvents(canonicalActivities);
         const offMapChanged =
           JSON.stringify(offMapEvents) !== JSON.stringify(nextOffMap);
         const nextSnapshotId =
@@ -403,32 +507,34 @@ export function addEsplanadePerformanceScene(
         )
           return { changed: false };
         landmarks = nextLandmarks;
-        activities = canonicalActivities;
         offMapEvents = nextOffMap;
         sourceSnapshotId = nextSnapshotId;
-        pillLayer.reconcile({
-          runStatus: "success",
-          landmarks: landmarks.map((landmark) => ({
-            landmark,
-            sourceEvents: landmark.events,
-          })),
-        });
+        reconcilePills();
         discoveryModel = createDiscoveryModel();
-        densityMinimap.setDiscoveryModel(discoveryModel);
+        densityMinimap?.setDiscoveryModel(discoveryModel);
         eventSearch.setDiscoveryModel?.(discoveryModel);
+        if (selectedRow) {
+          const replacement = lastRows.find(({ id }) => id === selectedRow.id);
+          if (replacement) {
+            const landmark = landmarks.find(
+              ({ id }) => id === replacement.landmarkId,
+            );
+            eventPanel.refresh(
+              detailInput(replacement, landmark, selectedRow.trigger),
+            );
+          }
+        }
         publishDiscoveryCandidates();
         document.body.dataset.landmarkEventPillCount = String(landmarks.length);
         return { changed: true };
       },
       finalize: () => {
-        if (refreshOnMoveEnd) map.off?.("moveend", refreshEventSearch);
+        detachMap();
         unsubscribeEventSearch();
         unsubscribeEventPanel();
         eventSubscribers.clear();
-        pillLayer.destroy();
         eventPanel.destroy();
         eventSearch.destroy();
-        densityMinimap.destroy();
       },
     },
   ];

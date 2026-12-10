@@ -247,7 +247,7 @@ test("a real WebGL2 initialization failure restores a visible recovery surface w
     };
   });
   await page.route("**/api/**", (route) => route.abort("blockedbyclient"));
-  await page.goto("/?emptyApprovedSnapshot");
+  await page.goto("/?view=map&emptyApprovedSnapshot");
   await expect(page.locator("body")).toHaveAttribute(
     "data-application-error",
     "webgl2_unavailable",

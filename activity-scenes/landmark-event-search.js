@@ -17,6 +17,7 @@ import {
 import { classifyEventQuery } from "./events/event-query-classifier.js";
 import { createEventQueryController } from "./events/event-query-controller.js";
 import { createSearchExamples } from "./search-examples.js";
+import { createEventSidebarFilters } from "./events/event-sidebar-filters.js";
 
 const CATEGORY_ICONS = {
   Exhibitions: "ph-images-square",
@@ -206,6 +207,9 @@ export function createLandmarkEventSearch({
   onResultSelect,
   onSearch,
   requestLocation = defaultLocationRequest,
+  filterHost,
+  showMapArea = () => true,
+  onTitleQueryChange,
 }) {
   const existing = document.getElementById("landmark-event-search");
   if (existing)
@@ -223,6 +227,9 @@ export function createLandmarkEventSearch({
   let activeDimension = null;
   let wantsOpen = false;
   let legacyQuery = "";
+  let titleQuery = "";
+  let sidebarFilters;
+  let whereSelectionRevision = 0;
   let editingQuery = false;
   let cachedDiscoveryResult = null;
   let reconciliationNotice = "";
@@ -356,7 +363,10 @@ export function createLandmarkEventSearch({
   const snapshot = () => ({
     revision,
     query: legacyQuery.slice(0, 500),
-    resultsOpen: wantsOpen && !results.hidden,
+    titleQuery: titleQuery.slice(0, 500),
+    resultsOpen: filterHost
+      ? Boolean(resultItems.length)
+      : wantsOpen && !results.hidden,
     filterOptions: catalog.all.slice(0, 100).map((option) => ({
       id: option.id,
       dimension: option.dimension,
@@ -404,6 +414,7 @@ export function createLandmarkEventSearch({
   };
 
   const openPopover = ({ publishChange = true } = {}) => {
+    if (filterHost) return;
     const wasOpen = wantsOpen;
     wantsOpen = true;
     root.classList.add("is-open");
@@ -496,34 +507,41 @@ export function createLandmarkEventSearch({
     appendQuery();
   };
 
-  const parametersForOption = async (selected) => {
+  const parametersForOption = async (selected, isCurrent = () => true) => {
+    const report = (state, message) => {
+      if (!isCurrent()) return;
+      if (sidebarFilters) sidebarFilters.setLocationStatus(message);
+      else {
+        root.dataset.state = state;
+        status.textContent = message;
+      }
+    };
     let parameters = {};
     if (selected.kind === "bounds") {
       const bounds = normalizeBounds(getMapBounds());
       if (!bounds) {
-        root.dataset.state = "error";
-        status.textContent = "The current map area is unavailable.";
+        report("error", "The current map area is unavailable.");
         return null;
       }
       parameters = bounds;
     }
     if (selected.kind === "radius") {
-      root.dataset.state = "pending-permission";
       root.setAttribute("aria-busy", "true");
-      status.textContent = "Getting your location…";
+      report("pending-permission", "Getting your location…");
       try {
         const center = normalizePosition(await requestLocation());
         if (!center) throw new Error("Location is unavailable.");
         parameters = { center, radiusKm: 3 };
       } catch (error) {
-        root.dataset.state = "permission-denied";
-        status.textContent =
-          error?.message || "Location access was not granted.";
-        root.setAttribute("aria-busy", "false");
+        report(
+          "permission-denied",
+          error?.message || "Location access was not granted.",
+        );
         openPopover();
         return null;
+      } finally {
+        root.setAttribute("aria-busy", "false");
       }
-      root.setAttribute("aria-busy", "false");
     }
     return parameters;
   };
@@ -566,6 +584,28 @@ export function createLandmarkEventSearch({
       },
       { advanceFrom: selected.dimension },
     );
+  };
+
+  const selectSidebarOption = (option) => {
+    const apply = (parameters) => {
+      const nextTokens = selectFilterToken(tokens, option, parameters);
+      executeAction("event.setfilter", {
+        facet: option.dimension,
+        values: nextTokens.filter(
+          ({ dimension }) => dimension === option.dimension,
+        ),
+      });
+    };
+    if (!["bounds", "radius"].includes(option.kind)) {
+      apply({});
+      return;
+    }
+    const requestRevision = ++whereSelectionRevision;
+    const isCurrent = () =>
+      !destroyed && requestRevision === whereSelectionRevision;
+    void parametersForOption(option, isCurrent).then((parameters) => {
+      if (parameters && isCurrent()) apply(parameters);
+    });
   };
 
   const commitDraftQuery = async () => {
@@ -827,7 +867,7 @@ export function createLandmarkEventSearch({
     results.replaceChildren();
     resultItems = result.results ?? result.events ?? [];
     renderedResultCount = 0;
-    if (!wantsOpen || !resultItems.length) {
+    if (filterHost || !wantsOpen || !resultItems.length) {
       results.hidden = true;
       return;
     }
@@ -863,6 +903,7 @@ export function createLandmarkEventSearch({
   const filtersFor = (candidateTokens = tokens) => ({
     ...projectFilterTokens(candidateTokens),
     query: legacyQuery,
+    ...(titleQuery ? { titleQuery } : {}),
   });
 
   const renderRecovery = (result) => {
@@ -921,7 +962,7 @@ export function createLandmarkEventSearch({
         : "");
     reconciliationNotice = "";
     root.classList.toggle("has-no-results", Boolean(status.textContent));
-    renderRecovery(result);
+    if (!filterHost) renderRecovery(result);
     renderResults(result);
     return result;
   };
@@ -946,6 +987,11 @@ export function createLandmarkEventSearch({
   };
 
   const refreshMapAreaToken = () => {
+    if (
+      (filterHost && !showMapArea()) ||
+      !tokens.some(({ optionId }) => optionId === "where:map-area")
+    )
+      return;
     const bounds = normalizeBounds(getMapBounds());
     if (!bounds) return;
     tokens = tokens.map((token) =>
@@ -967,12 +1013,37 @@ export function createLandmarkEventSearch({
           : onSearch?.(legacyQuery);
     });
   const refreshViewport = () => {
+    sidebarFilters?.render(catalog, tokens, showMapArea());
     if (tokens.some(({ optionId }) => optionId === "where:map-area"))
       return update();
     if (!cachedDiscoveryResult) return null;
     return withLoadingState(
       () => onFilterResult?.(cachedDiscoveryResult) ?? cachedDiscoveryResult,
     );
+  };
+  const syncFilters = () => {
+    if (sidebarFilters) sidebarFilters.render(catalog, tokens, showMapArea());
+    else {
+      renderTokens();
+      renderOptionGroups();
+    }
+  };
+  const clearLocationStatus = () => {
+    whereSelectionRevision += 1;
+    sidebarFilters?.setLocationStatus("");
+  };
+  const updateTitleQuery = (query) => {
+    titleQuery = query;
+    onTitleQueryChange?.(titleQuery);
+  };
+  const setQuery = (query) => {
+    const next = String(query ?? "");
+    if (next === titleQuery && !legacyQuery) return;
+    legacyQuery = "";
+    updateTitleQuery(next);
+    const result = update();
+    publish();
+    return result;
   };
   const executeAction = (
     actionId,
@@ -997,7 +1068,7 @@ export function createLandmarkEventSearch({
         },
         countResults: ({ query, filterTokens }) =>
           activeDiscoveryModel?.filter({
-            ...projectFilterTokens(filterTokens),
+            ...filtersFor(filterTokens),
             query,
           })?.matchedEvents ?? resultItems.length,
       });
@@ -1011,14 +1082,22 @@ export function createLandmarkEventSearch({
       }
       if (result.data.outcome !== "applied" || !result.changed) return result;
       const state = controller.snapshot();
+      if (
+        JSON.stringify(
+          state.filterTokens.find(({ dimension }) => dimension === "where"),
+        ) !==
+        JSON.stringify(tokens.find(({ dimension }) => dimension === "where"))
+      )
+        clearLocationStatus();
       tokens = state.filterTokens;
+      if (state.residualQuery && state.residualQuery !== legacyQuery)
+        updateTitleQuery("");
       legacyQuery = state.residualQuery;
       editingQuery = false;
       input.value = "";
       input.placeholder = "Add details";
       activeDimension = nextUnfilledDimension(state.phrases.at(-1)?.facet);
-      renderTokens();
-      renderOptionGroups();
+      syncFilters();
       openPopover({ publishChange: false });
       update();
       publish();
@@ -1057,6 +1136,7 @@ export function createLandmarkEventSearch({
         values: args.priceBand ? [`price:${args.priceBand}`] : [],
       });
     if (actionId === "event.search") {
+      updateTitleQuery("");
       legacyQuery = String(args.query ?? "").trim();
       editingQuery = false;
       input.value = "";
@@ -1095,14 +1175,23 @@ export function createLandmarkEventSearch({
           value.label ? { ...value.option, label: value.label } : value.option,
           value.parameters,
         );
+      if (args.facet === "where") clearLocationStatus();
       tokens = nextTokens;
       if (clearQuery) legacyQuery = "";
     } else if (actionId === "event.removefilter") {
       if (!tokens.some(({ optionId }) => optionId === args.filterId))
         return false;
+      if (
+        tokens.some(
+          ({ dimension, optionId }) =>
+            dimension === "where" && optionId === args.filterId,
+        )
+      )
+        clearLocationStatus();
       tokens = removeFilterToken(tokens, args.filterId);
       if (clearQuery) legacyQuery = "";
     } else if (actionId === "event.clearfilters") {
+      clearLocationStatus();
       tokens = [];
       legacyQuery = "";
       editingQuery = false;
@@ -1126,8 +1215,7 @@ export function createLandmarkEventSearch({
     } else return false;
     activeDimension = nextUnfilledDimension(advanceFrom);
     input.placeholder = "Add details";
-    renderTokens();
-    renderOptionGroups();
+    syncFilters();
     openPopover();
     update();
     publish();
@@ -1255,11 +1343,10 @@ export function createLandmarkEventSearch({
   const closeWhenClickingAway = (event) => {
     if (!root.contains(event.target)) closePopover();
   };
-  document.addEventListener("pointerdown", closeWhenClickingAway);
-  const stopWatchingOverlays = closeWhenAnotherOverlayOpens(
-    "event-search",
-    closePopover,
-  );
+  if (!filterHost)
+    document.addEventListener("pointerdown", closeWhenClickingAway);
+  const stopWatchingOverlays =
+    !filterHost && closeWhenAnotherOverlayOpens("event-search", closePopover);
   const setCollapsed = (collapsed) => {
     root.classList.toggle("is-collapsed", collapsed);
     if (collapsed) {
@@ -1267,36 +1354,48 @@ export function createLandmarkEventSearch({
       input.blur();
     }
   };
-  const stopWatchingOverlayState = watchOverlayState(({ id, open }) => {
-    if (id === "event-search") {
-      if (open) setCollapsed(false);
-      return;
-    }
-    setCollapsed(open);
-  });
+  const stopWatchingOverlayState =
+    !filterHost &&
+    watchOverlayState(({ id, open }) => {
+      if (id === "event-search") {
+        if (open) setCollapsed(false);
+        return;
+      }
+      setCollapsed(open);
+    });
 
   popover.prepend(status, recovery);
   controls.append(builder, popover);
   root.append(label, controls, collapsedIndicator);
-  document.body.append(root);
-  renderTokens();
-  renderOptionGroups();
-
-  searchExamples = createSearchExamples({
-    input,
-    root,
-    isIdle: () => !wantsOpen && !tokens.length && !legacyQuery,
-  });
+  if (filterHost) {
+    sidebarFilters = createEventSidebarFilters({
+      host: filterHost,
+      selectOption: selectSidebarOption,
+      clearGroup: (facet) =>
+        executeAction("event.setfilter", { facet, values: [] }),
+      applyDates: (startDate, endDate) =>
+        executeAction("event.setdaterange", { startDate, endDate }),
+    });
+  } else {
+    document.body.append(root);
+    searchExamples = createSearchExamples({
+      input,
+      root,
+      isIdle: () => !wantsOpen && !tokens.length && !legacyQuery,
+    });
+  }
+  syncFilters();
 
   return {
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
-      searchExamples.destroy();
+      searchExamples?.destroy();
+      sidebarFilters?.destroy();
       subscribers.clear();
       document.removeEventListener("pointerdown", closeWhenClickingAway);
-      stopWatchingOverlays();
-      stopWatchingOverlayState();
+      if (stopWatchingOverlays) stopWatchingOverlays();
+      if (stopWatchingOverlayState) stopWatchingOverlayState();
       root.remove();
     },
     input,
@@ -1320,6 +1419,7 @@ export function createLandmarkEventSearch({
       return result;
     },
     snapshot,
+    setQuery,
     subscribe(listener, { emitCurrent = false } = {}) {
       if (typeof listener !== "function")
         throw new TypeError("Event-search subscriber must be callable");
@@ -1345,10 +1445,7 @@ export function createLandmarkEventSearch({
         reconciliationNotice = `${reconciled.removed
           .map(({ label: removedLabel }) => removedLabel)
           .join(", ")} is no longer available.`;
-      if (catalogChanged || reconciled.removed.length) {
-        renderTokens();
-        renderOptionGroups();
-      }
+      if (catalogChanged || reconciled.removed.length) syncFilters();
       update();
       publish();
     },

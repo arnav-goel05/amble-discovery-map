@@ -120,7 +120,7 @@ test("unavailable geographic context leaves discovery usable with clear feedback
   );
   await expect(page.locator(".map-context-notice")).toBeVisible();
   await expect(
-    page.getByRole("combobox", { name: "Filter events" }),
+    page.getByRole("searchbox", { name: "Search event names" }),
   ).toBeVisible();
 });
 

@@ -1,0 +1,99 @@
+.landmark-event-pill.landmark-event-pill--discovery {
+  width: 44px;
+  height: 40px;
+}
+
+.landmark-event-pill--discovery.is-hidden {
+  visibility: hidden;
+}
+
+.landmark-event-pill--discovery .landmark-event-pill__card,
+.landmark-event-pill--discovery.is-navigation-target
+  .landmark-event-pill__card {
+  bottom: 100%;
+  display: grid;
+  width: 44px;
+  height: 42px;
+  place-items: center;
+  transform: translate(-50%, 5px);
+  overflow: visible;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.landmark-event-pill--discovery .landmark-event-pill__card::before {
+  width: 23px;
+  height: 23px;
+  transform: translateY(-2px) rotate(-45deg);
+  border: 3px solid #fff;
+  border-radius: 50% 50% 50% 5px;
+  background: radial-gradient(circle, #fff 0 33%, #07878a 38%);
+  box-shadow: 0 1px 4px #233a4366;
+  content: "";
+}
+
+.landmark-event-pill--discovery .landmark-event-pill__copy {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  display: none;
+  width: max-content;
+  max-width: 205px;
+  padding: 10px 14px;
+  transform: translateX(-50%);
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 2px 8px #18263a2a;
+  pointer-events: none;
+}
+
+.landmark-event-pill--discovery .landmark-event-pill__title {
+  color: #171b32;
+  font-size: 14px;
+}
+
+.landmark-event-pill--discovery .landmark-event-pill__location {
+  display: none;
+}
+
+.landmark-event-pill--discovery.is-navigation-target .landmark-event-pill__copy,
+.landmark-event-pill--discovery
+  .landmark-event-pill__card:hover
+  .landmark-event-pill__copy,
+.landmark-event-pill--discovery
+  .landmark-event-pill__card:focus-visible
+  .landmark-event-pill__copy {
+  display: block;
+}
+
+.event-discovery-map-error {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: 32px;
+  background: #eff4f3;
+  color: #171b32;
+  text-align: center;
+}
+
+.event-discovery-map-error p {
+  max-width: 26ch;
+  margin: 0;
+}
+
+.event-discovery-map-error button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid #087d81;
+  border-radius: 8px;
+  background: #fff;
+  color: #09696b;
+  cursor: pointer;
+}

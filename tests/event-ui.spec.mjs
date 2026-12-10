@@ -53,7 +53,9 @@ test("empty approved snapshot renders no highlights, pills, or panels", async ({
     ),
   ).toHaveCount(0);
   await expect(page.locator("#map-guidance")).toHaveCount(0);
-  await expect(page.locator("#landmark-event-search-input")).toBeVisible();
+  await expect(
+    page.getByRole("searchbox", { name: "Search event names" }),
+  ).toBeVisible();
   await expect(page.locator(".app-brand")).toHaveCount(0);
   await expect(page.locator("body")).not.toHaveAttribute(
     "data-tile-error-count",
@@ -97,7 +99,10 @@ test("empty approved snapshot renders no highlights, pills, or panels", async ({
 
   await page.evaluate(() => window._map.remove());
   await expect(page.locator(".landmark-event-pill")).toHaveCount(0);
-  await expect(page.locator("#landmark-event-panel")).toHaveCount(0);
+  await expect(page.locator("#landmark-event-panel")).toBeHidden();
+  await expect(
+    page.getByRole("searchbox", { name: "Search event names" }),
+  ).toBeVisible();
 });
 
 test("clicking the map dismisses whichever side panel is open", async ({
@@ -265,15 +270,18 @@ test("search selection centers the event pill without a redundant direction poin
       { timeout: 30_000 },
     )
     .toBe("mounted");
-  await page.locator("#landmark-event-search-input").fill("Sampan Rides");
+  const search = page.getByRole("searchbox", { name: "Search event names" });
+  await search.fill("Sampan Rides");
   await page
-    .locator(".landmark-event-search__result", { hasText: "Sampan Rides" })
-    .evaluate((button) => button.click());
-  await expect(page.locator("#landmark-event-search-results")).toBeHidden();
-  const selectedLandmarkId = await page
-    .locator("body")
-    .getAttribute("data-poi-selected-layer-id");
-  expect(selectedLandmarkId).toBeTruthy();
+    .locator(".event-discovery__row", { hasText: "Sampan Rides" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: /Sampan Rides/i }),
+  ).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-poi-selected-layer-id",
+    /\S+/,
+  );
   await expect(page.locator("body")).toHaveAttribute(
     "data-poi-selected-maximum-screen-space-error",
     "4",
@@ -308,7 +316,7 @@ test("search selection centers the event pill without a redundant direction poin
       ".landmark-event-pill.is-navigation-target .landmark-event-pill__card",
     ),
   ).toBeVisible();
-  await expect(page.locator("#landmark-event-search-results")).toBeHidden();
+  await expect(search).toHaveValue("Sampan Rides");
   await expect
     .poll(
       async () =>

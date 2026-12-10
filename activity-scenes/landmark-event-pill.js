@@ -1,3 +1,4 @@
+import "./events/event-discovery-map.css";
 import { plainText } from "./plain-text.js";
 import { landmarkInputIdentity } from "./events/event-map-reconciliation.js";
 import {
@@ -59,7 +60,10 @@ const CATEGORY_RULES = [
   ],
 ];
 
-export function eventCategory(event = {}) {
+export function eventCategory(
+  event = {},
+  { fallback = "Tours & Experiences" } = {},
+) {
   const list = (value) => (Array.isArray(value) ? value : value ? [value] : []);
   const explicit = [
     event.category,
@@ -71,6 +75,13 @@ export function eventCategory(event = {}) {
   ]
     .flat()
     .filter((value) => typeof value === "string" && value.trim());
+  const namedCategory = CATEGORY_RULES.find(([category]) =>
+    explicit.some(
+      (label) =>
+        label.trim().toLocaleLowerCase() === category.toLocaleLowerCase(),
+    ),
+  );
+  if (namedCategory) return namedCategory[0];
   const primaryText = [...explicit, event.title, event.venue]
     .filter(Boolean)
     .join(" ");
@@ -81,7 +92,7 @@ export function eventCategory(event = {}) {
   const descriptionMatch = CATEGORY_RULES.find(([, rule]) =>
     rule.test(event.description || ""),
   );
-  return descriptionMatch?.[0] || "Tours & Experiences";
+  return descriptionMatch?.[0] || fallback;
 }
 
 function normalizeEvent(event, landmarkId, index) {
@@ -120,24 +131,34 @@ function makeElement(tag, className, content) {
   return element;
 }
 
-function createPillDom(landmark, panelId) {
+function createPillDom(landmark, panelId, mapContainer, discoveryPins) {
   const root = makeElement("section", "landmark-event-pill");
   root.id = `${landmark.id}-event-pill`;
   root.setAttribute("aria-label", `${landmark.label} upcoming events`);
+  root.classList.toggle("landmark-event-pill--discovery", discoveryPins);
 
   const card = makeElement("div", "landmark-event-pill__card");
   card.tabIndex = 0;
   card.setAttribute("role", "button");
-  card.setAttribute("aria-expanded", "false");
-  card.setAttribute("aria-controls", panelId);
-  card.setAttribute("aria-label", `Open ${landmark.label} event details`);
+  if (!discoveryPins) card.setAttribute("aria-expanded", "false");
+  card.setAttribute(
+    "aria-controls",
+    discoveryPins ? "event-discovery-list" : panelId,
+  );
+  card.setAttribute(
+    "aria-label",
+    discoveryPins
+      ? `View matching events at ${landmark.label}`
+      : `Open ${landmark.label} event details`,
+  );
 
   const copy = makeElement("div", "landmark-event-pill__copy");
   copy.append(makeElement("div", "landmark-event-pill__title"));
   copy.append(makeElement("div", "landmark-event-pill__location"));
   card.append(copy);
   root.appendChild(card);
-  document.body.appendChild(root);
+  if (mapContainer) root.style.position = "absolute";
+  (mapContainer ?? document.body).appendChild(root);
   return { card, root };
 }
 
@@ -150,11 +171,11 @@ function renderState(state) {
   location.hidden = !event.locationLabel;
 }
 
-function updatePosition(map, state, minZoom, onHidden, point) {
+function updatePosition(map, state, minZoom, onHidden, point, width, height) {
   const cardWidth = state.cardWidth || state.root.offsetWidth;
   const edgePadding = 18;
   const minCardCenter = edgePadding + cardWidth / 2;
-  const maxCardCenter = window.innerWidth - edgePadding - cardWidth / 2;
+  const maxCardCenter = width - edgePadding - cardWidth / 2;
   const cardCenter = Math.min(Math.max(point.x, minCardCenter), maxCardCenter);
   const isNavigationTarget = state.root.classList.contains(
     "is-navigation-target",
@@ -163,9 +184,9 @@ function updatePosition(map, state, minZoom, onHidden, point) {
     state.matchesSearch &&
     (map.getZoom() >= minZoom || isNavigationTarget) &&
     point.x >= -VIEWPORT_MARGIN &&
-    point.x <= window.innerWidth + VIEWPORT_MARGIN &&
+    point.x <= width + VIEWPORT_MARGIN &&
     point.y >= -VIEWPORT_MARGIN &&
-    point.y <= window.innerHeight + VIEWPORT_MARGIN;
+    point.y <= height + VIEWPORT_MARGIN;
 
   if (state.isVisible && !isNearLocation) {
     const wasInteracting =
@@ -197,11 +218,13 @@ export function createLandmarkEventPillLayer({
   onHidden,
   onEventsChanged,
   panelId,
+  discoveryPins = false,
   minZoom = LANDMARK_PILL_MIN_ZOOM,
   rotationMs = DEFAULT_ROTATION_MS,
   now = Date.now,
 }) {
   const states = [];
+  const mapContainer = map.getContainer?.();
   const clusterLayer = createLandmarkEventClusterLayer({ map, minZoom });
   let positionFrame = null;
   let positionFallback = null;
@@ -241,21 +264,23 @@ export function createLandmarkEventPillLayer({
     }
     recordPositionPass();
     const currentZoom = Number(map.getZoom?.());
+    const width = mapContainer?.clientWidth ?? window.innerWidth;
+    const height = mapContainer?.clientHeight ?? window.innerHeight;
     const clusterLocations = [];
     for (const state of states) {
       const point = map.project([
         state.landmark.anchor.lng,
         state.landmark.anchor.lat,
       ]);
-      updatePosition(map, state, minZoom, onHidden, point);
+      updatePosition(map, state, minZoom, onHidden, point, width, height);
       const isNavigationTarget = state.root.classList.contains(
         "is-navigation-target",
       );
       const isInViewport =
         point.x >= -VIEWPORT_MARGIN &&
-        point.x <= window.innerWidth + VIEWPORT_MARGIN &&
+        point.x <= width + VIEWPORT_MARGIN &&
         point.y >= -VIEWPORT_MARGIN &&
-        point.y <= window.innerHeight + VIEWPORT_MARGIN;
+        point.y <= height + VIEWPORT_MARGIN;
       if (
         currentZoom < minZoom &&
         state.matchesSearch &&
@@ -419,7 +444,12 @@ export function createLandmarkEventPillLayer({
     const visibleEventIndices = visibleInputIndices(input);
     if (!visibleEventIndices.length) return null;
 
-    const { card, root } = createPillDom(landmark, panelId);
+    const { card, root } = createPillDom(
+      landmark,
+      panelId,
+      mapContainer,
+      discoveryPins,
+    );
     const state = {
       activeIndex: visibleEventIndices[0],
       card,

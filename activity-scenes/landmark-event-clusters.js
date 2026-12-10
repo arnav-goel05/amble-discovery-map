@@ -147,7 +147,9 @@ function createClusterDom(cluster, map, minZoom, navigationOptions) {
   button.className = "landmark-event-cluster__count";
   button.type = "button";
   root.appendChild(button);
-  document.body.appendChild(root);
+  const mapContainer = map.getContainer?.();
+  if (mapContainer) root.style.position = "absolute";
+  (mapContainer ?? document.body).appendChild(root);
 
   const record = {
     button,

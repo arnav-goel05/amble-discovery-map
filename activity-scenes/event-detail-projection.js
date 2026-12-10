@@ -128,9 +128,16 @@ function canonicalActivity(event) {
   );
 }
 
-function venueForSession(activity, session) {
+function venueForSession(activity, session, preferredVenueGroupId) {
   const venueGroupIds = new Set(session.venueGroupIds ?? []);
+  const preferred = activity.venueGroups.find(
+    ({ venueGroupId, sessionIds }) =>
+      venueGroupId === preferredVenueGroupId &&
+      (venueGroupIds.has(venueGroupId) ||
+        sessionIds?.includes(session.sessionId)),
+  );
   return (
+    preferred ??
     activity.venueGroups.find(({ venueGroupId }) =>
       venueGroupIds.has(venueGroupId),
     ) ??
@@ -141,12 +148,16 @@ function venueForSession(activity, session) {
   );
 }
 
-function expandCanonicalActivity(activity, nowMs) {
+function expandCanonicalActivity(activity, nowMs, preferredVenueGroupId) {
   if (activity.sessions.length === 0) return [activity];
   return activity.sessions
     .filter((session) => isCurrentSession(session, nowMs))
     .map((session) => {
-      const venueGroup = venueForSession(activity, session);
+      const venueGroup = venueForSession(
+        activity,
+        session,
+        preferredVenueGroupId,
+      );
       return {
         ...activity,
         id: session.sessionId,
@@ -223,7 +234,10 @@ function normalizeEvent(event, landmark, index) {
     organizer: optionalText(event.organizer),
     eventUrl,
     references,
-    anchor: event.coordinates || landmark.anchor || null,
+    anchor:
+      event.publicPlacement === "off_map"
+        ? null
+        : event.coordinates || landmark.anchor || null,
     landmarkId: event.approvedLocationId ?? landmark.id,
     venueGroupId: event.projectedVenueGroupId ?? null,
     sourceEvent: event,
@@ -335,6 +349,7 @@ export function projectEventDetails({
   sourceEvents = [],
   activity = null,
   now = Date.now,
+  preferredVenueGroupId = null,
 }) {
   if (!landmark || !Array.isArray(sourceEvents)) return [];
   const nowMs = Number(typeof now === "function" ? now() : now);
@@ -347,7 +362,7 @@ export function projectEventDetails({
   ).entries()) {
     if (["expired", "archived"].includes(event.lifecycleState)) continue;
     const expanded = canonicalActivity(event)
-      ? expandCanonicalActivity(event, nowMs)
+      ? expandCanonicalActivity(event, nowMs, preferredVenueGroupId)
       : [event];
     for (const candidate of expanded) {
       const start =

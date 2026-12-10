@@ -82,8 +82,6 @@ const immutableGeometryUrl = (reference) => {
 };
 if (runDir)
   fs.mkdirSync(path.join(runDir, "frontend/evidence"), { recursive: true });
-const pill = (page, landmark) =>
-  page.locator(`[id=${JSON.stringify(`${landmark.id}-event-pill`)}]`);
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(
@@ -150,10 +148,19 @@ test("staged successful snapshot mounts every landmark once and opens the shared
     landmarks.map((landmark) => `${landmark.id}-event-pill`).toSorted(),
   );
   if (landmarks.length) {
-    const trigger = pill(page, landmarks[0]).locator(
-      ".landmark-event-pill__card",
-    );
-    await trigger.focus();
+    const anchor = landmarks[0].anchor;
+    await page.evaluate(({ lng, lat }) => {
+      window._map.jumpTo({ center: [lng, lat], zoom: 17 });
+    }, anchor);
+    const pin = page.locator(".landmark-event-pill__card:visible").first();
+    await expect(pin).toBeVisible();
+    await pin.press("Enter");
+    const revealedRow = page
+      .locator(".event-discovery__row.is-venue-match")
+      .first();
+    await expect(revealedRow).toBeFocused();
+    const rowId = await revealedRow.getAttribute("data-row-id");
+    const trigger = page.locator(`[data-row-id=${JSON.stringify(rowId)}]`);
     await trigger.press("Enter");
     await expect(page.locator("#landmark-event-panel")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -208,13 +215,15 @@ test("staged stale metadata retains its state without restoring the removed noti
 
 test("staged panel remains usable at a narrow viewport", async ({ page }) => {
   test.skip(!landmarks.length, "No staged landmarks");
-  await page.goto("/#17/1.285844/103.857897/-30/45");
-  await expect(page.locator(".landmark-event-pill")).toHaveCount(
-    landmarks.length,
-    { timeout: 45_000 },
-  );
   await page.setViewportSize({ width: 390, height: 844 });
-  const trigger = page.locator(".landmark-event-pill__card:visible").first();
+  await page.goto("/#17/1.285844/103.857897/-30/45");
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-snapshot-id",
+    path.basename(runDir),
+  );
+  const trigger = page.locator(".event-discovery__row").first();
+  await expect(page.locator("#map canvas")).toHaveCount(0);
+  expect(await page.evaluate(() => Boolean(window._map))).toBe(false);
   await expect(trigger).toBeVisible();
   await trigger.focus();
   await trigger.press("Enter");

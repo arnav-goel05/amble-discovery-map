@@ -540,10 +540,15 @@ export function createBuildingHighlightLayerManager({
   const scheduleMovementReveal = (generation) => {
     if (!started || generation !== movementGeneration || map.isMoving?.())
       return;
+    const zoom = map.getZoom?.();
+    // Layers outside their zoom range do not traverse tiles at this destination.
+    const isInView = ([min, max]) =>
+      zoom == null || (zoom >= min && zoom < max);
     const readiness = buildingMovementReadiness({
-      backgroundRequired: background3dEnabled,
+      backgroundRequired:
+        background3dEnabled && isInView(BACKGROUND_ZOOM_RANGE),
       backgroundTileset,
-      highlightedRequired: Boolean(poiLayer),
+      highlightedRequired: Boolean(poiLayer) && isInView(POI_ZOOM_RANGE),
       highlightedTileset: poiTileset,
     });
     if (readiness.signature !== movementReadinessSignature) {

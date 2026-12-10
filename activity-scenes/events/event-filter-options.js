@@ -64,6 +64,7 @@ const sourceLocationOption = (location) => {
     kind,
     searchableLabel: normalizeOptionLabel(label),
     availableCount: safeCount(location.availableCount),
+    ...(location.landmarkId ? { landmarkId: location.landmarkId } : {}),
   };
 };
 

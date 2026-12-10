@@ -480,7 +480,7 @@ test("restaurant names are rendered as text and the list remains usable on a nar
 }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   await mockRestaurantApi(page);
-  await page.goto("/?emptyApprovedSnapshot");
+  await page.goto("/?view=map&emptyApprovedSnapshot");
   await expect
     .poll(() => page.locator("body").getAttribute("data-restaurant-explorer"))
     .toBe("mounted");

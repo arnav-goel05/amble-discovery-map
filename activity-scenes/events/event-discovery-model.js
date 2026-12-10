@@ -23,6 +23,13 @@ const normalize = (value) =>
     .trim()
     .replace(/\s+/g, " ");
 
+const normalizeTitle = (value) =>
+  displayText(value)
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim();
+
 const displayText = (value) =>
   String(value ?? "")
     .replace(/<[^>]*>/g, " ")
@@ -464,6 +471,11 @@ function matchingSessionIds(event, range, window, nowMs) {
 
 function matchesPlacement(event, placementView) {
   if (placementView === "all") return true;
+  if (event.sourceEvent?.projectedVenueGroupId)
+    return placementView === "mapped"
+      ? event.publicPlacement === "mapped"
+      : event.publicPlacement === "off_map" &&
+          event.offMapSubtype === placementView;
   const groups = event.sourceEvent?.venueGroups ?? event.venueGroups ?? [];
   if (!groups.length)
     return (
@@ -528,6 +540,7 @@ export function createEventDiscoveryModel(
           `activity:${eventIdentity(landmark.id, eventId)}`,
         eventIndex,
         title,
+        titleKey: normalizeTitle(title),
         venue,
         venueKey: normalize(venue),
         landmarkLabel: displayText(landmark.label),
@@ -575,14 +588,19 @@ export function createEventDiscoveryModel(
     }
   }
   const offMapIds = new Set();
+  const mappedEventIds = new Set(events.map(({ eventId }) => eventId));
   for (const [eventIndex, event] of offMapEvents.entries()) {
     const eventId = event?.publishedEventId ?? event?.id;
-    if (!eventId || offMapIds.has(eventId))
+    const venueGroupId = event?.projectedVenueGroupId;
+    const identity = venueGroupId
+      ? `off-map::${eventId}::${venueGroupId}`
+      : `off-map::${eventId}`;
+    if (!eventId || offMapIds.has(identity))
       throw new Error(
         `Missing or duplicate off-map event identity: ${eventId ?? "unknown"}`,
       );
-    offMapIds.add(eventId);
-    if (events.some((candidate) => candidate.eventId === eventId))
+    offMapIds.add(identity);
+    if (!venueGroupId && mappedEventIds.has(eventId))
       throw new Error(
         `Event identity appears in mapped and off-map projections: ${eventId}`,
       );
@@ -603,7 +621,7 @@ export function createEventDiscoveryModel(
       category = categoryOf(event),
       price = priceValue(event);
     events.push({
-      identity: `off-map::${eventId}`,
+      identity,
       landmarkId: null,
       eventId,
       activityId:
@@ -613,7 +631,9 @@ export function createEventDiscoveryModel(
         `activity:off-map:${eventId}`,
       eventIndex,
       title,
+      titleKey: normalizeTitle(title),
       venue,
+      venueKey: normalize(venue),
       date: displayText(event.dateText ?? event.schedule?.displayText),
       time: displayText(event.timeText),
       category,
@@ -655,6 +675,7 @@ export function createEventDiscoveryModel(
 
   const filter = ({
     query = "",
+    titleQuery = "",
     categories = [],
     dateRange = "any",
     dateStart = "",
@@ -667,6 +688,7 @@ export function createEventDiscoveryModel(
       ? (globalThis.performance?.now?.() ?? 0)
       : 0;
     const normalizedQuery = normalize(query);
+    const normalizedTitleQuery = normalizeTitle(titleQuery);
     const selectedCategories = new Set(categories);
     const currentTime = now();
     const nowMs = Number(currentTime);
@@ -679,6 +701,8 @@ export function createEventDiscoveryModel(
     const matchedOccurrences = eligibleEvents.flatMap((event) => {
       if (
         (normalizedQuery && !event.searchable.includes(normalizedQuery)) ||
+        (normalizedTitleQuery &&
+          !event.titleKey.includes(normalizedTitleQuery)) ||
         (selectedCategories.size > 0 &&
           !selectedCategories.has(event.category)) ||
         !matchesPlacement(event, placementView) ||
@@ -762,6 +786,7 @@ export function createEventDiscoveryModel(
       scheduleDiagnostics,
       placementView,
       identities: new Set(matchedOccurrences.map(({ identity }) => identity)),
+      occurrences: matchedOccurrences,
       events: matched,
       matchedEvents: matched.length,
       matchedActivities: matched.length,
@@ -829,7 +854,14 @@ export function createEventDiscoveryModel(
 
   const filterOptions = () => {
     const locations = new Map();
-    const addLocation = ({ id, kind, value, label, activityId }) => {
+    const addLocation = ({
+      id,
+      kind,
+      value,
+      label,
+      activityId,
+      landmarkId,
+    }) => {
       if (!id || !value || !label) return;
       const current = locations.get(id) ?? {
         id,
@@ -837,8 +869,10 @@ export function createEventDiscoveryModel(
         value,
         label,
         activityIds: new Set(),
+        landmarkIds: new Set(),
       };
       current.activityIds.add(activityId);
+      if (kind === "venue") current.landmarkIds.add(landmarkId ?? null);
       locations.set(id, current);
     };
     const eligibleEvents = currentEvents();
@@ -858,6 +892,7 @@ export function createEventDiscoveryModel(
           value: event.venueKey,
           label: event.venue,
           activityId: event.activityId,
+          landmarkId: event.landmarkId,
         });
       if (event.candidateAreaId) {
         const areaName = event.candidateAreaId
@@ -878,10 +913,15 @@ export function createEventDiscoveryModel(
         ...new Set(eligibleEvents.map(({ category }) => category)),
       ].sort(),
       locations: [...locations.values()]
-        .map(({ activityIds, ...location }) => ({
-          ...location,
-          availableCount: activityIds.size,
-        }))
+        .map(({ activityIds, landmarkIds, ...location }) => {
+          const landmarkId =
+            landmarkIds.size === 1 ? [...landmarkIds][0] : null;
+          return {
+            ...location,
+            availableCount: activityIds.size,
+            ...(landmarkId ? { landmarkId } : {}),
+          };
+        })
         .sort(
           (left, right) =>
             right.availableCount - left.availableCount ||

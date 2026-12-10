@@ -74,7 +74,12 @@ function appendIcon(element, name) {
   return element;
 }
 
-export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
+export function createLandmarkEventPanel({
+  onBeforeClose,
+  onClose,
+  now = Date.now,
+  isModal = () => false,
+} = {}) {
   if (activePanelInstance) return activePanelInstance;
 
   const panel = makeElement("aside", "landmark-event-panel");
@@ -173,6 +178,7 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
   panel.append(header, eventList, details);
   document.body.appendChild(panel);
 
+  let labelByEventTitle = false;
   let activeTrigger = null;
   let activeLandmark = null;
   let events = [];
@@ -184,6 +190,22 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
   let destroyed = false;
   let invokingExternal = false;
   const referenceLinks = new Map();
+
+  const modalSiblings = new Set();
+  const syncModality = () => {
+    const modal = !panel.hidden && isModal();
+    panel.setAttribute("aria-modal", String(modal));
+    if (!modal) {
+      for (const sibling of modalSiblings) sibling.inert = false;
+      modalSiblings.clear();
+      return;
+    }
+    for (const sibling of document.body.children) {
+      if (sibling === panel || sibling.inert) continue;
+      sibling.inert = true;
+      modalSiblings.add(sibling);
+    }
+  };
 
   const eventTargetId = (activity) =>
     activity?.assistantEventId ??
@@ -258,9 +280,17 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
           : occurrence.venue,
     };
 
-    details.appendChild(
-      makeElement("h3", "landmark-event-panel__event-title", event.title),
+    const eventTitle = makeElement(
+      "h3",
+      "landmark-event-panel__event-title",
+      event.title,
     );
+    eventTitle.id = "landmark-event-panel-event-title";
+    panel.setAttribute(
+      "aria-labelledby",
+      labelByEventTitle ? eventTitle.id : heading.id,
+    );
+    details.appendChild(eventTitle);
     const scheduleRows = [];
     if ((activity.occurrences?.length ?? 0) > 1) {
       const expansionKey = expansionKeys(activity)[0];
@@ -500,7 +530,7 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
       viewEvent.removeAttribute("href");
       viewEvent.hidden = true;
     }
-    const routeUrl = directionsUrl(occurrence.anchor ?? activeLandmark?.anchor);
+    const routeUrl = directionsUrl(occurrence.anchor);
     if (routeUrl) {
       getDirections.href = routeUrl;
       getDirections.hidden = false;
@@ -525,8 +555,10 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
     const closedLandmark = activeLandmark;
     panel.classList.remove("is-open");
     panel.hidden = true;
+    syncModality();
     document.body.dataset.eventPanelOpen = "false";
     if (activeTrigger) activeTrigger.setAttribute("aria-expanded", "false");
+    onBeforeClose?.();
     if (restoreFocus && activeTrigger?.isConnected) activeTrigger.focus();
     activeTrigger = null;
     activeLandmark = null;
@@ -649,14 +681,28 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
   };
   const close = (options) => executeAction("event.closedetail", options ?? {});
 
-  const normalizeEvents = (landmark, sourceEvents, activity = null) =>
-    projectEventDetails({ landmark, sourceEvents, activity, now });
+  const normalizeEvents = (
+    landmark,
+    sourceEvents,
+    activity = null,
+    preferredVenueGroupId = null,
+  ) =>
+    projectEventDetails({
+      landmark,
+      sourceEvents,
+      activity,
+      preferredVenueGroupId,
+      now,
+    });
 
   const open = ({
     landmark,
     sourceEvents,
     activity = null,
     selectedEventIndex = 0,
+    selectedOccurrenceId: requestedOccurrenceId,
+    preferredVenueGroupId,
+    nameByEventTitle = false,
     trigger,
   }) => {
     if (
@@ -667,7 +713,12 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
     )
       return;
     const selectedSource = sourceEvents[selectedEventIndex];
-    const normalizedEvents = normalizeEvents(landmark, sourceEvents, activity);
+    const normalizedEvents = normalizeEvents(
+      landmark,
+      sourceEvents,
+      activity,
+      preferredVenueGroupId,
+    );
     if (!normalizedEvents.length) return;
     const selection = resolveEventDetailSelection({
       events: normalizedEvents,
@@ -680,6 +731,7 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
     announceOverlayOpen("event-details");
     if (activeTrigger && activeTrigger !== trigger)
       activeTrigger.setAttribute("aria-expanded", "false");
+    labelByEventTitle = nameByEventTitle;
     activeTrigger = trigger;
     activeLandmark = landmark;
     events = normalizedEvents;
@@ -691,10 +743,11 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
         if (candidate.activityId === selectedActivityId)
           candidate.assistantEventId = selectedTargetId;
     selectedIndex = selection.index;
-    selectedOccurrenceId = selection.occurrenceId;
+    selectedOccurrenceId = requestedOccurrenceId ?? selection.occurrenceId;
     heading.textContent = landmark.label;
     renderDetails();
     panel.hidden = false;
+    syncModality();
     panel.classList.add("is-open");
     trigger.setAttribute("aria-expanded", "true");
     document.body.dataset.eventPanelOpen = "true";
@@ -704,18 +757,29 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
     return true;
   };
 
-  const refresh = ({ landmark, sourceEvents, trigger }) => {
+  const refresh = ({
+    landmark,
+    sourceEvents,
+    activity,
+    preferredVenueGroupId,
+    selectedOccurrenceId: fallbackOccurrenceId,
+    trigger,
+  }) => {
     if (
       !activeLandmark ||
       activeLandmark.id !== landmark?.id ||
       activeTrigger !== trigger
     )
       return false;
-    const selectedActivityId = events[selectedIndex]?.activityId;
+    const previousActivity = events[selectedIndex];
+    const selectedActivityId = previousActivity?.activityId;
     const selectedId = selectedOccurrenceId;
+    const detailHadFocus = details.contains(document.activeElement);
     const normalizedEvents = normalizeEvents(
       landmark,
       Array.isArray(sourceEvents) ? sourceEvents : [],
+      activity,
+      preferredVenueGroupId,
     );
     if (!normalizedEvents.length) {
       close({ restoreFocus: false });
@@ -731,14 +795,47 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
         ),
     );
     selectedIndex = replacementIndex >= 0 ? replacementIndex : 0;
+    const replacement = events[selectedIndex];
+    if (replacement.activityId === selectedActivityId)
+      replacement.assistantEventId =
+        activity?.candidateId ?? previousActivity.assistantEventId;
+    if (
+      !replacement.occurrences?.some(
+        ({ occurrenceId }) => occurrenceId === selectedId,
+      )
+    )
+      selectedOccurrenceId = fallbackOccurrenceId;
     heading.textContent = landmark.label;
     renderDetails();
+    if (detailHadFocus && !panel.contains(document.activeElement))
+      closeButton.focus();
     publish();
     return true;
   };
 
   const onDocumentKeydown = (event) => {
-    if (event.key === "Escape" && !panel.hidden) close();
+    if (panel.hidden) return;
+    if (event.key === "Escape") {
+      close();
+      return;
+    }
+    if (event.key !== "Tab" || !isModal()) return;
+    const controls = [
+      ...panel.querySelectorAll("button:not(:disabled), a[href]"),
+    ].filter(
+      (control) => control.tabIndex >= 0 && control.getClientRects().length,
+    );
+    const first = controls[0];
+    const last = controls.at(-1);
+    if (!first) return;
+    const active = document.activeElement;
+    if (
+      !panel.contains(active) ||
+      (event.shiftKey ? active === first : active === last)
+    ) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+    }
   };
   const stopMapInteraction = (event) => event.stopPropagation();
 
@@ -810,6 +907,7 @@ export function createLandmarkEventPanel({ onClose, now = Date.now } = {}) {
     destroy,
     id: panel.id,
     open,
+    syncModality,
     refresh,
     snapshot,
     subscribe(listener, { emitCurrent = false } = {}) {

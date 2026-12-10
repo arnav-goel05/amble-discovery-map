@@ -3,7 +3,7 @@ import { expect, test } from "playwright/test";
 const ordinaryUrl =
   "/?emptyApprovedSnapshot&rawTiles#8/1.285844/103.857897/-30/45";
 const diagnosticsUrl =
-  "/?emptyApprovedSnapshot&rawTiles&performanceDiagnostics=1#8/1.285844/103.857897/-30/45";
+  "/?view=map&emptyApprovedSnapshot&rawTiles&performanceDiagnostics=1#8/1.285844/103.857897/-30/45";
 
 test("ordinary sessions do not activate diagnostics", async ({ page }) => {
   await page.goto(ordinaryUrl);

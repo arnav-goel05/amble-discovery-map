@@ -2,7 +2,7 @@ import { expect, test } from "playwright/test";
 
 const DESKTOP_APPLICATION_TIMEOUT = 20_000;
 
-test("phones and larger screens enter the application", async ({
+test("phones and larger screens can enter the standalone map", async ({
   page,
 }, testInfo) => {
   const mobileProject = testInfo.project.name.endsWith("-mobile");
@@ -16,7 +16,7 @@ test("phones and larger screens enter the application", async ({
     )
       analyticsRequests.push(request.url());
   });
-  await page.goto("/");
+  await page.goto("/?view=map");
 
   await expect(page).toHaveTitle("Amble: See What’s Happening in Singapore");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(

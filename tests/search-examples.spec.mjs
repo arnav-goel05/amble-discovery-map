@@ -8,7 +8,7 @@ test("idle search types all ten examples, erases faster, and loops without submi
   page,
 }) => {
   await page.clock.install();
-  await page.goto("/");
+  await page.goto("/?view=map");
   const input = page.locator(inputSelector);
   await expect(input).toBeVisible({ timeout: 30_000 });
   await page.evaluate((selector) => {
@@ -42,7 +42,7 @@ test("search examples yield to typing, contextual prompts and selected filters",
   page,
 }) => {
   await page.clock.install();
-  await page.goto("/");
+  await page.goto("/?view=map");
   const input = page.locator(inputSelector);
   await expect(input).toBeVisible({ timeout: 30_000 });
   await input.fill("workshops");
@@ -80,7 +80,7 @@ test("reduced motion keeps a useful static example on desktop and compact layout
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.clock.install();
-  await page.goto("/");
+  await page.goto("/?view=map");
   const input = page.locator(inputSelector);
   await expect(input).toBeVisible({ timeout: 30_000 });
   await expect(input).toHaveAttribute("placeholder", SEARCH_EXAMPLES[0]);
