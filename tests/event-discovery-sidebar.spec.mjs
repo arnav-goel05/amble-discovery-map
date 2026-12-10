@@ -320,6 +320,11 @@ test.describe("Phone discovery", () => {
       page.getByRole("button", { name: "Map", exact: true }),
     ).toHaveCount(0);
     const filters = page.getByRole("button", { name: "Filters", exact: true });
+    await expect(
+      page.getByRole("combobox", { name: "Sort events" }),
+    ).toBeHidden();
+    const header = page.locator(".event-discovery__list-header");
+    expect((await header.boundingBox()).height).toBeLessThan(2);
     await search(page).fill("fixture gathering");
     await expect(rows(page)).toHaveCount(19);
     const scroll = page.locator(".event-discovery__results");
@@ -331,6 +336,7 @@ test.describe("Phone discovery", () => {
     await filters.tap();
     const panel = page.getByRole("dialog", { name: "Filters" });
     await expect(panel).toBeVisible();
+    await expect(panel.getByRole("searchbox")).toHaveCount(0);
     await expect(panel.getByText("19 matching events")).toBeVisible();
     await panel
       .getByRole("radio", { name: "Near me" })

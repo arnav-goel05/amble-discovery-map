@@ -979,7 +979,7 @@ export function createLandmarkEventPanel({
     trigger.setAttribute("aria-expanded", "true");
     document.body.dataset.eventPanelOpen = "true";
     document.body.dataset.eventPanelLandmark = landmark.id;
-    closeButton.focus();
+    closeButton.focus({ preventScroll: true });
     publish();
     return true;
   };

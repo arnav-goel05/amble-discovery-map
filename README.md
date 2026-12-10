@@ -8,13 +8,14 @@ Find events in Singapore and see where they happen on an interactive 3D map. Sea
 
 ## Explore events
 
-| Discover                                                         | Check dates                                                                | Browse on a phone                                                   |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Filter events and see verified venues highlighted on the 3D map. | Open an event to see its listed sessions, artwork, and source link.        | Search and filter in a list built for touch.                        |
-| [Live map](https://amblefinds.com/)                              | [Event details and calendar screenshot](docs/showcase/event-calendar.webp) | [Mobile event list screenshot](docs/showcase/discovery-mobile.webp) |
+| Discover                                                         | Check dates                                                                | Browse on a phone                                                                  |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Filter events and see verified venues highlighted on the 3D map. | Open an event to see its listed sessions, artwork, and source link.        | Browse events directly below search and open a separate Filters sheet when needed. |
+| [Live map](https://amblefinds.com/)                              | [Event details and calendar screenshot](docs/showcase/event-calendar.webp) | [Mobile event list screenshot](docs/showcase/discovery-mobile.webp)                |
 
 <p>
-  <img src="docs/showcase/discovery-mobile.webp" width="240" alt="Amble on a phone, showing event search, filters, and artwork in the event list">
+  <img src="docs/showcase/discovery-mobile.webp" width="240" alt="Amble on a phone, with events and artwork immediately below the search field">
+  <img src="docs/showcase/filters-mobile.webp" width="240" alt="Amble’s phone Filters sheet with category, date, price, and location controls">
   <img src="docs/showcase/calendar-mobile.webp" width="240" alt="Amble event details on a phone, with a date selected in the calendar">
 </p>
 

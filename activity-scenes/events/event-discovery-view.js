@@ -160,7 +160,6 @@ export function createEventDiscoveryView({
             <button class="event-discovery__control event-discovery__filter-close"
               type="button" autofocus>${icon("x")} Close</button>
           </div>
-          <div class="event-discovery__dialog-search"></div>
         </div>
         <div class="event-discovery__dialog-scroll">
           <h2 id="event-discovery-filter-heading">
@@ -208,7 +207,6 @@ export function createEventDiscoveryView({
   const filterTrigger = find(".event-discovery__filter-trigger");
   const filterClose = find(".event-discovery__filter-close");
   const dialog = find(".event-discovery__filter-dialog");
-  const dialogSearch = find(".event-discovery__dialog-search");
   const dialogScroll = find(".event-discovery__dialog-scroll");
   const dialogCount = find(".event-discovery__dialog-count");
   const listSwitch = find('[data-view="list"]');
@@ -285,7 +283,7 @@ export function createEventDiscoveryView({
     const ordered = rows
       .filter((row) => !selectedVenueId || row.landmarkId === selectedVenueId)
       .sort(
-        sort.value === "name"
+        mode !== "phone" && sort.value === "name"
           ? (first, second) => nameOrder.compare(first.title, second.title)
           : (first, second) =>
               (first.scheduleValue ?? Infinity) -
@@ -317,7 +315,7 @@ export function createEventDiscoveryView({
     resultHeading.textContent = selectedVenueLabel ?? "Events";
     const venueScoped = Boolean(selectedVenueId);
     venueToolbar.hidden = !venueScoped;
-    sort.closest("label").hidden = venueScoped;
+    sort.closest("label").hidden = venueScoped || mode === "phone";
     const countHost = venueScoped ? venueToolbar : resultHeading.parentElement;
     if (resultCount.parentElement !== countHost) countHost.append(resultCount);
     if (resultCount.textContent !== countText)
@@ -362,9 +360,8 @@ export function createEventDiscoveryView({
   }
 
   function restoreFilterControls() {
-    if (dialog.open || search.parentElement === searchHome) return;
+    if (dialog.open || filterHost.parentElement === sidebar) return;
     dialog.classList.remove("is-closing");
-    searchHome.append(search);
     sidebar.append(filterHost);
     results.scrollTop = listScrollBeforeFilters;
     filterTrigger.setAttribute("aria-expanded", "false");
@@ -434,7 +431,6 @@ export function createEventDiscoveryView({
   });
   filterTrigger.addEventListener("click", () => {
     listScrollBeforeFilters = results.scrollTop;
-    dialogSearch.append(search);
     dialogScroll.append(filterHost);
     filterTrigger.setAttribute("aria-expanded", "true");
     dialog.showModal();
