@@ -1,5 +1,7 @@
 "use strict";
 
+const { eventArtworkUrl } = require("./event-artwork.cjs");
+
 const INTERNAL_PUBLIC_KEYS = new Set([
   "evidence",
   "evidenceRefs",
@@ -80,10 +82,12 @@ function publicOffer(offer, activityId) {
 }
 
 function publicActivity(activity) {
+  const artworkUrl = eventArtworkUrl(activity.artworkUrl);
   return {
     schemaVersion: "1.0",
     activityId: activity.activityId,
     title: activity.title,
+    ...(artworkUrl ? { artworkUrl } : {}),
     description: activity.description ?? null,
     category: activity.category ?? null,
     organizer: activity.organizer ?? null,

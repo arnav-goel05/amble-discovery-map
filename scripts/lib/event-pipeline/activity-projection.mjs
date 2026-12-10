@@ -1,3 +1,4 @@
+import eventArtwork from "../event-artwork.cjs";
 import { createHash } from "node:crypto";
 import {
   reconcileActivityProjection,
@@ -1264,10 +1265,15 @@ export function projectEventActivities({
       group.sessionIds = unique(group.sessionIds);
     }
     const primary = members[0];
+    const artworkUrl = members
+      .flatMap((item) => item.sources ?? [])
+      .map((source) => eventArtwork.eventArtworkUrl(source.artworkUrl))
+      .find(Boolean);
     records.push({
       schemaVersion: "1.0",
       activityId,
       title: clean(primary.title),
+      ...(artworkUrl ? { artworkUrl } : {}),
       description:
         members.map((item) => clean(item.description)).find(Boolean) ?? null,
       category:

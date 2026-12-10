@@ -155,9 +155,6 @@ function createPillDom(landmark, panelId, mapContainer, discoveryPins) {
   const copy = makeElement("div", "landmark-event-pill__copy");
   copy.append(makeElement("div", "landmark-event-pill__title"));
   copy.append(makeElement("div", "landmark-event-pill__location"));
-  const count = makeElement("span", "landmark-event-pill__count");
-  count.setAttribute("aria-hidden", "true");
-  copy.append(count);
   card.append(copy);
   root.appendChild(card);
   const pin = discoveryPins
@@ -182,8 +179,6 @@ function renderState(state) {
   location.textContent = event.locationLabel;
   location.hidden = !event.locationLabel;
   const count = state.matchingActivityCount ?? state.visibleEventIndices.length;
-  const badge = state.root.querySelector(".landmark-event-pill__count");
-  badge.textContent = state.discoveryPins && count > 4 ? String(count) : "";
   const label = state.discoveryPins
     ? `View ${count} matching ${count === 1 ? "event" : "events"} at ${state.landmark.label}`
     : `Open ${state.landmark.label} event details`;

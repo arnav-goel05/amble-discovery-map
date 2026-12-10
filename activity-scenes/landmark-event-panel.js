@@ -1,4 +1,5 @@
-import { CATEGORY_ART } from "./events/event-category-art.js";
+import { eventCategory } from "./landmark-event-pill.js";
+import { renderEventArtwork } from "./events/event-category-art.js";
 import "@phosphor-icons/web/bold";
 import { PLAN_UI_ENABLED } from "./plan-feature.js";
 import { projectEventDetails } from "./event-detail-projection.js";
@@ -14,9 +15,6 @@ let activePanelInstance = null;
 const FIELD_CONTRACT = [
   ["date", "Date"],
   ["time", "Time"],
-  ["category", "Category"],
-  ["price", "Price"],
-  ["organizer", "Organizer"],
 ];
 const INITIAL_SESSIONS_PER_VENUE = 6;
 
@@ -208,7 +206,7 @@ export function createLandmarkEventPanel({
   let revision = 0;
   let destroyed = false;
   let invokingExternal = false;
-  const referenceLinks = new Map();
+  const referenceUrls = new Map();
 
   const modalSiblings = new Set();
   const syncModality = () => {
@@ -269,7 +267,7 @@ export function createLandmarkEventPanel({
       expandedVenueGroupIds,
       hasPrevious: !panel.hidden && events.length > 1,
       hasNext: !panel.hidden && events.length > 1,
-      referenceIds: [...referenceLinks.keys()].slice(0, 10),
+      referenceIds: [...referenceUrls.keys()].slice(0, 10),
       routable: !getDirections.hidden && Boolean(getDirections.href),
     };
   };
@@ -283,7 +281,7 @@ export function createLandmarkEventPanel({
   const renderDetails = () => {
     const activity = events[selectedIndex];
     details.replaceChildren();
-    referenceLinks.clear();
+    referenceUrls.clear();
     if (!activity) return;
     const occurrence =
       activity.occurrences?.find(
@@ -296,6 +294,7 @@ export function createLandmarkEventPanel({
       ...activity,
       date: occurrence.date ?? activity.scheduleSummary,
       time: occurrence.time,
+      price: occurrence.price ?? activity.price,
       venue:
         activity.venueGroups?.length > 1
           ? `${activity.venueGroups.length} venues`
@@ -321,21 +320,13 @@ export function createLandmarkEventPanel({
         (reference) => reference.url === occurrence.eventUrl,
       )?.label;
 
-    // Category art is decorative; the event title and category are announced below.
-    const [artName, artIcon] = CATEGORY_ART.get(event.category) ?? [
-      "what",
-      "shapes",
-    ];
+    // The event title and category are announced below the decorative artwork.
     const artwork = makeElement("div", "landmark-event-panel__artwork");
     artwork.setAttribute("aria-hidden", "true");
-    const fallbackIcon = makeElement("i", `ph-bold ph-${artIcon}`);
-    const image = Object.assign(document.createElement("img"), {
-      alt: "",
-      decoding: "async",
-      src: `/event-filter-thumbnails/${artName}.png`,
+    renderEventArtwork(artwork, {
+      category: eventCategory(event, { fallback: null }),
+      artworkUrl: occurrence.artworkUrl ?? activity.artworkUrl,
     });
-    image.addEventListener("error", () => image.remove(), { once: true });
-    artwork.append(image, fallbackIcon);
     details.appendChild(artwork);
 
     const eventTitle = makeElement(
@@ -366,6 +357,12 @@ export function createLandmarkEventPanel({
       document.createTextNode(event.venue || activeLandmark?.label || ""),
     );
     details.appendChild(venueSummary);
+    if (event.price) {
+      const price = makeElement("p", "landmark-event-panel__price");
+      appendIcon(price, "tag");
+      price.append(document.createTextNode(`Price: ${event.price}`));
+      details.appendChild(price);
+    }
     const scheduleRows = [];
     const expansionKey = expansionKeys(activity)[0];
     const expanded =
@@ -575,59 +572,15 @@ export function createLandmarkEventPanel({
       );
     }
 
-    let referenceRow = null;
-    if (applicableReferences.length) {
-      referenceRow = makeElement(
-        "div",
-        "landmark-event-panel__field landmark-event-panel__field--reference",
-      );
-      referenceRow.appendChild(
-        makeElement("dt", "landmark-event-panel__label", "Sources & tickets"),
-      );
-      const referenceValue = makeElement(
-        "dd",
-        "landmark-event-panel__value landmark-event-panel__references",
-      );
-      applicableReferences.forEach((reference, index) => {
-        if (index) referenceValue.appendChild(document.createTextNode(" · "));
-        if (reference.url) {
-          const referenceId =
-            reference.referenceId ?? reference.id ?? `reference:${index + 1}`;
-          const link = makeElement(
-            "a",
-            "landmark-event-panel__reference-link",
-            `${reference.label}${reference.scope === "activity" ? " (all dates)" : ""}`,
-          );
-          link.href = reference.url;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          link.addEventListener("click", () => {
-            if (!invokingExternal)
-              executeAction(
-                "event.openreference",
-                {
-                  eventId: eventTargetId(activity),
-                  referenceId,
-                },
-                { direct: true },
-              );
-          });
-          referenceLinks.set(referenceId, link);
-          referenceValue.appendChild(link);
-        } else {
-          referenceValue.appendChild(
-            document.createTextNode(
-              `${reference.label}${reference.scope === "activity" ? " (all dates)" : ""}`,
-            ),
-          );
-        }
-      });
-      referenceRow.appendChild(referenceValue);
-    }
+    for (const [index, reference] of applicableReferences.entries())
+      if (reference.url)
+        referenceUrls.set(
+          reference.referenceId ?? reference.id ?? `reference:${index + 1}`,
+          reference.url,
+        );
     fields.prepend(...scheduleRows);
 
     for (const [key, label] of FIELD_CONTRACT) {
-      if (key === "category") continue;
       if (visibleOccurrences.length > 1 && (key === "date" || key === "time"))
         continue;
       if (!event[key]) continue;
@@ -665,37 +618,10 @@ export function createLandmarkEventPanel({
       );
       fields.appendChild(guidance);
     }
-    if (occurrence.availability === "unknown") {
-      const row = makeElement(
-        "div",
-        "landmark-event-panel__field landmark-event-panel__field--availability",
-      );
-      row.appendChild(
-        makeElement("dt", "landmark-event-panel__label", "Availability"),
-      );
-      row.appendChild(
-        makeElement("dd", "landmark-event-panel__value", "Not confirmed"),
-      );
-      fields.appendChild(row);
-    }
-    if (referenceRow) fields.appendChild(referenceRow);
-    const secondaryFields = makeElement(
-      "dl",
-      "landmark-event-panel__fields landmark-event-panel__secondary-fields",
-    );
-    for (const row of [...fields.children]) {
-      if (
-        row.matches(
-          ".landmark-event-panel__field--availability, .landmark-event-panel__field--reference, .landmark-event-panel__field--price, .landmark-event-panel__field--organizer",
-        )
-      )
-        secondaryFields.appendChild(row);
-    }
     details.appendChild(fields);
     const actions = makeElement("div", "landmark-event-panel__detail-actions");
     actions.append(viewEvent, getDirections);
     details.appendChild(actions);
-    if (secondaryFields.children.length) details.appendChild(secondaryFields);
 
     if (event.description) {
       const description = makeElement(
@@ -716,44 +642,6 @@ export function createLandmarkEventPanel({
         descriptionCopy,
       );
       details.appendChild(description);
-    }
-
-    const otherEvents = events
-      .map((other, index) => ({ other, index }))
-      .filter(
-        ({ other, index }) =>
-          index !== selectedIndex &&
-          (!matchingVenueEvents ||
-            matchingVenueEvents.some(
-              (item) => item.activityId === other.activityId,
-            )),
-      );
-    if (otherEvents.length) {
-      const others = makeElement(
-        "section",
-        "landmark-event-panel__other-events",
-      );
-      others.appendChild(
-        makeElement(
-          "h4",
-          "landmark-event-panel__section-title",
-          "Also at this venue",
-        ),
-      );
-      otherEvents.forEach(({ other, index }) => {
-        const button = makeElement(
-          "button",
-          "landmark-event-panel__other-event",
-          other.title,
-        );
-        button.type = "button";
-        button.addEventListener("click", () => {
-          selectEvent(index);
-          publish();
-        });
-        others.appendChild(button);
-      });
-      details.appendChild(others);
     }
 
     eventPosition.textContent = `${selectedIndex + 1} of ${events.length} activities`;
@@ -916,21 +804,24 @@ export function createLandmarkEventPanel({
         }),
       );
     } else if (actionId === "event.openreference") {
-      const target = args.referenceId
-        ? referenceLinks.get(args.referenceId)
-        : viewEvent;
+      const referenceUrl = args.referenceId
+        ? referenceUrls.get(args.referenceId)
+        : viewEvent.hidden
+          ? null
+          : viewEvent.href;
       if (
         panel.hidden ||
         (args.eventId && args.eventId !== currentEventId) ||
-        !target ||
-        target.hidden ||
-        !target.href
+        !referenceUrl
       )
         return false;
       if (!direct) {
-        invokingExternal = true;
-        target.click();
-        invokingExternal = false;
+        if (args.referenceId) window.open(referenceUrl, "_blank", "noopener,noreferrer");
+        else {
+          invokingExternal = true;
+          viewEvent.click();
+          invokingExternal = false;
+        }
       }
     } else if (actionId === "event.opendirections") {
       if (

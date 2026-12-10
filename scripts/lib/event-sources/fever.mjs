@@ -1,3 +1,4 @@
+import eventArtwork from "../event-artwork.cjs";
 import { canonicalRenderedUrl } from "./tinyfish-fetch.mjs";
 import {
   canonicalLinks,
@@ -194,9 +195,12 @@ function planCards(result, source, baseUrl) {
       visibleDate(visible, title, venue, price) ??
       attribute(tag, "data-plan-date")?.slice(0, 10) ??
       null;
+    const image = [...body.matchAll(/<img\b[^>]+>/gi)]
+      .map(([tag]) => eventArtwork.eventArtworkUrl(attribute(tag, "src")))
+      .find(Boolean) ?? null;
     items.push({
       url,
-      record: { sourceId: planId, title, dateText, venue, price },
+      record: { sourceId: planId, title, dateText, venue, price, artworkUrl: image },
     });
   }
   const byIdentity = new Map();
@@ -302,6 +306,7 @@ export const feverAdapter = {
         return null;
       },
     });
+    if (listingRecord?.artworkUrl) parsed = { ...parsed, artworkUrl: listingRecord.artworkUrl };
     const performances = feverSelectorPerformances(result, detailUrl);
     if (performances.length) {
       const starts = performances.map(({ startDateTime }) => startDateTime);

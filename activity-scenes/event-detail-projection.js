@@ -254,6 +254,7 @@ function normalizeEvent(event, landmark, index) {
     price: optionalText(event.price),
     availability: optionalText(event.availability),
     description: optionalText(event.description),
+    artworkUrl: event.artworkUrl?.startsWith?.("https://") ? event.artworkUrl : null,
     organizer: optionalText(event.organizer),
     freshness: event.freshness ?? "current",
     scheduleFreshness: event.scheduleFreshness ?? event.freshness ?? "current",

@@ -15,7 +15,7 @@ export function getEventDiscoveryMode() {
 const WORDMARK = `<img class="event-discovery__wordmark" src="/brand/amble-wordmark.png"
   width="144" height="45" alt="Amble" decoding="async">`;
 
-import { CATEGORY_ART } from "./event-category-art.js";
+import { renderEventArtwork } from "./event-category-art.js";
 
 function icon(name) {
   return `<i class="ph-bold ph-${name}" aria-hidden="true"></i>`;
@@ -50,24 +50,11 @@ function makeRow() {
 }
 
 function paintRow(entry, row) {
-  if (entry.row?.category !== row.category || !entry.row) {
-    const [name, fallback] = CATEGORY_ART.get(row.category) ?? [
-      "what",
-      "shapes",
-    ];
-    const image = Object.assign(document.createElement("img"), {
-      alt: "",
-      decoding: "async",
-      loading: "lazy",
-      width: 80,
-      height: 80,
-    });
-    const fallbackIcon = document.createElement("i");
-    fallbackIcon.className = `ph-bold ph-${fallback}`;
-    image.addEventListener("error", () => image.remove(), { once: true });
-    image.src = `/event-filter-thumbnails/${name}.png`;
-    entry.art.replaceChildren(image, fallbackIcon);
-  }
+  const artworkUrl = row.sourceEvent?.artworkUrl ?? row.artworkUrl;
+  const previousArtworkUrl =
+    entry.row?.sourceEvent?.artworkUrl ?? entry.row?.artworkUrl;
+  if (!entry.row || entry.row.category !== row.category || previousArtworkUrl !== artworkUrl)
+    renderEventArtwork(entry.art, { category: row.category, artworkUrl, lazy: true });
   if (entry.row?.title !== row.title) entry.title.textContent = row.title;
   if (entry.row?.schedule !== row.schedule || !entry.row)
     entry.schedule.textContent = row.schedule || "Schedule unavailable";

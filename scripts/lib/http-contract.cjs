@@ -1,5 +1,7 @@
 "use strict";
 
+const { artworkOrigins } = require("./event-artwork.cjs");
+
 const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 
 class HttpContractError extends Error {
@@ -22,7 +24,7 @@ function applySecurityHeaders(response) {
   response.setHeader("Cross-Origin-Resource-Policy", "same-origin");
   response.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; img-src 'self' data: https://*.basemaps.cartocdn.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; connect-src 'self' https://*.basemaps.cartocdn.com https://demotiles.maplibre.org https://cloudflareinsights.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    `default-src 'self'; img-src 'self' data: https://*.basemaps.cartocdn.com ${artworkOrigins}; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; connect-src 'self' https://*.basemaps.cartocdn.com https://demotiles.maplibre.org https://cloudflareinsights.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
   );
 }
 

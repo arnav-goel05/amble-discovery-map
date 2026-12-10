@@ -26,7 +26,7 @@ test("map cards show event titles and open scoped results or detail", async ({
   await expect(title).toHaveText(
     /^(A Complete Event Title That Must Never Be Truncated|Second Upcoming Event)$/,
   );
-  await expect(card.locator(".landmark-event-pill__count")).toBeEmpty();
+  await expect(card.locator(".landmark-event-pill__count")).toHaveCount(0);
   await card.focus();
   await card.press("Enter");
   await expect(page.locator(".event-discovery__row")).toHaveCount(2);
@@ -43,14 +43,14 @@ test("map cards show event titles and open scoped results or detail", async ({
     "src",
     /event-filter-thumbnails\/performances.png/,
   );
-  await expect(detail.getByText("Also at this venue")).toBeVisible();
+  await expect(detail.getByText("Also at this venue")).toHaveCount(0);
   await detail.getByRole("button", { name: "Next event" }).click();
   await expect(
     page.getByRole("dialog", { name: "Second Upcoming Event" }),
   ).toBeVisible();
   await expect(detail.getByText("15 Jul 2026")).toBeVisible();
   await detail.getByRole("button", { name: "Previous event" }).click();
-  await detail.getByRole("button", { name: "Second Upcoming Event" }).click();
+  await detail.getByRole("button", { name: "Next event" }).click();
   await expect(
     page.getByRole("dialog", { name: "Second Upcoming Event" }),
   ).toBeVisible();
@@ -58,9 +58,9 @@ test("map cards show event titles and open scoped results or detail", async ({
   await expect(
     page.getByRole("dialog", { name: "Second Upcoming Event" }),
   ).toBeVisible();
-  await expect(detail.getByText("Also at this venue")).toBeHidden();
+  await expect(detail.getByRole("button", { name: "Previous event" })).toBeHidden();
   await page.getByRole("checkbox", { name: "Exhibitions" }).uncheck();
-  await expect(detail.getByText("Also at this venue")).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Previous event" })).toBeEnabled();
   // The selected second event is filtered out while the originally opened
   // first event remains. Never apply the first event's sessions to the second.
   await page.getByRole("checkbox", { name: "Performances" }).check();
@@ -68,7 +68,7 @@ test("map cards show event titles and open scoped results or detail", async ({
   await page.getByRole("checkbox", { name: "Performances" }).uncheck();
   await card.click();
   await page.locator(".event-discovery__row").first().click();
-  await detail.getByRole("button", { name: "Second Upcoming Event" }).click();
+  await detail.getByRole("button", { name: "Next event" }).click();
   const boxes = await Promise.all([
     detail.boundingBox(),
     page.locator(".event-discovery__list-panel").boundingBox(),
@@ -108,7 +108,7 @@ test("map cards show event titles and open scoped results or detail", async ({
     "View 1 matching event at Fixture Hall",
   );
   await expect(title).toHaveText("Second Upcoming Event");
-  await expect(card.locator(".landmark-event-pill__count")).toBeEmpty();
+  await expect(card.locator(".landmark-event-pill__count")).toHaveCount(0);
   await card.click();
   await expect(
     page.getByRole("dialog", { name: "Second Upcoming Event" }),

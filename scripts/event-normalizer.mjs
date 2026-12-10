@@ -1,3 +1,4 @@
+import eventArtwork from "./lib/event-artwork.cjs";
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -607,6 +608,9 @@ function canonicalEvent(sourceName, recordRef, record, performance, index) {
               verifiedEventUrl:
                 performance.verifiedEventUrl ?? record.verifiedEventUrl,
             }
+          : {}),
+        ...(eventArtwork.eventArtworkUrl(record.artworkUrl)
+          ? { artworkUrl: eventArtwork.eventArtworkUrl(record.artworkUrl) }
           : {}),
         recordRef,
         authorityRefs: record.authorityRefs ?? [],

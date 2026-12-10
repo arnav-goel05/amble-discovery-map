@@ -1,3 +1,4 @@
+import eventArtwork from "./lib/event-artwork.cjs";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -815,6 +816,7 @@ export function mapSisticDetail(detail, listing, detailUrl, listingPage) {
     category: text(first(detail, ["/category/name", "/category", "/genre"])),
     price: text(first(detail, ["/price", "/price_range", "/ticket_price"])),
     description: text(first(detail, ["/description", "/synopsis"])),
+    artworkUrl: eventArtwork.sisticArtwork(detail, listing),
     organizer: text(first(detail, ["/organizer", "/promoter", "/presenter"])),
     authorityRefs: officialProductAuthorityRefs({
       source: "SISTIC",
@@ -991,6 +993,7 @@ export function mapCatchDetail(
     organizer: text(
       first(detail, ["/Organizer", "/Presenter", "/PresentedBy"]),
     ),
+    artworkUrl: eventArtwork.catchArtwork(detail, listing),
     authorityRefs: officialProductAuthorityRefs({
       source: "Catch.sg",
       bookingUrl: text(

@@ -1253,6 +1253,7 @@ button {
 }
 
 .landmark-event-panel {
+  --event-panel-navigation-inset: 24px;
   position: fixed;
   z-index: 45;
   top: 120px;
@@ -1355,12 +1356,6 @@ button {
   font-weight: 700;
 }
 
-.landmark-event-panel__session[aria-pressed="true"] {
-  border-color: #087f84;
-  background: rgba(8, 127, 132, 0.1);
-  color: #076b70;
-}
-
 .landmark-event-panel__session:focus-visible {
   outline: 2px solid rgba(31, 127, 163, 0.55);
   outline-offset: 2px;
@@ -1439,7 +1434,7 @@ button {
   grid-template-columns: auto 1fr auto;
   gap: 16px;
   align-items: center;
-  padding: 14px 28px;
+  padding: 14px var(--event-panel-navigation-inset);
   border-bottom: 1px solid rgba(21, 35, 55, 0.1);
 }
 
@@ -1532,8 +1527,9 @@ button {
 }
 
 .landmark-event-panel__detail-actions {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
   padding: 12px 0 20px;
 }
@@ -1552,26 +1548,6 @@ button {
 
 .landmark-event-panel__detail-actions .landmark-event-panel__action[hidden] {
   display: none;
-}
-
-.landmark-event-panel__other-events {
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid rgba(21, 35, 55, 0.09);
-}
-
-.landmark-event-panel__other-event {
-  display: block;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 .landmark-event-panel__fields {
@@ -1613,11 +1589,6 @@ button {
   font-weight: 700;
   line-height: 1.45;
   overflow-wrap: anywhere;
-}
-
-.landmark-event-panel__reference-link {
-  color: #087f84;
-  text-decoration: none;
 }
 
 .landmark-event-panel__description {
@@ -2855,7 +2826,7 @@ button {
   }
 
   .landmark-event-panel__events {
-    padding: 12px 18px;
+    padding-block: 12px;
   }
 
   .landmark-event-panel__details {
@@ -4195,6 +4166,7 @@ button {
 .landmark-event-panel__calendar {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: minmax(40px, 1fr);
   gap: 0;
   margin: 0.5rem 0;
   text-align: center;
@@ -4222,13 +4194,23 @@ button {
 }
 .landmark-event-panel__calendar-weekday,
 .landmark-event-panel__calendar-empty {
-  padding: 0.4rem 0;
+  display: grid;
+  place-items: center;
   font-size: 0.75rem;
   color: #707a79;
 }
+.landmark-event-panel__calendar-empty {
+  background: #f0f1f3;
+}
 .landmark-event-panel__calendar .landmark-event-panel__session {
   min-width: 0;
-  padding: 0.4rem 0;
+  padding: 0;
+  border-radius: 0;
+}
+.landmark-event-panel__calendar .landmark-event-panel__session[aria-pressed="true"] {
+  border-color: #087f84;
+  background: rgba(8, 127, 132, 0.1);
+  color: #076b70;
 }
 .landmark-event-panel__calendar-month,
 .landmark-event-panel__date-heading {
@@ -4246,7 +4228,7 @@ button {
 .landmark-event-panel__header {
   display: flex;
   align-items: center;
-  padding: 16px 24px 8px;
+  padding: 16px var(--event-panel-navigation-inset) 8px;
   border: 0;
 }
 .landmark-event-panel__heading-group {
@@ -4304,8 +4286,23 @@ button {
   color: #172033;
   font-size: 15px;
 }
-.landmark-event-panel__venue-summary i {
+.landmark-event-panel__venue-summary i,
+.landmark-event-panel__price i {
+  flex: none;
   font-size: 20px;
+}
+
+.landmark-event-panel__venue-summary:has(+ .landmark-event-panel__price) {
+  margin-bottom: 8px;
+}
+
+.landmark-event-panel__price {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 26px;
+  color: #172033;
+  font-size: 17px;
 }
 .landmark-event-panel__field--schedule-choices {
   display: block;
@@ -4354,29 +4351,29 @@ button {
 }
 .landmark-event-panel__sessions .landmark-event-panel__session {
   text-align: left;
-  background: #f0f1f3;
-  border-color: transparent;
   font-size: 15px;
 }
 .landmark-event-panel__sessions
   .landmark-event-panel__session[aria-pressed="true"] {
   border-color: #078f94;
-  background: #e5f5f4;
-}
-.landmark-event-panel__calendar .landmark-event-panel__session {
-  border-radius: 0;
 }
 .landmark-event-panel__detail-actions {
   padding: 20px 0 28px;
 }
 .landmark-event-panel__detail-actions .landmark-event-panel__action {
   justify-content: center;
+  min-width: 0;
   min-height: 46px;
-  padding: 10px 20px;
+  padding: 10px 12px;
   font-size: 15px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
+.landmark-event-panel__detail-actions .landmark-event-panel__action i {
+  flex: none;
+}
+
 .landmark-event-panel__detail-actions .landmark-event-panel__link {
-  flex: 1;
   background: #08a4a5;
   border-color: #08a4a5;
   color: #fff;

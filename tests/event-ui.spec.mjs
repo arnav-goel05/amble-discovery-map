@@ -2051,6 +2051,9 @@ test("event panel renders the complete display contract and only exposes validat
           id: "one",
           title: "Complete details",
           dateText: "14 Jul 2026",
+          price: "$20",
+          organizer: "Hidden organizer",
+          availability: "unknown",
           eventUrl: "https://example.com/official",
           sources: [
             { source: "Catch.sg", sourceUrl: "https://example.com/official" },
@@ -2076,6 +2079,11 @@ test("event panel renders the complete display contract and only exposes validat
       ".landmark-event-panel__directions",
     );
     const directionsLink = { hidden: directions.hidden, href: directions.href };
+    const equalActionWidths =
+      Math.abs(link.getBoundingClientRect().width - directions.getBoundingClientRect().width) < 1;
+    const priceBelowVenue = document
+      .querySelector(".landmark-event-panel__venue-summary")
+      ?.nextElementSibling?.textContent;
     const header = {
       backLabel: document
         .querySelector(".landmark-event-panel__back")
@@ -2126,6 +2134,8 @@ test("event panel renders the complete display contract and only exposes validat
       directionsHiddenWithoutCoordinates,
       directionsLink,
       eventContentPadding,
+      equalActionWidths,
+      priceBelowVenue,
       fieldsWithLink,
       header,
       invalidLinkHidden,
@@ -2152,10 +2162,9 @@ test("event panel renders the complete display contract and only exposes validat
       (await page.viewportSize()).width <= 720
         ? { left: "18px", top: "18px" }
         : { left: "24px", top: "8px" },
-    fieldsWithLink: {
-      "Sources & tickets": "Catch.sg (all dates)",
-      Date: "14 Jul 2026",
-    },
+    equalActionWidths: true,
+    priceBelowVenue: "Price: $20",
+    fieldsWithLink: { Date: "14 Jul 2026" },
     header: {
       backLabel: "Back to events",
       hasUpcomingEventsKicker: false,
@@ -2267,11 +2276,6 @@ test("event panel exposes canonical source offers and complete sessions from map
           ],
         ),
       );
-    const readLinks = () =>
-      [
-        ...document.querySelectorAll(".landmark-event-panel__reference-link"),
-      ].map((link) => ({ label: link.textContent, href: link.href }));
-
     let panel = createLandmarkEventPanel({
       now: () => Date.parse("2026-07-25T04:00:00.000Z"),
     });
@@ -2279,7 +2283,6 @@ test("event panel exposes canonical source offers and complete sessions from map
     const read = () => ({
       state: panel.snapshot(),
       fields: readFields(),
-      links: readLinks(),
       groups: [
         ...document.querySelectorAll(".landmark-event-panel__date-group"),
       ].map((group) => ({
@@ -3032,7 +3035,7 @@ test("scene refresh follows the activity selected inside the panel and its match
     });
     const rowA = rows.find((row) => row.activityId === "a");
     scene.selectDiscoveryRow(rowA, trigger);
-    document.querySelector(".landmark-event-panel__other-event").click();
+    document.querySelector('[aria-label="Next event"]').click();
     const before = scene.snapshot();
     scene.reconcile({
       landmarks: [landmark],
@@ -3054,7 +3057,7 @@ test("scene refresh follows the activity selected inside the panel and its match
       ".landmark-event-panel__event-title",
     )?.textContent;
     const link = document.querySelector(
-      ".landmark-event-panel__reference-link",
+      ".landmark-event-panel__link",
     )?.href;
     scene.finalize();
     return { before, intermediate, after, title, link };
@@ -3128,10 +3131,10 @@ test("navigating to another activity starts on its filter-matching session", asy
       ],
       trigger: document.getElementById("map-focus"),
     });
-    document.querySelector(".landmark-event-panel__other-event").click();
+    document.querySelector('[aria-label="Next event"]').click();
     const selected = panel.snapshot().selectedOccurrenceId;
     const link = document.querySelector(
-      ".landmark-event-panel__reference-link",
+      ".landmark-event-panel__link",
     )?.href;
     panel.destroy();
     return { selected, link };
