@@ -26,6 +26,7 @@
     "test:site-discovery": "node --test tests/site-discovery.test.mjs tests/site-social-preview.test.mjs tests/site-identity.test.mjs tests/site-discovery-release.test.mjs",
     "verify:site-discovery": "node scripts/verify-site-discovery.mjs",
     "test:unit": "node scripts/generate-cloudflare-snapshot.mjs && SKIP_EVENT_PIPELINE_BROWSER_TESTS=1 node --test tests/*.test.mjs",
+    "test:unit:production": "node --test --test-name-pattern='source evidence covers the active POIs|cloud runtime serves approved snapshot metadata|cloud runtime publishes distinct activities and landmark references|cloud snapshot tilesets preserve immutable geometry' tests/poi-source-identity-evidence.test.mjs tests/cloudflare-cloud-native.test.mjs",
     "test:event-pipeline-browser": "npm run geometry:fixture:prepare && PLAYWRIGHT_GEOMETRY_FIXTURE=1 node --test --test-concurrency=1 --test-name-pattern='CLI staged frontend applies expiry even when a successful snapshot has no venues|approved-only CLI publishes the known venue' tests/event-pipeline.test.mjs tests/index-coverage-publication.test.mjs",
     "test:smoke": "PLAYWRIGHT_FULL_MATRIX=1 playwright test -c playwright.config.mjs tests/device-support.spec.mjs --project chromium-desktop --project chromium-mobile --project webkit-desktop --project webkit-mobile --project firefox-desktop --project firefox-mobile",
     "test:render-smoke": "playwright test -c playwright.config.mjs tests/building-layer-visibility.spec.mjs tests/map-render-sync.spec.mjs --project chromium-desktop",

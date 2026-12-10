@@ -102,12 +102,12 @@ export function validateCiCdPolicy({
   for (const command of [
     "verify-release-candidate.mjs prepare",
     "actions: read",
+    'refs/heads/develop) test "$GITHUB_WORKFLOW_SHA" = "$RELEASE_CANDIDATE_SHA"',
     'git show "$GITHUB_WORKFLOW_SHA:scripts/verify-release-ci.mjs"',
     ciProof,
     "npm run format:check",
-    "npm run test:unit",
+    "npm run test:unit:production",
     "test:poi-separation",
-    "cloudflare:r2:verify -- --local-only",
     "cloudflare:r2:verify -- --pre-deploy",
     "building-assets:release:verify",
     "cloudflare:prepare",
@@ -139,8 +139,17 @@ export function validateCiCdPolicy({
     "test:event-pipeline-browser",
     "benchmark:quality",
     "playwright install",
+    "npm run test:unit\n",
+    "cloudflare:r2:verify -- --local-only",
   ])
     forbidText(release, command, "release must reuse ordinary CI coverage");
+  if (
+    release.indexOf("npm run test:unit:production") <
+    release.indexOf("npm run cloudflare:prepare")
+  )
+    throw new Error(
+      "release gate: production contracts must use the prepared Cloudflare snapshot",
+    );
   forbidText(release, "--object-heads", "release request budget");
   forbidText(release, "test:ui:release", "release compatibility matrix");
   forbidText(release, "benchmark:release", "release performance benchmark");

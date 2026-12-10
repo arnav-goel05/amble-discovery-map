@@ -49,7 +49,8 @@ except for the narrowly authorized read-only integrity Worker bootstrap below.
    protected `Quality checks` job for the exact candidate and run attempt
    before production geometry hydration. Fixture-only suites run in ordinary CI.
    The release still checks formatting against the captured main base and runs
-   unit contracts with the production snapshot and hydrated geometry.
+   targeted unit contracts with the production snapshot and hydrated geometry.
+   The bounded pre-deploy inventory step includes local size and SHA checks.
 
    Confirm `main` branch protection requires the stable ordinary `Quality checks` context. Do not
    require the release workflow's own `Release verification` job as a branch context: GitHub
@@ -71,6 +72,12 @@ verify` dependency remains the release-verification enforcement boundary.
    ```sh
    gh workflow run release-production.yml --ref main -f candidate_sha=<full-origin-develop-sha>
    ```
+
+   If the user explicitly asks to apply an updated canonical workflow on
+   `develop` in the current release, use `--ref develop` after the same
+   preflight. Confirm the dispatched run's workflow revision is the candidate
+   SHA. The updated workflow also enforces that match before hydration. Keep
+   the default branch on `main`.
 
 7. Preserve the run URL returned by dispatch and wait for that exact run's terminal result. The
    workflow run's `headSha` identifies the `main` revision that owns the workflow, not the candidate

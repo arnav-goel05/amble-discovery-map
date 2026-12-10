@@ -50,6 +50,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          case "$GITHUB_REF" in
+            refs/heads/main) ;;
+            refs/heads/develop) test "$GITHUB_WORKFLOW_SHA" = "$RELEASE_CANDIDATE_SHA" ;;
+            *) exit 1 ;;
+          esac
           git show "$GITHUB_WORKFLOW_SHA:scripts/verify-release-ci.mjs" > "$RUNNER_TEMP/amble-verify-release-ci.mjs"
           node "$RUNNER_TEMP/amble-verify-release-ci.mjs"
 
@@ -61,23 +66,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify the exact release formatting base
+        run: npm run format:check
+
       - name: Hydrate approved production geometry once
         run: npm run geometry:background:hydrate
-
-      - name: Verify the exact release formatting base and production unit contracts
-        run: |
-          npm run format:check
-          npm run test:unit
 
       - name: Verify production geometry and bounded R2 inventory
         run: |
           npm run test:poi-separation
-          npm run cloudflare:r2:verify -- --local-only
           npm run cloudflare:r2:verify -- --pre-deploy
           npm run building-assets:release:verify
 
       - name: Verify production Cloudflare build
         run: npm run cloudflare:prepare && npm run cloudflare:cloud:verify-build
+
+      - name: Verify contracts against the production snapshot and geometry
+        run: npm run test:unit:production
 
       - name: Report bounded external-operation budget
         run: |

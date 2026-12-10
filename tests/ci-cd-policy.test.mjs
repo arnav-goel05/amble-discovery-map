@@ -183,7 +183,7 @@ test("Cloudflare clean-checkout build cannot regenerate production geometry", ()
   }
 });
 
-test("release skill uses main normally, develop only for bootstrap, and bounded deployment proof", () => {
+test("release skill requires bounded deployment proof and uses main by default", () => {
   for (const needle of [
     "gh workflow run release-production.yml --ref main",
     "`headSha` identifies the `main` revision",
@@ -230,6 +230,8 @@ test("production release reuses ordinary CI before hydration and retains product
     (release) => release.replace(candidateCheck, "") + `\n${candidateCheck}`,
     (release) => release + "\ncontinue-on-error: true",
     (release) => release + "\nnpm run test:event-pipeline-browser",
+    (release) => release + "\nnpm run test:unit\n",
+    (release) => release + "\nnpm run cloudflare:r2:verify -- --local-only",
   ]) {
     const inputs = clone();
     inputs.release = mutation(inputs.release);
@@ -237,7 +239,7 @@ test("production release reuses ordinary CI before hydration and retains product
   }
   for (const mandatory of [
     "npm run format:check",
-    "npm run test:unit",
+    "npm run test:unit:production",
     "cloudflare:cloud:verify-build",
   ]) {
     const inputs = clone();
