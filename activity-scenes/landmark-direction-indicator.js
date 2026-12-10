@@ -71,19 +71,22 @@ export function createLandmarkDirectionIndicator(map, { onVisible } = {}) {
     const currentZoom = Number(map.getZoom?.());
     const isZoomReady =
       !Number.isFinite(currentZoom) || currentZoom >= LANDMARK_PILL_MIN_ZOOM;
-    const { clientWidth, clientHeight } = document.documentElement;
+    const pageScale =
+      Number(getComputedStyle(document.documentElement).zoom) || 1;
+    const viewportWidth = window.innerWidth / pageScale;
+    const viewportHeight = window.innerHeight / pageScale;
     const isInViewport =
       point.x >= 0 &&
-      point.x <= clientWidth &&
+      point.x <= viewportWidth &&
       point.y >= 0 &&
-      point.y <= clientHeight;
+      point.y <= viewportHeight;
     if (isInViewport && isZoomReady) {
       const visibleTarget = target;
       clearTarget();
       onVisible?.(visibleTarget);
       return;
     }
-    const center = { x: clientWidth / 2, y: clientHeight / 2 };
+    const center = { x: viewportWidth / 2, y: viewportHeight / 2 };
     const dx = point.x - center.x;
     const dy = point.y - center.y;
     root.hidden = false;

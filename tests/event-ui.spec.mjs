@@ -1153,7 +1153,11 @@ test("selected location arrow becomes a pill highlight when its target enters th
   const state = await page.evaluate(async () => {
     const { createLandmarkDirectionIndicator } =
       await import("/activity-scenes/landmark-direction-indicator.js");
-    let projected = { x: 1600, y: 360 };
+    const pageScale = Number(getComputedStyle(document.documentElement).zoom);
+    let projected = {
+      x: window.innerWidth / pageScale + 320,
+      y: window.innerHeight / pageScale / 2,
+    };
     let zoom = 12;
     const zoomMoves = [];
     let visibleLandmark = null;
@@ -1208,13 +1212,13 @@ test("selected location arrow becomes a pill highlight when its target enters th
     return { fittedLongLabel, movedAway, offscreen, onscreen, zoomMoves };
   });
   expect(state).toEqual({
-    fittedLongLabel: { fits: true, reduced: true, width: 240 },
+    fittedLongLabel: { fits: true, reduced: true, width: 204 },
     movedAway: { hidden: true },
     offscreen: {
       hidden: false,
       icon: "ph-bold ph-arrow-up landmark-direction-indicator__arrow",
       label: "Show Arts Centre on map",
-      rightMargin: 24,
+      rightMargin: 20,
     },
     onscreen: { hidden: true, visibleLandmark: "Arts Centre" },
     zoomMoves: [{ zoom: 16.65, duration: 700 }],
@@ -1749,9 +1753,9 @@ test("short pill titles center and shrink while preserving the existing maximum 
   });
   expect(result.textAlign).toBe("center");
   expect(result.cardWidth).toBeLessThan(result.maxWidth);
-  expect(result.maxWidth).toBe(
-    (await page.viewportSize()).width <= 720 ? 200 : 220,
-  );
+  const maximumLayoutWidth =
+    (await page.viewportSize()).width <= 720 ? 200 : 220;
+  expect(result.maxWidth).toBeCloseTo(maximumLayoutWidth * 0.85, 1);
 });
 
 test("singleton panel remains safe for existing consumers", async ({
