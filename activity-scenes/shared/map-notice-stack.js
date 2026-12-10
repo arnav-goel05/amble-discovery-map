@@ -12,9 +12,14 @@ export function attachMapNotice(node, documentRef = globalThis.document) {
     root.setAttribute("aria-label", "Map service updates");
     const notices = new Set();
     const measure = () => {
+      const scale =
+        Number(
+          documentRef.defaultView?.getComputedStyle(documentRef.documentElement)
+            .zoom,
+        ) || 1;
       const height = root.hidden
         ? 0
-        : root.getBoundingClientRect?.().height || 0;
+        : (root.getBoundingClientRect?.().height || 0) / scale;
       const bottom =
         Number.parseFloat(
           documentRef.defaultView?.getComputedStyle(root).bottom,

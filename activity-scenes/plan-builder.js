@@ -195,14 +195,15 @@ export function addPlanBuilder({
   function moveDrag(event) {
     if (!dragState || event.pointerId !== dragState.pointerId) return;
     event.preventDefault();
+    const scale = Number(getComputedStyle(document.documentElement).zoom) || 1;
     const deltaY = event.clientY - dragState.startY;
     dragState.moved ||= Math.abs(deltaY) > 4;
     if (!dragState.moved) return;
-    dragState.item.style.transform = `translateY(${deltaY}px)`;
+    dragState.item.style.transform = `translateY(${deltaY / scale}px)`;
     const listRect = list.getBoundingClientRect();
     if (event.clientY < listRect.top + 36) list.scrollTop -= 8;
     else if (event.clientY > listRect.bottom - 36) list.scrollTop += 8;
-    const scrollDelta = list.scrollTop - dragState.startScrollTop;
+    const scrollDelta = (list.scrollTop - dragState.startScrollTop) * scale;
     let nearestIndex = 0;
     let nearestDistance = Number.POSITIVE_INFINITY;
     dragState.centers.forEach((center, index) => {

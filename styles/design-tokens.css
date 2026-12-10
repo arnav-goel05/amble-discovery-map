@@ -1,5 +1,6 @@
 :root {
   color-scheme: light;
+  zoom: 0.85;
   --app-shell-max-width: 1480px;
 
   --color-ink: #172033;
@@ -15,7 +16,9 @@
   --color-stale-surface: #fff8e7;
   --color-error-surface: #fff1f0;
 
-  --font-family-system: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+  --font-family-system:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
+    sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
   --font-size-caption: 0.75rem;
   --font-size-body: 1rem;
   --font-size-title: clamp(1.5rem, 3vw, 2.5rem);

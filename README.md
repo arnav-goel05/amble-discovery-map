@@ -1,35 +1,38 @@
-# Amble
+# Amble Finds
 
-Amble is a three-dimensional Singapore discovery map for finding events, nearby restaurants, and building an ordered day plan.
+Find events in Singapore and see where they happen on an interactive 3D map. Search for an event, narrow the list by date, price, category, or area, and open a result for its schedule, source link, and directions.
 
-![Amble map and onboarding](docs/design/qa/qa-feature-tour-implementation.png)
+[Explore Singapore on Amble](https://amblefinds.com/) · [How the catalogue is built](docs/architecture.md#event-extraction-and-publication) · [Run locally](#local-development)
 
-**Canonical site:** https://amblefinds.com/
+[![Amble on desktop with event filters, a list of events, and a 3D map of Marina Bay](docs/showcase/discovery-desktop.webp)](https://amblefinds.com/)
 
-The `www` hostname and `amble.project-hub-arnav.workers.dev` are redirect-only aliases. Homepage
-metadata, crawler policy, sitemap, privacy constraints, and the quarterly crawler-review process
-are documented in [docs/seo-geo-operations.md](docs/seo-geo-operations.md).
+## Explore events
 
-## What it does
+| Discover                                                         | Check dates                                                                | Browse on a phone                                                   |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Filter events and see verified venues highlighted on the 3D map. | Open an event to see its listed sessions, artwork, and source link.        | Search and filter in a list built for touch.                        |
+| [Live map](https://amblefinds.com/)                              | [Event details and calendar screenshot](docs/showcase/event-calendar.webp) | [Mobile event list screenshot](docs/showcase/discovery-mobile.webp) |
 
-- Renders Singapore building geometry with MapLibre, deck.gl, and 3D Tiles.
-- Maps current events to verified OneMap building identities.
-- Searches events by title, venue, category, and date.
-- Discovers restaurants around the current viewport with cached fallback behavior.
-- Builds ordered plans and exports routes to Google Maps.
-- Publishes event updates through a staged, evidence-backed snapshot pipeline.
+<p>
+  <img src="docs/showcase/discovery-mobile.webp" width="240" alt="Amble on a phone, showing event search, filters, and artwork in the event list">
+  <img src="docs/showcase/calendar-mobile.webp" width="240" alt="Amble event details on a phone, with the calendar and selected session">
+</p>
 
-## Architecture
+## From source listing to map
 
-```text
-Browser
-  -> Cloudflare Worker
-      -> Cloudflare R2 (3D tile geometry)
-      -> Cloudflare D1 (restaurant data and runtime state)
-      -> Worker static assets + approved event snapshot
+Source-specific adapters collect event listings and details. Amble keeps the source links, reconciles matching records and sessions, and uses verified OneMap building evidence to decide which events can appear on the map.
+
+```mermaid
+flowchart LR
+    Sources["Event listings and details"] --> Capture["Source adapters"]
+    Capture --> Catalogue["Normalize and reconcile events"]
+    Catalogue --> Venues["Verify locations with OneMap evidence"]
+    Venues --> Gates["Validate data, geometry, and browser behavior"]
+    Gates --> Snapshot["Activate an immutable snapshot"]
+    Snapshot --> Amble["Serve the event list and 3D map"]
 ```
 
-The repository intentionally contains tileset manifests but not the large `.b3dm` geometry files. Production geometry is stored in Cloudflare R2 so Git clones remain lightweight.
+The [architecture guide](docs/architecture.md) covers source selection, ambiguous venues, outage handling, and the Cloudflare delivery path.
 
 ## Local development
 

@@ -153,6 +153,8 @@ export function createFeatureTour({
 
   const position = () => {
     if (!active || !target?.isConnected) return;
+    const scale = Number(getComputedStyle(document.documentElement).zoom) || 1;
+    // Target bounds are in screen coordinates. Fixed CSS offsets are scaled.
     const rect = target.getBoundingClientRect();
     const padding = target.matches(".maplibregl-canvas") ? 18 : 10;
     const left = Math.max(12, rect.left - padding);
@@ -160,10 +162,10 @@ export function createFeatureTour({
     const right = Math.min(viewport.innerWidth - 12, rect.right + padding);
     const bottom = Math.min(viewport.innerHeight - 12, rect.bottom + padding);
     Object.assign(spotlight.style, {
-      left: `${left}px`,
-      top: `${top}px`,
-      width: `${Math.max(44, right - left)}px`,
-      height: `${Math.max(44, bottom - top)}px`,
+      left: `${left / scale}px`,
+      top: `${top / scale}px`,
+      width: `${Math.max(44, right - left) / scale}px`,
+      height: `${Math.max(44, bottom - top) / scale}px`,
     });
 
     const cardRect = card.getBoundingClientRect();
@@ -181,8 +183,8 @@ export function createFeatureTour({
       Math.max(18, cardTop),
       viewport.innerHeight - cardRect.height - 18,
     );
-    card.style.left = `${Math.round(cardLeft)}px`;
-    card.style.top = `${Math.round(cardTop)}px`;
+    card.style.left = `${Math.round(cardLeft / scale)}px`;
+    card.style.top = `${Math.round(cardTop / scale)}px`;
   };
 
   const render = () => {

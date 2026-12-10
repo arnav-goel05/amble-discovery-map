@@ -1,16 +1,20 @@
 import "@phosphor-icons/web/bold";
-import { focusMapLocation, LANDMARK_PILL_MIN_ZOOM, zoomMapToMinimum } from "./map-location-focus.js";
+import {
+  focusMapLocation,
+  LANDMARK_PILL_MIN_ZOOM,
+  zoomMapToMinimum,
+} from "./map-location-focus.js";
 
 const SCREEN_MARGIN = 24;
 const TOP_CLEARANCE = 104;
-const isInViewport = (point) => point.x >= 0 && point.x <= window.innerWidth && point.y >= 0 && point.y <= window.innerHeight;
 
 export function createLandmarkDirectionIndicator(map, { onVisible } = {}) {
   const root = document.createElement("button");
   root.type = "button";
   root.className = "landmark-direction-indicator";
   root.hidden = true;
-  root.innerHTML = '<i class="ph-bold ph-arrow-up landmark-direction-indicator__arrow" aria-hidden="true"></i><span class="landmark-direction-indicator__label"></span>';
+  root.innerHTML =
+    '<i class="ph-bold ph-arrow-up landmark-direction-indicator__arrow" aria-hidden="true"></i><span class="landmark-direction-indicator__label"></span>';
   document.body.appendChild(root);
   const label = root.querySelector(".landmark-direction-indicator__label");
 
@@ -21,7 +25,12 @@ export function createLandmarkDirectionIndicator(map, { onVisible } = {}) {
 
   const fitLabel = () => {
     const availableWidth = Math.round(label.clientWidth);
-    if (!availableWidth || (availableWidth === fittedLabelWidth && label.textContent === fittedLabelText)) return;
+    if (
+      !availableWidth ||
+      (availableWidth === fittedLabelWidth &&
+        label.textContent === fittedLabelText)
+    )
+      return;
     label.style.fontSize = "13px";
     label.style.letterSpacing = "";
     label.classList.remove("is-multiline");
@@ -60,29 +69,44 @@ export function createLandmarkDirectionIndicator(map, { onVisible } = {}) {
     );
     const point = map.project([target.anchor.lng, target.anchor.lat]);
     const currentZoom = Number(map.getZoom?.());
-    const isZoomReady = !Number.isFinite(currentZoom) || currentZoom >= LANDMARK_PILL_MIN_ZOOM;
-    if (isInViewport(point) && isZoomReady) {
+    const isZoomReady =
+      !Number.isFinite(currentZoom) || currentZoom >= LANDMARK_PILL_MIN_ZOOM;
+    const { clientWidth, clientHeight } = document.documentElement;
+    const isInViewport =
+      point.x >= 0 &&
+      point.x <= clientWidth &&
+      point.y >= 0 &&
+      point.y <= clientHeight;
+    if (isInViewport && isZoomReady) {
       const visibleTarget = target;
       clearTarget();
       onVisible?.(visibleTarget);
       return;
     }
-    const center = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const center = { x: clientWidth / 2, y: clientHeight / 2 };
     const dx = point.x - center.x;
     const dy = point.y - center.y;
     root.hidden = false;
     fitLabel();
-    const bounds = root.getBoundingClientRect();
-    const horizontalTravel = Math.max(0, center.x - SCREEN_MARGIN - bounds.width / 2);
+    const horizontalTravel = Math.max(
+      0,
+      center.x - SCREEN_MARGIN - root.offsetWidth / 2,
+    );
     const verticalMargin = dy < 0 ? TOP_CLEARANCE : SCREEN_MARGIN;
-    const verticalTravel = Math.max(0, center.y - verticalMargin - bounds.height / 2);
+    const verticalTravel = Math.max(
+      0,
+      center.y - verticalMargin - root.offsetHeight / 2,
+    );
     const scale = Math.min(
       horizontalTravel / Math.max(Math.abs(dx), 0.001),
       verticalTravel / Math.max(Math.abs(dy), 0.001),
     );
     root.style.left = `${Math.round(center.x + dx * scale)}px`;
     root.style.top = `${Math.round(center.y + dy * scale)}px`;
-    root.style.setProperty("--direction-angle", `${Math.atan2(dy, dx) * 180 / Math.PI + 90}deg`);
+    root.style.setProperty(
+      "--direction-angle",
+      `${(Math.atan2(dy, dx) * 180) / Math.PI + 90}deg`,
+    );
   };
 
   const scheduleUpdate = () => {
@@ -112,7 +136,10 @@ export function createLandmarkDirectionIndicator(map, { onVisible } = {}) {
       target = landmark?.anchor ? landmark : null;
       fittedLabelText = "";
       label.textContent = target?.label || "";
-      root.setAttribute("aria-label", target ? `Show ${target.label} on map` : "");
+      root.setAttribute(
+        "aria-label",
+        target ? `Show ${target.label} on map` : "",
+      );
       if (target) zoomMapToMinimum(map);
       update();
     },
