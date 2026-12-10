@@ -109,6 +109,20 @@ test("ordinary CI owns isolated reliability and enforced performance gates", () 
   assert.throws(() => validateCiCdPolicy(inputs), /local-only target/);
 });
 
+test("ordinary CI runs its Cloudflare unit contracts once", () => {
+  const duplicate = clone();
+  duplicate.ci += "\nnpm run cloudflare:cloud:contracts";
+  assert.throws(
+    () => validateCiCdPolicy(duplicate),
+    /duplicate Cloudflare unit/,
+  );
+  const missing = clone();
+  missing.packageJson.scripts["test:unit"] = missing.packageJson.scripts[
+    "test:unit"
+  ].replace("tests/*.test.mjs", "tests/event-source-contract.test.mjs");
+  assert.throws(() => validateCiCdPolicy(missing), /Cloudflare unit coverage/);
+});
+
 test("Cloudflare deployment cannot repeat release-only remote geometry verification", () => {
   const inputs = clone();
   inputs.packageJson.scripts["cloudflare:cloud:deploy"] =

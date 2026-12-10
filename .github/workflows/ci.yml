@@ -64,9 +64,6 @@ jobs:
       - name: Verify voice action and capability parity
         run: npm run verify:voice-actions && npm run verify:voice-capabilities
 
-      - name: Verify Cloudflare worker contracts without credentials
-        run: npm run cloudflare:cloud:contracts
-
       - name: Install Chromium for isolated interaction verification
         run: npx playwright install --with-deps chromium
 

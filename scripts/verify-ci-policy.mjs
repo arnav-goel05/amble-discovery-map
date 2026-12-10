@@ -67,13 +67,18 @@ export function validateCiCdPolicy({
     "test:event-sources",
     "verify:voice-actions",
     "verify:voice-capabilities",
-    "cloudflare:cloud:contracts",
     "build:ci",
     "test:reliability:ci",
     "test:event-pipeline-browser",
     "benchmark:quality",
   ])
     requireText(ci, command, "ordinary CI coverage");
+
+  forbidText(
+    ci,
+    "npm run cloudflare:cloud:contracts",
+    "ordinary CI duplicate Cloudflare unit coverage",
+  );
 
   requireText(release, "workflow_dispatch:", "release trigger");
   forbidText(release, "\n  push:", "release trigger");
@@ -107,6 +112,7 @@ export function validateCiCdPolicy({
     ciProof,
     "npm run format:check",
     "npm run test:unit:production",
+    "[ ! -f outputs/release-geometry/hydration-receipt.json ]; then",
     "test:poi-separation",
     "cloudflare:r2:verify -- --pre-deploy",
     "building-assets:release:verify",
@@ -174,6 +180,17 @@ export function validateCiCdPolicy({
       packageJson.scripts?.["test:reliability:ci"] ?? "",
       "tests/development-tool-security.spec.mjs",
       "critical dependency browser regressions",
+    );
+    const ordinaryUnits = packageJson.scripts?.["test:unit"] ?? "";
+    requireText(
+      ordinaryUnits,
+      "node scripts/generate-cloudflare-snapshot.mjs",
+      "ordinary Cloudflare unit fixture",
+    );
+    requireText(
+      ordinaryUnits,
+      "node --test tests/*.test.mjs",
+      "ordinary Cloudflare unit coverage",
     );
     const deploy = packageJson.scripts?.["cloudflare:cloud:deploy"] ?? "";
     const build = packageJson.scripts?.["cloudflare:cloud:build"] ?? "";

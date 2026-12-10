@@ -74,7 +74,10 @@ jobs:
 
       - name: Verify production geometry and bounded R2 inventory
         run: |
-          npm run test:poi-separation
+          # Immutable snapshot hydration already verifies POI separation and records the receipt.
+          if [ ! -f outputs/release-geometry/hydration-receipt.json ]; then
+            npm run test:poi-separation
+          fi
           npm run cloudflare:r2:verify -- --pre-deploy
           npm run building-assets:release:verify
 
