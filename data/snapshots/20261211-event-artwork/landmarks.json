@@ -1,0 +1,3148 @@
+[
+  {
+    "id": "lion-building-c",
+    "label": "LION BUILDING C",
+    "anchor": {
+      "lng": 103.89171064224868,
+      "lat": 1.3246403459888996
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:29dec67e26132c85c1722e29",
+        "venueGroupIds": [
+          "venue-group:45361a92f84782cf62b3fcf3"
+        ]
+      },
+      {
+        "activityId": "activity:4d0caaab780bfd67197efb33",
+        "venueGroupIds": [
+          "venue-group:c77d1b7cf66e698fa08029d7"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "claymore-plaza",
+    "label": "CLAYMORE PLAZA",
+    "anchor": {
+      "lng": 103.83162054828252,
+      "lat": 1.3068173469291342
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:2d55fc369775c99ba52bf436",
+        "venueGroupIds": [
+          "venue-group:917e9702472b136980dbe2da"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "south-beach",
+    "label": "SOUTH BEACH",
+    "anchor": {
+      "lng": 103.85511351811824,
+      "lat": 1.2941524356691765
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:81f11a7847556e73a24e1da9",
+        "venueGroupIds": [
+          "venue-group:b9553906e8da963f66b3bc46"
+        ]
+      },
+      {
+        "activityId": "activity:dddeb1062bb810703e1a5a40",
+        "venueGroupIds": [
+          "venue-group:b3bf6f92edb800bad89d0e50"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "velocity-novena-square",
+    "label": "VELOCITY @ NOVENA SQUARE",
+    "anchor": {
+      "lng": 103.84383128630344,
+      "lat": 1.319950541615593
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:467a73f0dc2f9abe9428c09d",
+        "venueGroupIds": [
+          "venue-group:af6c4d3e022805a613663746"
+        ]
+      },
+      {
+        "activityId": "activity:8a9cedf7442e0b6854eb9966",
+        "venueGroupIds": [
+          "venue-group:388b768309a11ae4be895434"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sembawang-park",
+    "label": "SEMBAWANG PARK",
+    "anchor": {
+      "lng": 103.82638914844054,
+      "lat": 1.4281238107470955
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:f085dc038abcdc3958b3808b",
+        "venueGroupIds": [
+          "venue-group:f1fd40fdad784f35514efcec"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "roxy-square",
+    "label": "ROXY SQUARE",
+    "anchor": {
+      "lng": 103.90406095898861,
+      "lat": 1.3043015726096299
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:0dcc7ed6360b1cdc811a7a6e",
+        "venueGroupIds": [
+          "venue-group:f56bb43562aaae219f20158c"
+        ]
+      },
+      {
+        "activityId": "activity:2d0f0ffeb5638ab3e97b9d37",
+        "venueGroupIds": [
+          "venue-group:78724f08c42e3ba51f4b7802"
+        ]
+      },
+      {
+        "activityId": "activity:618551a3d75e8e3a7fa9df42",
+        "venueGroupIds": [
+          "venue-group:fe1ff39136e784b573790665"
+        ]
+      },
+      {
+        "activityId": "activity:6c85b525cb1bd348adce47b0",
+        "venueGroupIds": [
+          "venue-group:7c9a74510336b13eea082118"
+        ]
+      },
+      {
+        "activityId": "activity:8de656ef4933689a72bc90e8",
+        "venueGroupIds": [
+          "venue-group:0a69a703e311b31cca512ec7"
+        ]
+      },
+      {
+        "activityId": "activity:d5907f15b25b1ba0f33ac7c0",
+        "venueGroupIds": [
+          "venue-group:2b3b69f83506f0e21c9e06f3"
+        ]
+      },
+      {
+        "activityId": "activity:ee55fe471d6e7fe30cc93860",
+        "venueGroupIds": [
+          "venue-group:1f8a45b74cb9fb70cc635478"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "blk-e-e2i",
+    "label": "BLK E (E2I)",
+    "anchor": {
+      "lng": 103.81438165844831,
+      "lat": 1.2863653629353249
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:d654862d42f02f915a0fe9f8",
+        "venueGroupIds": [
+          "venue-group:a46aefe2a5299556d1f4d4b2"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "woods-square",
+    "label": "WOODS SQUARE",
+    "anchor": {
+      "lng": 103.78594347618994,
+      "lat": 1.4351556332485083
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:55017f8e1babd6590b2dd26d",
+        "venueGroupIds": [
+          "venue-group:2f1528e5795bcf2685c6ba8e"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "inter-continental-singapore",
+    "label": "INTER-CONTINENTAL SINGAPORE",
+    "anchor": {
+      "lng": 103.8548742657753,
+      "lat": 1.298490549744487
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:41aa772f63974e9b672efc69",
+        "venueGroupIds": [
+          "venue-group:6db826d834c64be282e8ae29"
+        ]
+      },
+      {
+        "activityId": "activity:848f5c365be76b591e5d17ac",
+        "venueGroupIds": [
+          "venue-group:647c6c1594e7444eaca46a1b"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "safra-clubhouse-punggol",
+    "label": "SAFRA CLUBHOUSE (PUNGGOL)",
+    "anchor": {
+      "lng": 103.90619501762325,
+      "lat": 1.4102757845269558
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:5d91749a31b508fa106a52b3",
+        "venueGroupIds": [
+          "venue-group:b706e45bc45fa5fe4edcd8dc"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "national-gallery-singapore",
+    "label": "NATIONAL GALLERY SINGAPORE",
+    "anchor": {
+      "lng": 103.8515234999511,
+      "lat": 1.2902843735283591
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:29016435f0b05fda47302f7a",
+        "venueGroupIds": [
+          "venue-group:362f41bb2edb468da39f9d15"
+        ]
+      },
+      {
+        "activityId": "activity:2c9f4b0ac8f449c4a2472d00",
+        "venueGroupIds": [
+          "venue-group:320ae21c2ac88d5f7148094e"
+        ]
+      },
+      {
+        "activityId": "activity:33291714fe7b4684a71db53b",
+        "venueGroupIds": [
+          "venue-group:578f786141625aec4e33e3be"
+        ]
+      },
+      {
+        "activityId": "activity:4ec5f4c9a5062c82c2a9b025",
+        "venueGroupIds": [
+          "venue-group:237ac1b463b710605e44c134"
+        ]
+      },
+      {
+        "activityId": "activity:7abc15f4f5aa18924c1c5bcc",
+        "venueGroupIds": [
+          "venue-group:bf00f2672e7d4a143e275091"
+        ]
+      },
+      {
+        "activityId": "activity:89a5d1a6e94cc7546faabd5d",
+        "venueGroupIds": [
+          "venue-group:41eef8d395b67125e0b883ee"
+        ]
+      },
+      {
+        "activityId": "activity:a2c307593e5d3ddaeb63a917",
+        "venueGroupIds": [
+          "venue-group:2c9bcf06713b07307590cfcc"
+        ]
+      },
+      {
+        "activityId": "activity:ac0bf7cf6d31e7b6a8ac91f5",
+        "venueGroupIds": [
+          "venue-group:f151f6ddb7e74c491bfa1d83"
+        ]
+      },
+      {
+        "activityId": "activity:b2dff7f5647b8bf6168ad26f",
+        "venueGroupIds": [
+          "venue-group:12b5290da172aaa71e49b409"
+        ]
+      },
+      {
+        "activityId": "activity:b4e5690c22eb6877c6ca6930",
+        "venueGroupIds": [
+          "venue-group:609596ef16b9f084c81c0377"
+        ]
+      },
+      {
+        "activityId": "activity:ce7f99a61ed41c93cc5f983f",
+        "venueGroupIds": [
+          "venue-group:e780c39458b06ed9a092f985"
+        ]
+      },
+      {
+        "activityId": "activity:db28b02dbc06574671ffc52d",
+        "venueGroupIds": [
+          "venue-group:ecee434ba03a9567f6720e02"
+        ]
+      },
+      {
+        "activityId": "activity:f54be9dd14e5a083f84597ab",
+        "venueGroupIds": [
+          "venue-group:9ee53ca637629137fd52aaf3"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "scape",
+    "label": "SCAPE",
+    "anchor": {
+      "lng": 103.83574842041503,
+      "lat": 1.3010131553541873
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:57afad5fd972b16dfc28c810",
+        "venueGroupIds": [
+          "venue-group:71e45568d0c415f1f5eb5585"
+        ]
+      },
+      {
+        "activityId": "activity:a716e516d0fb641fde10291a",
+        "venueGroupIds": [
+          "venue-group:bd87bd8370a26db8cb809f3c"
+        ]
+      },
+      {
+        "activityId": "activity:d061e4640a8210948d786765",
+        "venueGroupIds": [
+          "venue-group:7887d4831fcfafe18cf08ede"
+        ]
+      },
+      {
+        "activityId": "activity:edd7771afe84a367c2b41b43",
+        "venueGroupIds": [
+          "venue-group:43e7be4b53659c5ca1b7935b"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "lee-kong-chian-natural-history-museum",
+    "label": "LEE KONG CHIAN NATURAL HISTORY MUSEUM",
+    "anchor": {
+      "lng": 103.77320276765114,
+      "lat": 1.3015969541573367
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:6e648e5e90c9ac7e6ef9d5e3",
+        "venueGroupIds": [
+          "venue-group:cec75c48b2b602eed47eb902"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "esplanade-theatres-on-the-bay",
+    "label": "ESPLANADE - THEATRES ON THE BAY",
+    "anchor": {
+      "lng": 103.85532007007397,
+      "lat": 1.2898528657029187
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:06db70817ea0c015dce7a689",
+        "venueGroupIds": [
+          "venue-group:9f53e073eba9a473d8e3cb46"
+        ]
+      },
+      {
+        "activityId": "activity:073db672231691bf8d0dc26c",
+        "venueGroupIds": [
+          "venue-group:0a080f03b4a23790bba956c1"
+        ]
+      },
+      {
+        "activityId": "activity:07a4020a102558d3293699d6",
+        "venueGroupIds": [
+          "venue-group:5c126a53af09d7ef71fb39b0"
+        ]
+      },
+      {
+        "activityId": "activity:08a8da9c566819265bfa2304",
+        "venueGroupIds": [
+          "venue-group:006217034dd4363164f23efa"
+        ]
+      },
+      {
+        "activityId": "activity:09e2257bf6e2a7b83e6f0882",
+        "venueGroupIds": [
+          "venue-group:d9fd85ceab0c43b018a5ed1e"
+        ]
+      },
+      {
+        "activityId": "activity:0a6b55570d9b984bf1527af9",
+        "venueGroupIds": [
+          "venue-group:7f311eaec74eb2ddc34b4265"
+        ]
+      },
+      {
+        "activityId": "activity:0aa83407c58ae61c964085d5",
+        "venueGroupIds": [
+          "venue-group:15ad8735280d42c5bb0c1100"
+        ]
+      },
+      {
+        "activityId": "activity:0b5abd94087782b00d191a6d",
+        "venueGroupIds": [
+          "venue-group:bf34a487b524f58c44382198"
+        ]
+      },
+      {
+        "activityId": "activity:0d0795d00456ff7a110b1c18",
+        "venueGroupIds": [
+          "venue-group:5e537c00733d6e11d6352df0"
+        ]
+      },
+      {
+        "activityId": "activity:0eec532f6defee493b71960d",
+        "venueGroupIds": [
+          "venue-group:44f02629d7ee5bd89ba6b565"
+        ]
+      },
+      {
+        "activityId": "activity:10604415535551b5e7cd3f7e",
+        "venueGroupIds": [
+          "venue-group:2a09a38503ef2f3776f61908"
+        ]
+      },
+      {
+        "activityId": "activity:10755e1e2ebccad43691dad2",
+        "venueGroupIds": [
+          "venue-group:bbddb606a7fc244776c8a797"
+        ]
+      },
+      {
+        "activityId": "activity:12b856ce391b26ce2878cd1e",
+        "venueGroupIds": [
+          "venue-group:3fd143ba3de8f7f3053114ad"
+        ]
+      },
+      {
+        "activityId": "activity:13ca74153316bbcf7ee7528c",
+        "venueGroupIds": [
+          "venue-group:0fde842457e79fdce50b0022"
+        ]
+      },
+      {
+        "activityId": "activity:14fe61d6e4d7e1d8775a52e4",
+        "venueGroupIds": [
+          "venue-group:927dba637b169594bdbc1ee6"
+        ]
+      },
+      {
+        "activityId": "activity:16a514bc400413c56d19e3f7",
+        "venueGroupIds": [
+          "venue-group:6312e8f39dfa109849ea3ff3"
+        ]
+      },
+      {
+        "activityId": "activity:16e76d48e386dfed042806d8",
+        "venueGroupIds": [
+          "venue-group:de35230411cb165bfc106f39"
+        ]
+      },
+      {
+        "activityId": "activity:1822b9aa60d53a9ab845e7d4",
+        "venueGroupIds": [
+          "venue-group:820993593cc28a92f3f98c16"
+        ]
+      },
+      {
+        "activityId": "activity:182e36b95a1a5ee52b5f026a",
+        "venueGroupIds": [
+          "venue-group:2494581d55ef37b4cc6d4c4c"
+        ]
+      },
+      {
+        "activityId": "activity:189d60d7c639103add46f70a",
+        "venueGroupIds": [
+          "venue-group:38536081f746771cc3f9d668"
+        ]
+      },
+      {
+        "activityId": "activity:19c925f17fdb832767309165",
+        "venueGroupIds": [
+          "venue-group:da1b65883a1d4cc04e835b43"
+        ]
+      },
+      {
+        "activityId": "activity:1c704eb0e79ef54bd7cdad51",
+        "venueGroupIds": [
+          "venue-group:48b8e6547410688af812fe88"
+        ]
+      },
+      {
+        "activityId": "activity:2144ff5133ad80f26f9f758c",
+        "venueGroupIds": [
+          "venue-group:c8a5b98a2780e29cf08cbb39"
+        ]
+      },
+      {
+        "activityId": "activity:21483662439aa46d4e6b5fd8",
+        "venueGroupIds": [
+          "venue-group:a481b049b15138e7b3702531"
+        ]
+      },
+      {
+        "activityId": "activity:21d9e38e60e449c5b6242130",
+        "venueGroupIds": [
+          "venue-group:9fbde22af8cbd1284a6c759e"
+        ]
+      },
+      {
+        "activityId": "activity:22aa60c64b793a1f85607c46",
+        "venueGroupIds": [
+          "venue-group:681eddac6f4ab6ffa48361af"
+        ]
+      },
+      {
+        "activityId": "activity:23336abef7c7b239305a5244",
+        "venueGroupIds": [
+          "venue-group:b2207563ff3a65c2d2a697ac"
+        ]
+      },
+      {
+        "activityId": "activity:238d05abf2226faa7f442635",
+        "venueGroupIds": [
+          "venue-group:c22811102ad363c7ca9886e8"
+        ]
+      },
+      {
+        "activityId": "activity:27427dbd01affb8c18cf56ba",
+        "venueGroupIds": [
+          "venue-group:86751ff1ff29cce4ad31322c"
+        ]
+      },
+      {
+        "activityId": "activity:27821a0064227d0415cba542",
+        "venueGroupIds": [
+          "venue-group:435f566272d639c5a9b8fc34"
+        ]
+      },
+      {
+        "activityId": "activity:2895826cbe6b4092e454370e",
+        "venueGroupIds": [
+          "venue-group:406c487757de4cd9095af133"
+        ]
+      },
+      {
+        "activityId": "activity:29da46163d0d1bc3f8f9a37f",
+        "venueGroupIds": [
+          "venue-group:d263dc76e3b1780a8622df18"
+        ]
+      },
+      {
+        "activityId": "activity:2aedbf15c2bffadd5a2f8abe",
+        "venueGroupIds": [
+          "venue-group:5834aa55e4b85f50b44a34c5"
+        ]
+      },
+      {
+        "activityId": "activity:2b28b2daeef882bb3996ddb0",
+        "venueGroupIds": [
+          "venue-group:9168fb479ad2e576c6c0aec6"
+        ]
+      },
+      {
+        "activityId": "activity:2d2972e92d2ae2b438d3da9f",
+        "venueGroupIds": [
+          "venue-group:991f5123069a8dad8eb17c71"
+        ]
+      },
+      {
+        "activityId": "activity:2e013813474b8fd5d138f869",
+        "venueGroupIds": [
+          "venue-group:454817172efb27868a63fc0d"
+        ]
+      },
+      {
+        "activityId": "activity:3584897420c36a54e28bb309",
+        "venueGroupIds": [
+          "venue-group:6a79388464093cda18b4c019"
+        ]
+      },
+      {
+        "activityId": "activity:35f9779f5fd2c256d764d835",
+        "venueGroupIds": [
+          "venue-group:08262ddf945d92b21c6e78ff"
+        ]
+      },
+      {
+        "activityId": "activity:364a0699a91fd5b6ddb1ca02",
+        "venueGroupIds": [
+          "venue-group:8a40fcbe861f33678adbc586"
+        ]
+      },
+      {
+        "activityId": "activity:3cf30b2cacdcab3c1f094e6d",
+        "venueGroupIds": [
+          "venue-group:d74801defaf0606e3e64c3ee"
+        ]
+      },
+      {
+        "activityId": "activity:3d926bfa6beedbcffc60a233",
+        "venueGroupIds": [
+          "venue-group:4311c320b8a2369248dd10b7"
+        ]
+      },
+      {
+        "activityId": "activity:3ec42062eecbb6944008d476",
+        "venueGroupIds": [
+          "venue-group:40b280c8c977e49549c4d05c"
+        ]
+      },
+      {
+        "activityId": "activity:4203dd17eec530348077de16",
+        "venueGroupIds": [
+          "venue-group:98d29895973ce82d3fd5b939"
+        ]
+      },
+      {
+        "activityId": "activity:46e4688c747f60a26f19bfb1",
+        "venueGroupIds": [
+          "venue-group:424f7a10fd8d2df27e932794"
+        ]
+      },
+      {
+        "activityId": "activity:4729e15d48ad7b2734280f68",
+        "venueGroupIds": [
+          "venue-group:7febdcc3acb74aaba164904a"
+        ]
+      },
+      {
+        "activityId": "activity:4a3fbbb72ae64c2993bd823c",
+        "venueGroupIds": [
+          "venue-group:2f310a4d8f588045000b7553"
+        ]
+      },
+      {
+        "activityId": "activity:4a8a114803825b03ddbc7e1e",
+        "venueGroupIds": [
+          "venue-group:0581290cd7551e8ef3070248"
+        ]
+      },
+      {
+        "activityId": "activity:4b1767e8981fa7d0229bf615",
+        "venueGroupIds": [
+          "venue-group:1eb5a3d1a70e9bc92fae1536"
+        ]
+      },
+      {
+        "activityId": "activity:4c475916cffda37e31065681",
+        "venueGroupIds": [
+          "venue-group:cc890d66345bc984782d6fee"
+        ]
+      },
+      {
+        "activityId": "activity:4c7f185dcab00330ed2d5d49",
+        "venueGroupIds": [
+          "venue-group:1855ce6c98198dbcd100de1f"
+        ]
+      },
+      {
+        "activityId": "activity:4d2358f26d6aec4f3db30c2b",
+        "venueGroupIds": [
+          "venue-group:0a250e4819b8ce95421e8321"
+        ]
+      },
+      {
+        "activityId": "activity:4d3d50558f454b76ec9e35d8",
+        "venueGroupIds": [
+          "venue-group:fbade0796017a890c0180027"
+        ]
+      },
+      {
+        "activityId": "activity:4faf0510f8fa48e1c39c27c5",
+        "venueGroupIds": [
+          "venue-group:d995600dd9dfd09eccb315e7"
+        ]
+      },
+      {
+        "activityId": "activity:515547cf22523ca391b9b5d9",
+        "venueGroupIds": [
+          "venue-group:d84cea7e5ed820461f7e3947"
+        ]
+      },
+      {
+        "activityId": "activity:51a72e3980d061aeb175e472",
+        "venueGroupIds": [
+          "venue-group:d4892967ff267d3bb14be201"
+        ]
+      },
+      {
+        "activityId": "activity:54196d0d2a98b119180f64cf",
+        "venueGroupIds": [
+          "venue-group:681e7efcb1b333e766b4c2de"
+        ]
+      },
+      {
+        "activityId": "activity:56a2834b698b437bb9dbd596",
+        "venueGroupIds": [
+          "venue-group:707f3584bd95afe361e15499"
+        ]
+      },
+      {
+        "activityId": "activity:5792029bc01624404fe3d647",
+        "venueGroupIds": [
+          "venue-group:d085c4156d7f948c9a984f76"
+        ]
+      },
+      {
+        "activityId": "activity:57eecba3b914b98c3e778126",
+        "venueGroupIds": [
+          "venue-group:9dc9175e294cc95bd996461b"
+        ]
+      },
+      {
+        "activityId": "activity:57f1f5e15700c6464dc9c4e5",
+        "venueGroupIds": [
+          "venue-group:d85d363fc94a4411bd0c56d9"
+        ]
+      },
+      {
+        "activityId": "activity:594fd8eaa7b450a1be184b50",
+        "venueGroupIds": [
+          "venue-group:8b97e9fe8af4aa719296e439"
+        ]
+      },
+      {
+        "activityId": "activity:5b1ecd4d15362da1954414ef",
+        "venueGroupIds": [
+          "venue-group:799083c68b7102b58ebcf7f4"
+        ]
+      },
+      {
+        "activityId": "activity:5d9cb67f7f9e78bf36a2361d",
+        "venueGroupIds": [
+          "venue-group:893e34a6051e5a4476b18ddc"
+        ]
+      },
+      {
+        "activityId": "activity:65b472e37b24e4958bcdc990",
+        "venueGroupIds": [
+          "venue-group:6d6cf552cd8162e664f35b48"
+        ]
+      },
+      {
+        "activityId": "activity:6753666546a1b67f342c8ff0",
+        "venueGroupIds": [
+          "venue-group:898573660d765c626c8090d7"
+        ]
+      },
+      {
+        "activityId": "activity:69d4b5cbd466719ebda43f73",
+        "venueGroupIds": [
+          "venue-group:2b66e863fd939fe2c3c96953"
+        ]
+      },
+      {
+        "activityId": "activity:6fae0c9989c50291176cfc2c",
+        "venueGroupIds": [
+          "venue-group:7955285fc145632177ac9797"
+        ]
+      },
+      {
+        "activityId": "activity:6ffee4f70336040de885fbce",
+        "venueGroupIds": [
+          "venue-group:18fc591090e071450e686813"
+        ]
+      },
+      {
+        "activityId": "activity:7145125c876258afcd5a1a49",
+        "venueGroupIds": [
+          "venue-group:77b50879c918fafb91f527f3"
+        ]
+      },
+      {
+        "activityId": "activity:7422f30254b92f0516993e24",
+        "venueGroupIds": [
+          "venue-group:9fcaece21b2fa70187fa92ed"
+        ]
+      },
+      {
+        "activityId": "activity:79d1305fa480715bd575ed91",
+        "venueGroupIds": [
+          "venue-group:32e0557c4f988582dfe6fc5a"
+        ]
+      },
+      {
+        "activityId": "activity:7c4afd07cae2dca1bd4a55ca",
+        "venueGroupIds": [
+          "venue-group:eecd3e3366b18be2d85163f5"
+        ]
+      },
+      {
+        "activityId": "activity:7c918523103582832baebc00",
+        "venueGroupIds": [
+          "venue-group:d4ad79f001bb97aa9e926ce3"
+        ]
+      },
+      {
+        "activityId": "activity:7e8349b6bbcfb8b6f810b9ab",
+        "venueGroupIds": [
+          "venue-group:9a659f92033ee15ecc51e3fc"
+        ]
+      },
+      {
+        "activityId": "activity:7f527ce558dd7fa9f7c11455",
+        "venueGroupIds": [
+          "venue-group:5c4a47b8b8a1d6cb995cb93f"
+        ]
+      },
+      {
+        "activityId": "activity:81357555987ba28ec37a52e4",
+        "venueGroupIds": [
+          "venue-group:0a8fe16e204181f70614e4c1"
+        ]
+      },
+      {
+        "activityId": "activity:82e2795f287eb9fcf9795ae0",
+        "venueGroupIds": [
+          "venue-group:851c74f74ba1d79790437cf1"
+        ]
+      },
+      {
+        "activityId": "activity:84d55384efd0bb90daf98a09",
+        "venueGroupIds": [
+          "venue-group:d0fa83b003bcbb50fd1d88c3"
+        ]
+      },
+      {
+        "activityId": "activity:8745de7aef9a4db7dd814fe8",
+        "venueGroupIds": [
+          "venue-group:23238e54f88db13d74b40323"
+        ]
+      },
+      {
+        "activityId": "activity:886a5fad3f5ae2b5eed4a906",
+        "venueGroupIds": [
+          "venue-group:0a84425681c379c4204e378b"
+        ]
+      },
+      {
+        "activityId": "activity:93e11243ddd89db938387147",
+        "venueGroupIds": [
+          "venue-group:7e9ecb9eb9931f2c9ec48fef"
+        ]
+      },
+      {
+        "activityId": "activity:944e2a86f75535c84010330a",
+        "venueGroupIds": [
+          "venue-group:24a299ad66594882e01dbe11"
+        ]
+      },
+      {
+        "activityId": "activity:96395205349e05e20778b075",
+        "venueGroupIds": [
+          "venue-group:4de2c7447366aac660ab8b7f"
+        ]
+      },
+      {
+        "activityId": "activity:9d0a34ab3cd9f305c172095e",
+        "venueGroupIds": [
+          "venue-group:6f444091c7eee8ff9bdff9a5"
+        ]
+      },
+      {
+        "activityId": "activity:9fcb53ad2b5e625a42890d2b",
+        "venueGroupIds": [
+          "venue-group:7dc79d0548fe1dad8cb1cfa5"
+        ]
+      },
+      {
+        "activityId": "activity:a137d0b9a8a69fbd4161092a",
+        "venueGroupIds": [
+          "venue-group:3f438a8f0fa0453b141ad5e6"
+        ]
+      },
+      {
+        "activityId": "activity:a2ed76b9bf73fe98122fd4cf",
+        "venueGroupIds": [
+          "venue-group:3a4a08530017e0248c770a5c"
+        ]
+      },
+      {
+        "activityId": "activity:a4aff35cf0b62d0a956c331e",
+        "venueGroupIds": [
+          "venue-group:ead85bd988fb759b7f56abe3"
+        ]
+      },
+      {
+        "activityId": "activity:a8a56b9a5097b7790f8c6547",
+        "venueGroupIds": [
+          "venue-group:c6024b6f8eaccd832ea4764f"
+        ]
+      },
+      {
+        "activityId": "activity:adaeae2474e67779f60b49e4",
+        "venueGroupIds": [
+          "venue-group:94cd60f54efb2aae71ef3071"
+        ]
+      },
+      {
+        "activityId": "activity:adeb13dd6111f6da498a0a34",
+        "venueGroupIds": [
+          "venue-group:ba60e1d14b00fbce6a332211"
+        ]
+      },
+      {
+        "activityId": "activity:afa3c9e3203eb4584df87ac1",
+        "venueGroupIds": [
+          "venue-group:6f136d4cd3d0f895a32d0663"
+        ]
+      },
+      {
+        "activityId": "activity:b3ec012f260ec64dea5c95d6",
+        "venueGroupIds": [
+          "venue-group:5a806805317f10268b7d564f"
+        ]
+      },
+      {
+        "activityId": "activity:b7a5ace578c97ed857315ad3",
+        "venueGroupIds": [
+          "venue-group:2b8dc5d8b96b2b3c3f8785b3"
+        ]
+      },
+      {
+        "activityId": "activity:b7b55d3f54e8f3539537b9c4",
+        "venueGroupIds": [
+          "venue-group:d5280ae05f487cb6b41c9a4a"
+        ]
+      },
+      {
+        "activityId": "activity:b7bb976e2248573778da1cb4",
+        "venueGroupIds": [
+          "venue-group:0bd383e6384e079693cefeb8"
+        ]
+      },
+      {
+        "activityId": "activity:b909e5044997a9fc8afbb775",
+        "venueGroupIds": [
+          "venue-group:dc0cc74dd97a772107b5e338"
+        ]
+      },
+      {
+        "activityId": "activity:c585cd79c63ba5b33c661d91",
+        "venueGroupIds": [
+          "venue-group:bf9438098d1f791000d3a326"
+        ]
+      },
+      {
+        "activityId": "activity:c850200589478462574b9583",
+        "venueGroupIds": [
+          "venue-group:5e3260a62e64b77edc7976e2"
+        ]
+      },
+      {
+        "activityId": "activity:cdb2325a31f4dfc7293e80ac",
+        "venueGroupIds": [
+          "venue-group:7d1799a2a048a0015f9375c6"
+        ]
+      },
+      {
+        "activityId": "activity:d2e4a4744f3d55b3fbe365c5",
+        "venueGroupIds": [
+          "venue-group:dae10a1004aa1dfa79c61063"
+        ]
+      },
+      {
+        "activityId": "activity:dccb599e0602165866e1d6e9",
+        "venueGroupIds": [
+          "venue-group:61640dd79ff42ebe0f66785b"
+        ]
+      },
+      {
+        "activityId": "activity:dd66536c04950b7ed3b4c08b",
+        "venueGroupIds": [
+          "venue-group:0317bc5cddbdf11ffa883890"
+        ]
+      },
+      {
+        "activityId": "activity:e32504a09db96940fb51fbc1",
+        "venueGroupIds": [
+          "venue-group:7e4fffb029cac5dd4d96e609"
+        ]
+      },
+      {
+        "activityId": "activity:e679ecdb4f4757cc6455a939",
+        "venueGroupIds": [
+          "venue-group:d657f8d55e3406114d89fe14"
+        ]
+      },
+      {
+        "activityId": "activity:eae7c791fb2593e3ec0b79bd",
+        "venueGroupIds": [
+          "venue-group:9cafaf6f63cd03d28ce9488c"
+        ]
+      },
+      {
+        "activityId": "activity:fa89d6973b3140f26c4583d9",
+        "venueGroupIds": [
+          "venue-group:e4f89ee516b4b993c4b3dcc2"
+        ]
+      },
+      {
+        "activityId": "activity:fab03793a69148303872aeb1",
+        "venueGroupIds": [
+          "venue-group:de759475dbfdf7a144b76716"
+        ]
+      },
+      {
+        "activityId": "activity:fb7b848ec47432ca15c5ac4c",
+        "venueGroupIds": [
+          "venue-group:e4f860558de143c262bd2f1f"
+        ]
+      },
+      {
+        "activityId": "activity:fd1860d5591cfd7c4e183b80",
+        "venueGroupIds": [
+          "venue-group:9f1891400eeb9cc3354995e0"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sentosa-development-corporation",
+    "label": "SENTOSA DEVELOPMENT CORPORATION",
+    "anchor": {
+      "lng": 103.82801062504481,
+      "lat": 1.24850196384833
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:05c71ea9f68855a19aedb16b",
+        "venueGroupIds": [
+          "venue-group:d89aaf6f966a9b3270cf2d4b"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "funan",
+    "label": "FUNAN",
+    "anchor": {
+      "lng": 103.85002259422048,
+      "lat": 1.2913254627239268
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:4d06d8f3cc9ab401b296764b",
+        "venueGroupIds": [
+          "venue-group:07e2943459963a5e1f288c62"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "singapore-chinese-cultural-centre",
+    "label": "SINGAPORE CHINESE CULTURAL CENTRE",
+    "anchor": {
+      "lng": 103.84957033668435,
+      "lat": 1.2758291819866812
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:115174e3c4a32cdcbdd6f7fc",
+        "venueGroupIds": [
+          "venue-group:7ff4ee5560e8c73e344129e3"
+        ]
+      },
+      {
+        "activityId": "activity:139b08b7d67c4c7adc4fc736",
+        "venueGroupIds": [
+          "venue-group:992de90934cfea9efb8d9ab5"
+        ]
+      },
+      {
+        "activityId": "activity:475925d0f6e44781334530a0",
+        "venueGroupIds": [
+          "venue-group:ed510519be54e6ea29de47dd"
+        ]
+      },
+      {
+        "activityId": "activity:5bbb2c3686bf562cd59507bd",
+        "venueGroupIds": [
+          "venue-group:f7468eae174d7079bae976b5"
+        ]
+      },
+      {
+        "activityId": "activity:5f07dd580edfc252fe1cc345",
+        "venueGroupIds": [
+          "venue-group:8562df52f5e0ffd83e840290"
+        ]
+      },
+      {
+        "activityId": "activity:888b6d6992cb2f29f1cdb160",
+        "venueGroupIds": [
+          "venue-group:e00251c17cb750756326b170"
+        ]
+      },
+      {
+        "activityId": "activity:8e6ad3a4e8ec20b0ff4457d6",
+        "venueGroupIds": [
+          "venue-group:0b53ab01f18462ee7ec86c73"
+        ]
+      },
+      {
+        "activityId": "activity:8f2c88e7ae22bbff1676afee",
+        "venueGroupIds": [
+          "venue-group:4baffda2b85df317dfdd3a84"
+        ]
+      },
+      {
+        "activityId": "activity:8fb07d216927de5779f923f2",
+        "venueGroupIds": [
+          "venue-group:14cfb0db94e1613c495d4a4a"
+        ]
+      },
+      {
+        "activityId": "activity:8fb3b2dd5f9216ab61ebb478",
+        "venueGroupIds": [
+          "venue-group:a31c0a89a85e1f6c773634f5"
+        ]
+      },
+      {
+        "activityId": "activity:900327fddadd94805d76b50a",
+        "venueGroupIds": [
+          "venue-group:2d8f90ce870e43a05d7665bd"
+        ]
+      },
+      {
+        "activityId": "activity:b9ee9e8bf556b9eb8bfccb10",
+        "venueGroupIds": [
+          "venue-group:7a6d3ff1bc52814b5af81c21"
+        ]
+      },
+      {
+        "activityId": "activity:de744e54ae625db7e39ee827",
+        "venueGroupIds": [
+          "venue-group:9cb14813ef30ae7b78f7edf9"
+        ]
+      },
+      {
+        "activityId": "activity:f2e97a188afbcb154add18e7",
+        "venueGroupIds": [
+          "venue-group:b09763338309c94617ddeb96"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "raffles-marina",
+    "label": "RAFFLES MARINA",
+    "anchor": {
+      "lng": 103.63564449273957,
+      "lat": 1.3433679037951562
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:0eae541b166bb1811a7d8581",
+        "venueGroupIds": [
+          "venue-group:d581f8fcbc499683db02d7a8"
+        ]
+      },
+      {
+        "activityId": "activity:18bf7e03e1c5112e012c435f",
+        "venueGroupIds": [
+          "venue-group:82465d446f4cd491c5544ba9"
+        ]
+      },
+      {
+        "activityId": "activity:e11bba2611afdb4a35e615f1",
+        "venueGroupIds": [
+          "venue-group:2c4f81619729eb7426f7d4c3"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "the-centrepoint",
+    "label": "THE CENTREPOINT",
+    "anchor": {
+      "lng": 103.8398036531884,
+      "lat": 1.301903713692361
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:61545ae87bc7e6299bad2f3d",
+        "venueGroupIds": [
+          "venue-group:279ef704d54e1598194bf96c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "siloso-beach-resort",
+    "label": "SILOSO BEACH RESORT",
+    "anchor": {
+      "lng": 103.81465296124205,
+      "lat": 1.2544850681946629
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:43681c45a0b05198f0c76310",
+        "venueGroupIds": [
+          "venue-group:703bef048ce24b34f3697797"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "singapore-philatelic-museum",
+    "label": "SINGAPORE PHILATELIC MUSEUM",
+    "anchor": {
+      "lng": 103.84871417173503,
+      "lat": 1.2928442705797234
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:be746bd0d7498381e206a7e6",
+        "venueGroupIds": [
+          "venue-group:bf21d4d1fa69c42fca2de4c5"
+        ]
+      },
+      {
+        "activityId": "activity:e65d6d9b804f4e269d0da2aa",
+        "venueGroupIds": [
+          "venue-group:02f736d7c57f534954ca0341"
+        ]
+      },
+      {
+        "activityId": "activity:e9a3138f928d126f6c7c42c5",
+        "venueGroupIds": [
+          "venue-group:5178ea5903f7a2e96b20cfb5"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "shell-dunman",
+    "label": "SHELL DUNMAN",
+    "anchor": {
+      "lng": 103.90099738034162,
+      "lat": 1.309822817165285
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:ddb07ff4803ade67285f94e1",
+        "venueGroupIds": [
+          "venue-group:a153efadb6471141b5eb6b4d"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "bishan-green",
+    "label": "BISHAN GREEN",
+    "anchor": {
+      "lng": 103.85464618562368,
+      "lat": 1.345545011825183
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:a537ed048202c5760f90d2ee",
+        "venueGroupIds": [
+          "venue-group:19d6d96e5ca23715b79f8a9f"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "reflection-at-bukit-chandu-opium-hill",
+    "label": "REFLECTION AT BUKIT CHANDU (OPIUM HILL)",
+    "anchor": {
+      "lng": 103.79416977824226,
+      "lat": 1.279581972175609
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:04ad73e006bb8061a4700aa2",
+        "venueGroupIds": [
+          "venue-group:ddaf90bf88e04e2b99c19e39"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "changi-chapel-and-museum",
+    "label": "CHANGI CHAPEL AND MUSEUM",
+    "anchor": {
+      "lng": 103.97385869089895,
+      "lat": 1.362185483656241
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:7b84f87c648cc3718bc0f6dc",
+        "venueGroupIds": [
+          "venue-group:2b1b2fd161c9a5a9e1b325e4"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mint-museum-of-toys",
+    "label": "MINT MUSEUM OF TOYS",
+    "anchor": {
+      "lng": 103.8546290241314,
+      "lat": 1.2963145562434013
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:828bfd30757f01e4294df1d4",
+        "venueGroupIds": [
+          "venue-group:fe0925a6b47dd402de4b3f59"
+        ]
+      },
+      {
+        "activityId": "activity:a3962a1ddb182dab20a347ba",
+        "venueGroupIds": [
+          "venue-group:a76bb2780958aebe929f1777"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "63-ubi",
+    "label": "63@UBI",
+    "anchor": {
+      "lng": 103.89398163920904,
+      "lat": 1.3245980419563743
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:60bb55fb262fff47ee3f1fe7",
+        "venueGroupIds": [
+          "venue-group:03e03b5043f57b2417ea8c9d"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "marina-square",
+    "label": "MARINA SQUARE",
+    "anchor": {
+      "lng": 103.8577154279406,
+      "lat": 1.2915196583549364
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:44aa8bc6f6eabd76e79f1b85",
+        "venueGroupIds": [
+          "venue-group:2c63794ae6de2858b709a4e3"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "changi-point-ferry-terminal",
+    "label": "CHANGI POINT FERRY TERMINAL",
+    "anchor": {
+      "lng": 103.98760310134976,
+      "lat": 1.3908895869539188
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:233d48d0c749ab3c8da2cefc",
+        "venueGroupIds": [
+          "venue-group:4a6eb4d9554b251096613050"
+        ]
+      },
+      {
+        "activityId": "activity:44e94e3ce9177a6ff330026e",
+        "venueGroupIds": [
+          "venue-group:86924827b7251405c9fc9f03"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rumah-bebe",
+    "label": "RUMAH BEBE",
+    "anchor": {
+      "lng": 103.90448727247086,
+      "lat": 1.3058834584402714
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:9972f4b9ad360cefa68c666e",
+        "venueGroupIds": [
+          "venue-group:228111b47dac8e50bdeb8fa0"
+        ]
+      },
+      {
+        "activityId": "activity:d2ab7aa0287812ea8d9c9d15",
+        "venueGroupIds": [
+          "venue-group:a543ddcdd57359b8938fc335"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fort-canning-centre",
+    "label": "FORT CANNING CENTRE",
+    "anchor": {
+      "lng": 103.84679682938261,
+      "lat": 1.295210191419898
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:46d84187af415c218bc97472",
+        "venueGroupIds": [
+          "venue-group:58790eb64d305c50cc88dab1"
+        ]
+      },
+      {
+        "activityId": "activity:6bce5953b20eae42be422b9e",
+        "venueGroupIds": [
+          "venue-group:eb84148294a2780c4cb473ec"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "empress-place-building",
+    "label": "EMPRESS PLACE BUILDING",
+    "anchor": {
+      "lng": 103.85141343750463,
+      "lat": 1.2874487009217126
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:11e99e994d2dda491ed6106a",
+        "venueGroupIds": [
+          "venue-group:50e6b52fff66dbc643e8ee6b"
+        ]
+      },
+      {
+        "activityId": "activity:7cd1f08cdda0a46a086456fc",
+        "venueGroupIds": [
+          "venue-group:5e2ed1da2c8c688ef18806de"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "peranakan-museum",
+    "label": "PERANAKAN MUSEUM",
+    "anchor": {
+      "lng": 103.84904934146827,
+      "lat": 1.294292363604709
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:829ee90efb92dc870e65029d",
+        "venueGroupIds": [
+          "venue-group:0286e1adc57c24e41835d688"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tanjong-pagar-distripark",
+    "label": "TANJONG PAGAR DISTRIPARK",
+    "anchor": {
+      "lng": 103.83664260831985,
+      "lat": 1.2718859563161569
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:08af52ff3ee56ffa1ba53e28",
+        "venueGroupIds": [
+          "venue-group:69f7098b8c69077b180c5aa5"
+        ]
+      },
+      {
+        "activityId": "activity:0ef6c024a4db6d67ccc6ea75",
+        "venueGroupIds": [
+          "venue-group:243d3e88430b0b9fb50ef05d"
+        ]
+      },
+      {
+        "activityId": "activity:3368e0f7bc3ec24f82f025fe",
+        "venueGroupIds": [
+          "venue-group:63fd125cd9ba5ef8950d660d"
+        ]
+      },
+      {
+        "activityId": "activity:3561c39008462d602eadc0eb",
+        "venueGroupIds": [
+          "venue-group:34491297f06dc4111d252dbf"
+        ]
+      },
+      {
+        "activityId": "activity:72c6d62b372b3ddf98078547",
+        "venueGroupIds": [
+          "venue-group:698b199179012b20bb6cff03"
+        ]
+      },
+      {
+        "activityId": "activity:76d999761951bdb1e9568ed4",
+        "venueGroupIds": [
+          "venue-group:e67847c0695ec158c79e3fe3"
+        ]
+      },
+      {
+        "activityId": "activity:79619eabebf064f053ccca2c",
+        "venueGroupIds": [
+          "venue-group:9a6d82ae43f2a45649b3700c"
+        ]
+      },
+      {
+        "activityId": "activity:9893b1f8865f5b461dcc0522",
+        "venueGroupIds": [
+          "venue-group:81e99b0a97051dbeb130ed6c"
+        ]
+      },
+      {
+        "activityId": "activity:999104028982f6b0039f29b1",
+        "venueGroupIds": [
+          "venue-group:39fb0fafdaff92815e6999e1"
+        ]
+      },
+      {
+        "activityId": "activity:9aa1180926c57096046a2fe0",
+        "venueGroupIds": [
+          "venue-group:b3d29e1dae61ddb63e0b371d"
+        ]
+      },
+      {
+        "activityId": "activity:a82c106e6ca0d44b0a9d3f08",
+        "venueGroupIds": [
+          "venue-group:8a5f63c75dab077b2fbe1d62"
+        ]
+      },
+      {
+        "activityId": "activity:d34c79092259299825fb8a30",
+        "venueGroupIds": [
+          "venue-group:5e3087500ad24cbe248a2696"
+        ]
+      },
+      {
+        "activityId": "activity:d4b4cf096c0e2e7062964bc1",
+        "venueGroupIds": [
+          "venue-group:d0972b4f1223d9e2ffe9e3ed"
+        ]
+      },
+      {
+        "activityId": "activity:f162a0bf7153b6f0fd892176",
+        "venueGroupIds": [
+          "venue-group:9ccd3e8140a799c21bf310ca"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pgp-building",
+    "label": "PGP BUILDING",
+    "anchor": {
+      "lng": 103.8522522697651,
+      "lat": 1.3056775669279062
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:1eaa563c371a34ce45526287",
+        "venueGroupIds": [
+          "venue-group:6db6d327bd645f89051e3661"
+        ]
+      },
+      {
+        "activityId": "activity:7d40e208c62e16d11d6b12e2",
+        "venueGroupIds": [
+          "venue-group:73d5dc20e2fadfa9212fad98"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "gillman-barracks",
+    "label": "GILLMAN BARRACKS",
+    "anchor": {
+      "lng": 103.80512389849707,
+      "lat": 1.2792824258249862
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:65f1b3149b287bf2c12d4779",
+        "venueGroupIds": [
+          "venue-group:7de4c4efd6251fba221981a4"
+        ]
+      },
+      {
+        "activityId": "activity:c182385d4b41ccb122ad2793",
+        "venueGroupIds": [
+          "venue-group:01d0e044969303ab0e6ef388"
+        ]
+      },
+      {
+        "activityId": "activity:cd7b905c0c54f51f4b890d1b",
+        "venueGroupIds": [
+          "venue-group:0eae2ec70d536beede0e6acd"
+        ]
+      },
+      {
+        "activityId": "activity:f179ded7f6b36ddf2634e9e1",
+        "venueGroupIds": [
+          "venue-group:9bf096a8ac1ed58d2fb268a3"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "parkway-parade",
+    "label": "PARKWAY PARADE",
+    "anchor": {
+      "lng": 103.90528981643675,
+      "lat": 1.301401897525115
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:d92f86a9c980b47ce6cf7404",
+        "venueGroupIds": [
+          "venue-group:0b85f59b536d087420bbbb00"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "singapore-tyler-print-institute",
+    "label": "SINGAPORE TYLER PRINT INSTITUTE",
+    "anchor": {
+      "lng": 103.84026414836612,
+      "lat": 1.291049926847979
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:47f783972cb7307003c3c533",
+        "venueGroupIds": [
+          "venue-group:3dea2e47aa64c0258a72899b"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "wave-house",
+    "label": "WAVE HOUSE",
+    "anchor": {
+      "lng": 103.81380245378193,
+      "lat": 1.2545320482904971
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:d3eeb942478c697279080eb3",
+        "venueGroupIds": [
+          "venue-group:e78d9e948e1640744db0f9ac"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "textile-centre",
+    "label": "TEXTILE CENTRE",
+    "anchor": {
+      "lng": 103.86146008209803,
+      "lat": 1.3038219416319847
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:1d4226cda8d59ce7cfb0d2fd",
+        "venueGroupIds": [
+          "venue-group:b2c014ebf621c6e3bc809871"
+        ]
+      },
+      {
+        "activityId": "activity:30cdb4eab6b3bc5c071ce43f",
+        "venueGroupIds": [
+          "venue-group:d42913bcd9f18097c1a9dbae"
+        ]
+      },
+      {
+        "activityId": "activity:5217e2478d8fb7e55e5e261f",
+        "venueGroupIds": [
+          "venue-group:502016d49b0e2a960fc84565"
+        ]
+      },
+      {
+        "activityId": "activity:59aa4c08836d5127cfeeecfc",
+        "venueGroupIds": [
+          "venue-group:3e1d330e87492390c8556d2c"
+        ]
+      },
+      {
+        "activityId": "activity:75d46198969abf5325a78bf2",
+        "venueGroupIds": [
+          "venue-group:a1aca6ce7f6658cd8f3100e2"
+        ]
+      },
+      {
+        "activityId": "activity:a22fdb2f02c343f4dd2ccfc5",
+        "venueGroupIds": [
+          "venue-group:3dc2dc06b8cb09dab8edcf64"
+        ]
+      },
+      {
+        "activityId": "activity:a46ece4a9b42e0cf18ab546f",
+        "venueGroupIds": [
+          "venue-group:6e38736cbd3ced7d277fceaa"
+        ]
+      },
+      {
+        "activityId": "activity:ae74454a7e371c2c9970643f",
+        "venueGroupIds": [
+          "venue-group:1455e9fb78bfbee38c77eb0f"
+        ]
+      },
+      {
+        "activityId": "activity:c456bc6a9928533abe4c75f5",
+        "venueGroupIds": [
+          "venue-group:d921af5aca7b17e1c4fb819b"
+        ]
+      },
+      {
+        "activityId": "activity:c69f0aa8771e7287b57e52b5",
+        "venueGroupIds": [
+          "venue-group:3dbc60fec9d28c34c10e465a"
+        ]
+      },
+      {
+        "activityId": "activity:cd5605aa80c30c19b2704a3a",
+        "venueGroupIds": [
+          "venue-group:b090899c4a6339a8f45f7bd0"
+        ]
+      },
+      {
+        "activityId": "activity:fb6addb4a1facc130862d5fd",
+        "venueGroupIds": [
+          "venue-group:076ddc54ab2339f9ec2a1037"
+        ]
+      },
+      {
+        "activityId": "activity:ff6d9a06d5edbaa76e3f17db",
+        "venueGroupIds": [
+          "venue-group:80d58a19559903bca41ee1b7"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "national-community-leadership-institute",
+    "label": "NATIONAL COMMUNITY LEADERSHIP INSTITUTE",
+    "anchor": {
+      "lng": 103.78829031025937,
+      "lat": 1.2830358484389668
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:2bf8da10bb9e25078f199cac",
+        "venueGroupIds": [
+          "venue-group:986b968b1d06947bb640a290"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "chinatown-complex",
+    "label": "CHINATOWN COMPLEX",
+    "anchor": {
+      "lng": 103.84294483100366,
+      "lat": 1.2822594178115796
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:210179321e22318fc08cdb69",
+        "venueGroupIds": [
+          "venue-group:a3ffae9bb22d0c46a6b68f0f"
+        ]
+      },
+      {
+        "activityId": "activity:42641dba261977f571dbf0ac",
+        "venueGroupIds": [
+          "venue-group:e142c09147b83f6c7ae0c7d0"
+        ]
+      },
+      {
+        "activityId": "activity:6b15031f32d755ad7282e693",
+        "venueGroupIds": [
+          "venue-group:c29ce3a1f89ff664f334ab91"
+        ]
+      },
+      {
+        "activityId": "activity:84bc7cb7dacad5dbad7eedff",
+        "venueGroupIds": [
+          "venue-group:f00a099c1473ae69fb99a297"
+        ]
+      },
+      {
+        "activityId": "activity:bd9f8dd2d14cdcb031af68cf",
+        "venueGroupIds": [
+          "venue-group:9e36f181704768417a334aac"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "crawford-court",
+    "label": "CRAWFORD COURT",
+    "anchor": {
+      "lng": 103.86115958764132,
+      "lat": 1.304750112585885
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:1ab953911aaf55b1e1d6e382",
+        "venueGroupIds": [
+          "venue-group:e585f937b94f49c7b41cb81e"
+        ]
+      },
+      {
+        "activityId": "activity:e84d7719f7b0afbf3c736175",
+        "venueGroupIds": [
+          "venue-group:85577af68b6870b612d7af80"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "song-lin-building",
+    "label": "SONG LIN BUILDING",
+    "anchor": {
+      "lng": 103.85873872770357,
+      "lat": 1.3063461756276058
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:a526e53458e983dec709382b",
+        "venueGroupIds": [
+          "venue-group:6175c3bfc25635fd90d6d977"
+        ]
+      },
+      {
+        "activityId": "activity:de78b0a84fd3170d7fd8a749",
+        "venueGroupIds": [
+          "venue-group:6b31dfd0aa8e2823b28ae854"
+        ]
+      },
+      {
+        "activityId": "activity:de984c87a38939e7dad53d57",
+        "venueGroupIds": [
+          "venue-group:593114c532323ee457115b7a"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "chinatown-heritage-centre",
+    "label": "CHINATOWN HERITAGE CENTRE",
+    "anchor": {
+      "lng": 103.84437146082173,
+      "lat": 1.2835648869624807
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:6c561c55465517a61dcc5f17",
+        "venueGroupIds": [
+          "venue-group:a3e13b788873f901aa38090d"
+        ]
+      },
+      {
+        "activityId": "activity:cebf9576d29ff1826cd74d1e",
+        "venueGroupIds": [
+          "venue-group:54551c05da67df3fcab171b0"
+        ]
+      },
+      {
+        "activityId": "activity:d566b276b132c04d2f0ecf6e",
+        "venueGroupIds": [
+          "venue-group:e2594996376bbae0c28ece96"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "havelock2",
+    "label": "HAVELOCK2",
+    "anchor": {
+      "lng": 103.84514698803511,
+      "lat": 1.2870513653829136
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:121a3b556031d486b7788f46",
+        "venueGroupIds": [
+          "venue-group:2a5d998ae4609af86e13fb91"
+        ]
+      },
+      {
+        "activityId": "activity:99e9616c7bed11fcbbdad1f3",
+        "venueGroupIds": [
+          "venue-group:ed8a7965b8c4cf207adc89ae"
+        ]
+      },
+      {
+        "activityId": "activity:b0a7627563bb348be68304b4",
+        "venueGroupIds": [
+          "venue-group:59ef16b4e279a77684e65d9e"
+        ]
+      },
+      {
+        "activityId": "activity:cdbf0819a9fd429531436686",
+        "venueGroupIds": [
+          "venue-group:45fb40447f751ebf657255df"
+        ]
+      },
+      {
+        "activityId": "activity:f08361f886da839bd214800f",
+        "venueGroupIds": [
+          "venue-group:4b202e46e91186c684ee3af4"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "gateway-theatre",
+    "label": "GATEWAY THEATRE",
+    "anchor": {
+      "lng": 103.8165752490265,
+      "lat": 1.2839708536712913
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:2498b1643abf5960c4b948a6",
+        "venueGroupIds": [
+          "venue-group:cc7d2725185a760c6bdf91f9"
+        ]
+      },
+      {
+        "activityId": "activity:755822349a880b576bf09687",
+        "venueGroupIds": [
+          "venue-group:119dbf755fd99d5f0c9a1409"
+        ]
+      },
+      {
+        "activityId": "activity:91c652a4077e0dea68ab459b",
+        "venueGroupIds": [
+          "venue-group:b6aa16b880b62ff35745376c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "arts-house-at-the-old-parliament",
+    "label": "ARTS HOUSE AT THE OLD PARLIAMENT",
+    "anchor": {
+      "lng": 103.85095106941661,
+      "lat": 1.288348979507205
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:0083022d94f857c9a0eb77e5",
+        "venueGroupIds": [
+          "venue-group:c1c307e5d1dc6d23f2e7d9fa"
+        ]
+      },
+      {
+        "activityId": "activity:155c2ebf7cac40b4659caf5b",
+        "venueGroupIds": [
+          "venue-group:a4894f52b4869fcb936ff60c"
+        ]
+      },
+      {
+        "activityId": "activity:36ac8f4fc9650c89a750da9b",
+        "venueGroupIds": [
+          "venue-group:9133d6b6cc296b6348492af9"
+        ]
+      },
+      {
+        "activityId": "activity:50b1bb11df0cb40df95aaec5",
+        "venueGroupIds": [
+          "venue-group:9794a09770aa0ca6948fda2e"
+        ]
+      },
+      {
+        "activityId": "activity:605ce08e00ab441663264053",
+        "venueGroupIds": [
+          "venue-group:e54eddcece8ed15d41474cec"
+        ]
+      },
+      {
+        "activityId": "activity:63cfa428729bfcf6b19cb971",
+        "venueGroupIds": [
+          "venue-group:f96ed0201d7f0b60e4934496"
+        ]
+      },
+      {
+        "activityId": "activity:69b72f97320f171587ac4701",
+        "venueGroupIds": [
+          "venue-group:379b605987951ca0306a5c15"
+        ]
+      },
+      {
+        "activityId": "activity:7513b2840e02e8b41f30b6a6",
+        "venueGroupIds": [
+          "venue-group:2f34de3e62097bcb53ce3ad0"
+        ]
+      },
+      {
+        "activityId": "activity:824dc7e95600fb5df61146f4",
+        "venueGroupIds": [
+          "venue-group:c1ee007c3ef3f1f29a356b57"
+        ]
+      },
+      {
+        "activityId": "activity:9d3ab3227e87c70af8a46e3e",
+        "venueGroupIds": [
+          "venue-group:792f1d67ccc02961ae3b6a99"
+        ]
+      },
+      {
+        "activityId": "activity:d50a3dd2b71a1de749fd20d1",
+        "venueGroupIds": [
+          "venue-group:f49fd75efff4b8d258d0dad7"
+        ]
+      },
+      {
+        "activityId": "activity:e98bba2ef6df613de50745f2",
+        "venueGroupIds": [
+          "venue-group:5d0dcb7adc8237de9b7ceef6"
+        ]
+      },
+      {
+        "activityId": "activity:f73a703b6aaec92516a4753b",
+        "venueGroupIds": [
+          "venue-group:43d01549a6a12807677d3130"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "national-university-of-singapore-university-cultural-centre",
+    "label": "NATIONAL UNIVERSITY OF SINGAPORE (UNIVERSITY CULTURAL CENTRE)",
+    "anchor": {
+      "lng": 103.77210745194748,
+      "lat": 1.3017995996080551
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:14782a035ffe2a3819522b4e",
+        "venueGroupIds": [
+          "venue-group:996c71f3da13e4a68a3a66f8"
+        ]
+      },
+      {
+        "activityId": "activity:578c4457bcb1f42b8807795b",
+        "venueGroupIds": [
+          "venue-group:8587ca306f55a2ae3ce52355"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "esplanade-mall",
+    "label": "ESPLANADE MALL",
+    "anchor": {
+      "lng": 103.8560336583659,
+      "lat": 1.2896466448703383
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:8f1c9b00b1fd1e8b9d454d2f",
+        "venueGroupIds": [
+          "venue-group:e9b69c3f927e5b415539c260"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "wisma-geylang-serai",
+    "label": "WISMA GEYLANG SERAI",
+    "anchor": {
+      "lng": 103.89676240426208,
+      "lat": 1.3164631078694682
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:1f5dcef3ca0bdab262f0fc8b",
+        "venueGroupIds": [
+          "venue-group:38df5a5969f8d0b4a60ee673"
+        ]
+      },
+      {
+        "activityId": "activity:a180a97440ba75b992c61bd2",
+        "venueGroupIds": [
+          "venue-group:bf493f5bbda30624bfe0325c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "one-commonwealth",
+    "label": "ONE COMMONWEALTH",
+    "anchor": {
+      "lng": 103.79676977856437,
+      "lat": 1.304403518047924
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:805c9a3216787c0c9dd1d067",
+        "venueGroupIds": [
+          "venue-group:65110dec92b72c5064b1c30b"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "perfect-one",
+    "label": "PERFECT ONE",
+    "anchor": {
+      "lng": 103.87388124289113,
+      "lat": 1.328651337258212
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:bb10f8e6a9d16cc2cb0a5619",
+        "venueGroupIds": [
+          "venue-group:2f54342f2f3cd6d2eb55aef2"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "goodman-arts-centre",
+    "label": "GOODMAN ARTS CENTRE",
+    "anchor": {
+      "lng": 103.88537046433814,
+      "lat": 1.3034580425368636
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:5b0066bf12f8033c2f3bd837",
+        "venueGroupIds": [
+          "venue-group:3e562e18c72cf91d1ad57029"
+        ]
+      },
+      {
+        "activityId": "activity:6ff548b591eb673bf3279b47",
+        "venueGroupIds": [
+          "venue-group:ff1e78d71f5e98106eafd517"
+        ]
+      },
+      {
+        "activityId": "activity:e8a0d9d35a5767692951e1af",
+        "venueGroupIds": [
+          "venue-group:1787c8f94701724584342043"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "sculpture-square",
+    "label": "SCULPTURE SQUARE",
+    "anchor": {
+      "lng": 103.85207186997924,
+      "lat": 1.2996442908921688
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:a2f85444d624c4b5e7c271ca",
+        "venueGroupIds": [
+          "venue-group:5de13e0fda4186c3ef4ac31e"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "temasek-shophouse",
+    "label": "TEMASEK SHOPHOUSE",
+    "anchor": {
+      "lng": 103.84648346553948,
+      "lat": 1.2990985396819563
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:a0168ec4d51517a09c3fe686",
+        "venueGroupIds": [
+          "venue-group:67afc16069a8b4c818be962b"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tampines-plaza",
+    "label": "TAMPINES PLAZA",
+    "anchor": {
+      "lng": 103.94271348743291,
+      "lat": 1.3531581619426925
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:74264e5e610649e0c487eee5",
+        "venueGroupIds": [
+          "venue-group:968fb78d6995b5942612e52d"
+        ]
+      },
+      {
+        "activityId": "activity:d358f844bd9435a20de582fb",
+        "venueGroupIds": [
+          "venue-group:fdc33a223b0e5b5b4b6f67c3"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "capitol-theatre",
+    "label": "CAPITOL THEATRE",
+    "anchor": {
+      "lng": 103.85117758661914,
+      "lat": 1.2934758471005787
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:7b86b7756ceb82a54a90f575",
+        "venueGroupIds": [
+          "venue-group:5be4bb1a2abaa7f092f6ff5d"
+        ]
+      },
+      {
+        "activityId": "activity:9b2f379256a105db2cb88959",
+        "venueGroupIds": [
+          "venue-group:60540f8b5a302072462d5a78"
+        ]
+      },
+      {
+        "activityId": "activity:a033aadf2b1b2c450dc7457e",
+        "venueGroupIds": [
+          "venue-group:d3b2a9679f83469ae6455032"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "the-cannery",
+    "label": "THE CANNERY",
+    "anchor": {
+      "lng": 103.8458870601638,
+      "lat": 1.2906786833991504
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:9c935cbee76d3c2aba84f0ba",
+        "venueGroupIds": [
+          "venue-group:e1d93cceff72efbdefe55f78"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "marina-bay-sands-mice",
+    "label": "MARINA BAY SANDS (MICE)",
+    "anchor": {
+      "lng": 103.85835580221267,
+      "lat": 1.2823745906549533
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:2701c9fa751a43a0fa828104",
+        "venueGroupIds": [
+          "venue-group:668658674c0086cb3bcd61a3"
+        ]
+      },
+      {
+        "activityId": "activity:4581cd5588d92d6fc0158a99",
+        "venueGroupIds": [
+          "venue-group:afc2fd0eb63072b161719e98"
+        ]
+      },
+      {
+        "activityId": "activity:5c525281ea9ef0098442230a",
+        "venueGroupIds": [
+          "venue-group:a02eb83e34d31736a4936347"
+        ]
+      },
+      {
+        "activityId": "activity:77926f7ec3f15fd2960ac578",
+        "venueGroupIds": [
+          "venue-group:da35a3135b802f01aae3c39d"
+        ]
+      },
+      {
+        "activityId": "activity:832de1da0e8114613cf11dc1",
+        "venueGroupIds": [
+          "venue-group:913931f49bc742f6922c2ca7"
+        ]
+      },
+      {
+        "activityId": "activity:85f6a5ced1be991f3c32b4d5",
+        "venueGroupIds": [
+          "venue-group:53b1fc5f38c5c6c2e128bada"
+        ]
+      },
+      {
+        "activityId": "activity:f883e5dd967a32c516df5d59",
+        "venueGroupIds": [
+          "venue-group:9a6870ee224078774c712e97"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "national-museum-of-singapore",
+    "label": "NATIONAL MUSEUM OF SINGAPORE",
+    "anchor": {
+      "lng": 103.84838868243224,
+      "lat": 1.2965293668742313
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:470937db97690b062bef2b21",
+        "venueGroupIds": [
+          "venue-group:d579db7b3d77a0ef22dd7fba"
+        ]
+      },
+      {
+        "activityId": "activity:fb2b9018f90823cdd714b595",
+        "venueGroupIds": [
+          "venue-group:88cf2b7a20d8dd75dc1dcf0c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "kembangan-estate",
+    "label": "KEMBANGAN ESTATE",
+    "anchor": {
+      "lng": 103.9064998992459,
+      "lat": 1.3244863097029875
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:8e10e0829abeae0b526a68b1",
+        "venueGroupIds": [
+          "venue-group:9efeb4491107222a7e7e1b11"
+        ]
+      },
+      {
+        "activityId": "activity:935acf702f78b0b3490de49e",
+        "venueGroupIds": [
+          "venue-group:a920aa2ef0b7d82e217f9914"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "pho-leng-building",
+    "label": "PHO LENG BUILDING",
+    "anchor": {
+      "lng": 103.88512819084154,
+      "lat": 1.315041189690809
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:732d6cb029828e8cbc6ff28e",
+        "venueGroupIds": [
+          "venue-group:4bfbe7bb19ef16a445b2b5f4"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "gardens-by-the-bay",
+    "label": "GARDENS BY THE BAY",
+    "anchor": {
+      "lng": 103.86478864013044,
+      "lat": 1.2846112125188787
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:1086c889328755ee7964d6d6",
+        "venueGroupIds": [
+          "venue-group:014d68984683c62d8c5cfcdf"
+        ]
+      },
+      {
+        "activityId": "activity:47d8b9072833eb7d97fe58ec",
+        "venueGroupIds": [
+          "venue-group:d8f119d31258d39126db0994"
+        ]
+      },
+      {
+        "activityId": "activity:4ca7f519d05f842953a84f19",
+        "venueGroupIds": [
+          "venue-group:9fc01ce9735594cd39578019"
+        ]
+      },
+      {
+        "activityId": "activity:5fe1d986b55ae44df52de0d8",
+        "venueGroupIds": [
+          "venue-group:9f4288bf4047c942f6f8b107"
+        ]
+      },
+      {
+        "activityId": "activity:7f4e0d8010daccf447a09ff7",
+        "venueGroupIds": [
+          "venue-group:712ff6d2c7666e26fde6b151"
+        ]
+      },
+      {
+        "activityId": "activity:7f6ff1187a047fa3beb1c35b",
+        "venueGroupIds": [
+          "venue-group:718995b42f246140f8380cf5"
+        ]
+      },
+      {
+        "activityId": "activity:a1774e8c4115db0e28694de7",
+        "venueGroupIds": [
+          "venue-group:cf80ba620d46badeb4a7be92"
+        ]
+      },
+      {
+        "activityId": "activity:aab6aaa4d4300631f99a4468",
+        "venueGroupIds": [
+          "venue-group:7772d2b072ed7cc0e4fd0218"
+        ]
+      },
+      {
+        "activityId": "activity:c74819c29d976828b5cda658",
+        "venueGroupIds": [
+          "venue-group:17327c6d5a82cbf82f0b6437"
+        ]
+      },
+      {
+        "activityId": "activity:dbaf98e4ca5bb762a58c26c8",
+        "venueGroupIds": [
+          "venue-group:ec263e3fd8dbec068b8494d2"
+        ]
+      },
+      {
+        "activityId": "activity:e301bc40bab858c97b6baa25",
+        "venueGroupIds": [
+          "venue-group:e862045de86e9586c4514397"
+        ]
+      },
+      {
+        "activityId": "activity:e9f6cacd30ff1d7b3f07c761",
+        "venueGroupIds": [
+          "venue-group:38586d5d6978d07161fdb2aa"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "tower-3-marina-bay-sands-singapore",
+    "label": "TOWER 3 (MARINA BAY SANDS SINGAPORE)",
+    "anchor": {
+      "lng": 103.86096348605537,
+      "lat": 1.2844378672608592
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:22012e738cf92281b7e9de6a",
+        "venueGroupIds": [
+          "venue-group:3eab96fdd0c39f9a76f3b880"
+        ]
+      },
+      {
+        "activityId": "activity:2ac97be8b728c5bbdddd77fe",
+        "venueGroupIds": [
+          "venue-group:79c40a0d314cb0a2be7f2264"
+        ]
+      },
+      {
+        "activityId": "activity:2dc79dba551241d0ca7457e7",
+        "venueGroupIds": [
+          "venue-group:9e55bd217e8375b645610536"
+        ]
+      },
+      {
+        "activityId": "activity:36075d370769f38dfa0c6cd0",
+        "venueGroupIds": [
+          "venue-group:68a9ed90a73db5983f52e7d8"
+        ]
+      },
+      {
+        "activityId": "activity:49e099145326664e601a2dc4",
+        "venueGroupIds": [
+          "venue-group:ec9a678c460769d4f3ee0c03"
+        ]
+      },
+      {
+        "activityId": "activity:5661197d6179f71d0685fe70",
+        "venueGroupIds": [
+          "venue-group:bde6984feea805421c9b60af"
+        ]
+      },
+      {
+        "activityId": "activity:fb12c94f4190a171c8d20046",
+        "venueGroupIds": [
+          "venue-group:51d45bdeff96e0476240c554"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "national-library-building",
+    "label": "NATIONAL LIBRARY BUILDING",
+    "anchor": {
+      "lng": 103.85440629802105,
+      "lat": 1.297750037014743
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:2c1dac614364d50c28fcf1c8",
+        "venueGroupIds": [
+          "venue-group:e5640e5fabd2add653580f26"
+        ]
+      },
+      {
+        "activityId": "activity:3b3178f6c6a3ae2c51785048",
+        "venueGroupIds": [
+          "venue-group:634872c925279320465c1a67"
+        ]
+      },
+      {
+        "activityId": "activity:46c77b7b76bfdebbd1c9312a",
+        "venueGroupIds": [
+          "venue-group:2d97b34a346392160755a298"
+        ]
+      },
+      {
+        "activityId": "activity:6f558157076d9189e158b3ba",
+        "venueGroupIds": [
+          "venue-group:aaa4ea01b36b944714ddc147"
+        ]
+      },
+      {
+        "activityId": "activity:9854d605f761beff30ac1a9f",
+        "venueGroupIds": [
+          "venue-group:1085852c403e5b0d937ae17d"
+        ]
+      },
+      {
+        "activityId": "activity:a47a25bcfb2aed20b76f3985",
+        "venueGroupIds": [
+          "venue-group:95b3dd30589fa6885c4f4196"
+        ]
+      },
+      {
+        "activityId": "activity:af08b69ef5e28bc4a1b70546",
+        "venueGroupIds": [
+          "venue-group:28785816d24bbe2d836a33d2"
+        ]
+      },
+      {
+        "activityId": "activity:e759fb6ba2992b232273b10b",
+        "venueGroupIds": [
+          "venue-group:9ba5f5dfc668ff4d95e61a66"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "school-of-the-arts-sota",
+    "label": "SCHOOL OF THE ARTS (SOTA)",
+    "anchor": {
+      "lng": 103.84872604746548,
+      "lat": 1.2993591074546635
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:0dd1436511c01f025ef0a2e0",
+        "venueGroupIds": [
+          "venue-group:ec54a03d043fa8b9dc1f4b24"
+        ]
+      },
+      {
+        "activityId": "activity:0ef0aac95a3e50f601baff7c",
+        "venueGroupIds": [
+          "venue-group:843db120006218edefe8c020"
+        ]
+      },
+      {
+        "activityId": "activity:7b1d9119e217423307c5d154",
+        "venueGroupIds": [
+          "venue-group:84854c018f54c63f51fdfdd8"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "the-star",
+    "label": "THE STAR",
+    "anchor": {
+      "lng": 103.78843736435559,
+      "lat": 1.3067969894460119
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:14f57572ade0eb6a32ff1a02",
+        "venueGroupIds": [
+          "venue-group:16bbf6d9fa18ae83303f4fab"
+        ]
+      },
+      {
+        "activityId": "activity:1a8e70785b143c854ced0942",
+        "venueGroupIds": [
+          "venue-group:d37044d4b8142e17158af34e"
+        ]
+      },
+      {
+        "activityId": "activity:81cfb8f90b1d4185f4d16117",
+        "venueGroupIds": [
+          "venue-group:4e2cd38b5d915ae604d557eb"
+        ]
+      },
+      {
+        "activityId": "activity:8c76d7d6f9f49841213d2490",
+        "venueGroupIds": [
+          "venue-group:5868968b163531110c74ccbc"
+        ]
+      },
+      {
+        "activityId": "activity:a5d6770705b18c193b11ffbc",
+        "venueGroupIds": [
+          "venue-group:75e51be60b4fbe3af1112280"
+        ]
+      },
+      {
+        "activityId": "activity:cc4e56410e09a03881c89c84",
+        "venueGroupIds": [
+          "venue-group:2425d83f48838f9604045ea1"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "hpl-house",
+    "label": "HPL HOUSE",
+    "anchor": {
+      "lng": 103.82808714858571,
+      "lat": 1.3057160074305012
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:f6bf8d79f37d174ea065f685",
+        "venueGroupIds": [
+          "venue-group:ad67967f308ad2b2549db9d9"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "singapore-conference-hall",
+    "label": "SINGAPORE CONFERENCE HALL",
+    "anchor": {
+      "lng": 103.8490158792841,
+      "lat": 1.276175858729528
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:8248276328962dee2ea9a04b",
+        "venueGroupIds": [
+          "venue-group:687884e7000e7881658eae21"
+        ]
+      },
+      {
+        "activityId": "activity:836cb5ea40c1702ead985fe8",
+        "venueGroupIds": [
+          "venue-group:3eaf3c0c0d24554bb21ecb8e"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "downtown-east",
+    "label": "DOWNTOWN EAST",
+    "anchor": {
+      "lng": 103.95521672334625,
+      "lat": 1.37689922408012
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:a806a7912fc2d8deb94b5e6d",
+        "venueGroupIds": [
+          "venue-group:edfd61dd2e4c1c60ce1c8968"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "action-theatre",
+    "label": "ACTION THEATRE",
+    "anchor": {
+      "lng": 103.85080258767397,
+      "lat": 1.298437362969165
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:590b94e0f949c99d44610386",
+        "venueGroupIds": [
+          "venue-group:6d4df8635c2e75c8bb560ecc"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "aliwal-arts-centre",
+    "label": "ALIWAL ARTS CENTRE",
+    "anchor": {
+      "lng": 103.86100071945835,
+      "lat": 1.302664077496818
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:5660ea36bea193997473a7a0",
+        "venueGroupIds": [
+          "venue-group:941dc758c876319730ecde17"
+        ]
+      },
+      {
+        "activityId": "activity:81fbd15896b9bfbb33004f8d",
+        "venueGroupIds": [
+          "venue-group:4fdf34687eae7a03941557ae"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foochow-building",
+    "label": "FOOCHOW BUILDING",
+    "anchor": {
+      "lng": 103.85845203042678,
+      "lat": 1.30942813027063
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:a83e16b81c3cdfc77455c3ac",
+        "venueGroupIds": [
+          "venue-group:43afa730dbd867a3dfe345a4"
+        ]
+      },
+      {
+        "activityId": "activity:ab197bfedd93a879a9edce02",
+        "venueGroupIds": [
+          "venue-group:80d1443eeec6bff56b767e40"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mediacorp-campus",
+    "label": "MEDIACORP CAMPUS",
+    "anchor": {
+      "lng": 103.79227734506273,
+      "lat": 1.2954237782463893
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:1a15874b7dbd31d60d2a6d96",
+        "venueGroupIds": [
+          "venue-group:a964b6fbe01fc2d0e2899e1c"
+        ]
+      },
+      {
+        "activityId": "activity:20c4291690f91685aa149159",
+        "venueGroupIds": [
+          "venue-group:78c53d60486fae65bbb516d5"
+        ]
+      },
+      {
+        "activityId": "activity:96b05e11623534ec88eb8a0a",
+        "venueGroupIds": [
+          "venue-group:3f90792e5308f4a0db58f101"
+        ]
+      },
+      {
+        "activityId": "activity:9ca26fa5b0f56aa9d8c8a658",
+        "venueGroupIds": [
+          "venue-group:bc6d140788f0b8c34911bf9e"
+        ]
+      },
+      {
+        "activityId": "activity:9dd1994dc086aca631f28964",
+        "venueGroupIds": [
+          "venue-group:b9970d56f82436ad296e7d30"
+        ]
+      },
+      {
+        "activityId": "activity:f5b06cc462b3b554e17ca4a7",
+        "venueGroupIds": [
+          "venue-group:786cb43572b407e1eb9a8024"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "skyline",
+    "label": "SKYLINE",
+    "anchor": {
+      "lng": 103.85311376209405,
+      "lat": 1.3011050344220936
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:7ed2ad73a81ba13897ce29a8",
+        "venueGroupIds": [
+          "venue-group:a002d6532d90cce464bdb761"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "chijmes",
+    "label": "CHIJMES",
+    "anchor": {
+      "lng": 103.85218250595706,
+      "lat": 1.2949542822999243
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:22d1a2d01d88748c48bb798d",
+        "venueGroupIds": [
+          "venue-group:c16631f848698b1ce42b8d8f"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "victoria-theatre-and-concert-hall-u-c",
+    "label": "VICTORIA THEATRE AND CONCERT HALL (U/C)",
+    "anchor": {
+      "lng": 103.85158346753775,
+      "lat": 1.2883545097052018
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:08aaf37ead29204b0e8dce1f",
+        "venueGroupIds": [
+          "venue-group:f734b2738c7495eca350b04b"
+        ]
+      },
+      {
+        "activityId": "activity:1b5c3fa1e7f30085060ae007",
+        "venueGroupIds": [
+          "venue-group:c5c014c7bdc26ac5a145234c"
+        ]
+      },
+      {
+        "activityId": "activity:2b5605060f2c6126d521b92e",
+        "venueGroupIds": [
+          "venue-group:a66a2058a7c6498d910d0d74"
+        ]
+      },
+      {
+        "activityId": "activity:343e2b4bf433cc4826d2fce1",
+        "venueGroupIds": [
+          "venue-group:8f8b63a6a87f7b5635812f79"
+        ]
+      },
+      {
+        "activityId": "activity:35a40cbd81bd229976bfd830",
+        "venueGroupIds": [
+          "venue-group:d9fc7e9aaacde7b352dc4e08"
+        ]
+      },
+      {
+        "activityId": "activity:374c1cf036c99355164e69cd",
+        "venueGroupIds": [
+          "venue-group:30cfbabedddf76392e869049"
+        ]
+      },
+      {
+        "activityId": "activity:3d5b403db096c8278010b9d7",
+        "venueGroupIds": [
+          "venue-group:3d467dfebfdbb0dca27cf386"
+        ]
+      },
+      {
+        "activityId": "activity:454dad20550b78fab4d81101",
+        "venueGroupIds": [
+          "venue-group:965b57391e5ac49b3844bb4d"
+        ]
+      },
+      {
+        "activityId": "activity:5472e221a541a414f6dd9a10",
+        "venueGroupIds": [
+          "venue-group:371c4fb540352f4a6263eaeb"
+        ]
+      },
+      {
+        "activityId": "activity:6004dbbb28ab13e5ab361e4d",
+        "venueGroupIds": [
+          "venue-group:07bfcebb8b9c97e9f6fde616"
+        ]
+      },
+      {
+        "activityId": "activity:acfafe860512da19c2e6ba94",
+        "venueGroupIds": [
+          "venue-group:6fa5e80c85b885041594ad7b"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "singapore-indoor-stadium",
+    "label": "SINGAPORE INDOOR STADIUM",
+    "anchor": {
+      "lng": 103.87488966127991,
+      "lat": 1.3006999649177593
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:1298748335bae5eb02086899",
+        "venueGroupIds": [
+          "venue-group:a74ad5e2f34f6105e7cb4467"
+        ]
+      },
+      {
+        "activityId": "activity:2163d9721f7f720ca5452485",
+        "venueGroupIds": [
+          "venue-group:b3973fe3fe24d880a916c30b"
+        ]
+      },
+      {
+        "activityId": "activity:335ff8414d4d97d402a5fbbd",
+        "venueGroupIds": [
+          "venue-group:af86d41109f449af346ded4d"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "masjid-sultan",
+    "label": "MASJID SULTAN",
+    "anchor": {
+      "lng": 103.85901516829487,
+      "lat": 1.3022291758487767
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:1ba386e59dde9ba7a1645ca6",
+        "venueGroupIds": [
+          "venue-group:b003a5fe451a9d5418d1e150"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "national-stadium",
+    "label": "NATIONAL STADIUM",
+    "anchor": {
+      "lng": 103.87433028576724,
+      "lat": 1.3051554568814263
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:0011061336db28f10d836aec",
+        "venueGroupIds": [
+          "venue-group:225d92ca14e29c1d26e9a36c"
+        ]
+      },
+      {
+        "activityId": "activity:6fce8a92ee02c43b5f9b5e5b",
+        "venueGroupIds": [
+          "venue-group:a86648019d23db2846ec4bd5"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "kampong-ubi-industrial-estate",
+    "label": "KAMPONG UBI INDUSTRIAL ESTATE",
+    "anchor": {
+      "lng": 103.89377286167166,
+      "lat": 1.330899068301611
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:4a80a9d48c1e3ab9420996bf",
+        "venueGroupIds": [
+          "venue-group:b4abfe380e92b1c654761a2f"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "old-hill-street-police-station",
+    "label": "OLD HILL STREET POLICE STATION",
+    "anchor": {
+      "lng": 103.84803693372454,
+      "lat": 1.2907768766501733
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:693ad01be4cba9f6cae149c5",
+        "venueGroupIds": [
+          "venue-group:9cf4d110e8a718eab7002767"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "international-plaza",
+    "label": "INTERNATIONAL PLAZA",
+    "anchor": {
+      "lng": 103.8460300404899,
+      "lat": 1.275867541431446
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:3545562c46c8919a77959fb6",
+        "venueGroupIds": [
+          "venue-group:0f186f3e89b01318882fcc7a"
+        ]
+      },
+      {
+        "activityId": "activity:dd1862adc7c2542499b277aa",
+        "venueGroupIds": [
+          "venue-group:95a7ac7526679b3eee2e328d"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "arena-country-club",
+    "label": "ARENA COUNTRY CLUB",
+    "anchor": {
+      "lng": 103.68191674649238,
+      "lat": 1.329518540528672
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:3934a0e19cbbedc0c1f8827e",
+        "venueGroupIds": [
+          "venue-group:092c4803b693eb6233b605b7"
+        ]
+      },
+      {
+        "activityId": "activity:7fac2f43e954f40f6abab47c",
+        "venueGroupIds": [
+          "venue-group:0c746edddbf54204e809c499"
+        ]
+      },
+      {
+        "activityId": "activity:9373495c12de4733effb43b6",
+        "venueGroupIds": [
+          "venue-group:c7a53ae4293bd0bfd91de4ec"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "jewel-changi-airport",
+    "label": "JEWEL CHANGI AIRPORT",
+    "anchor": {
+      "lng": 103.98933257610221,
+      "lat": 1.3596958721695571
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:c7a59fb3a765b6c1cdbc02af",
+        "venueGroupIds": [
+          "venue-group:1aa9c81faff5063297fe9c2c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "marina-bay-sands-artscience-museum",
+    "label": "MARINA BAY SANDS (ARTSCIENCE MUSEUM)",
+    "anchor": {
+      "lng": 103.85927402663303,
+      "lat": 1.2862040338634544
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:46d90c4c10695a297c71553b",
+        "venueGroupIds": [
+          "venue-group:94221e6d67c36a49f1f2180a"
+        ]
+      },
+      {
+        "activityId": "activity:bbb23380644c8cf3f51854f3",
+        "venueGroupIds": [
+          "venue-group:449175478e76b1a19ecc037f"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "maritime-xperiential-museum",
+    "label": "MARITIME XPERIENTIAL MUSEUM",
+    "anchor": {
+      "lng": 103.82046847155313,
+      "lat": 1.2583018488997462
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:fe2844f3884ad9507dbbb0d6",
+        "venueGroupIds": [
+          "venue-group:6853fa5cbf72877333e62190"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "zhonghua-primary-school",
+    "label": "ZHONGHUA PRIMARY SCHOOL",
+    "anchor": {
+      "lng": 103.87011032218479,
+      "lat": 1.360191717104292
+    },
+    "activityRefs": [
+      {
+        "activityId": "activity:07eb76854200a9e88f5571eb",
+        "venueGroupIds": [
+          "venue-group:f81c2782cb908fb1e00d3745"
+        ]
+      },
+      {
+        "activityId": "activity:6f2cb042bba747c72e731d01",
+        "venueGroupIds": [
+          "venue-group:bf33b191deddaf6a26dbc49a"
+        ]
+      },
+      {
+        "activityId": "activity:714b31b32b5ca66dd95465ad",
+        "venueGroupIds": [
+          "venue-group:dc9c46a4c3683655e07d880e"
+        ]
+      },
+      {
+        "activityId": "activity:7aa0a215bda897e6795a0249",
+        "venueGroupIds": [
+          "venue-group:519513dc8f40dbd3a5746674"
+        ]
+      },
+      {
+        "activityId": "activity:d3cdb7f8aa815aabbe7a0598",
+        "venueGroupIds": [
+          "venue-group:8bae69eca035fbdc226a1f42"
+        ]
+      }
+    ]
+  }
+]

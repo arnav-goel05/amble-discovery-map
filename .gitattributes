@@ -15,3 +15,4 @@ data/snapshots/20260722T174727255Z-source-retirement-activities-v1/internal-even
 /data/snapshots/20260726T114314Z-20260726T000000+0800-20260802T235959+0800-schedule-semantics-v9/internal-events.json filter=lfs diff=lfs merge=lfs -text
 /data/snapshots/20260726T114314Z-20260726T000000+0800-20260802T235959+0800/internal-events.json filter=lfs diff=lfs merge=lfs -text
 data/snapshots/20261210T023038Z-20261210T000000+0800-20261231T235959+0800/internal-events.json filter=lfs diff=lfs merge=lfs -text
+data/snapshots/20261211-event-artwork/internal-events.json filter=lfs diff=lfs merge=lfs -text

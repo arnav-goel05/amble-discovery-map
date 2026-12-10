@@ -14,9 +14,10 @@ import {
 
 import { capHighlightedTextures } from "./highlighted-textures.mjs";
 
-// This immutable manifest predates the texture cap. New manifests must prove the capped bytes.
-const legacyUncappedManifest =
-  "29b080eda4748d975882ff3545f52382f5deef2579032f0172d1d514232c3a37";
+// The previously approved overlay may carry forward byte for byte in a
+// data-only snapshot. Any changed overlay must prove the capped geometry.
+const legacyUncappedOverlay =
+  "5d42f7f02d472f72c93f41261ede16cc523fa43646091da172e27be931f0ce09";
 const maximumHighlightDimension = 512;
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -173,7 +174,7 @@ export async function verifyActiveSnapshotGeometry({
     if (covered.size !== Object.keys(poi.tiles).length)
       throw Error(`Incomplete extraction coverage for ${poi.id}`);
     for (const fragment of finest.values()) {
-      if (active.manifestHash !== legacyUncappedManifest) {
+      if (active.artifactHashes[active.tilesetRef] !== legacyUncappedOverlay) {
         if (
           typeof fragment.file !== "string" ||
           !/^[^/\\]+\.b3dm$/.test(fragment.file)
