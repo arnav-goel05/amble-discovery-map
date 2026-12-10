@@ -181,7 +181,7 @@ export function field(document, names) {
   return null;
 }
 
-function jsonLdEvent(document) {
+export function jsonLdEvent(document) {
   const queue = [...document.jsonLd];
   while (queue.length) {
     const value = queue.shift();
@@ -456,12 +456,20 @@ export function parseAuthorityDetail(
 
 export function terminalPagination(
   result,
-  { baseUrl, nextLabels = ["next", "load more"] } = {},
+  { baseUrl, detailPathPattern, nextLabels = ["next", "load more"] } = {},
 ) {
   const document = renderedDocument(result);
-  const next = document.links.find((link) =>
-    nextLabels.some((label) => normalized(link.text).includes(label)),
-  );
+  const detailPath = detailPathPattern ? new RegExp(detailPathPattern) : null;
+  const next = document.links.find((link) => {
+    if (!nextLabels.some((label) => normalized(link.text).includes(label)))
+      return false;
+    if (!detailPath) return true;
+    try {
+      return !detailPath.test(new URL(link.url, baseUrl).pathname);
+    } catch {
+      return true;
+    }
+  });
   const zeroResultConfirmed =
     /(?:no|zero) (?:upcoming )?(?:events?|programmes?|screenings?) (?:were |are )?found|there are (?:currently )?no (?:events?|programmes?|screenings?)/i.test(
       document.text,

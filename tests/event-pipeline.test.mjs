@@ -1057,17 +1057,17 @@ test("last-success metadata updates compact and padded Markdown source rows", ()
   );
 });
 
-test("window covers the run date plus seven following dates inclusively", () => {
+test("window covers the run date through the end of its calendar month inclusively", () => {
   assert.deepEqual(singaporeWindow("2026-07-11"), {
     start: "2026-07-11T00:00:00+08:00",
-    end: "2026-07-18T23:59:59+08:00",
+    end: "2026-07-31T23:59:59+08:00",
     inclusive: true,
   });
 });
 
 test("structured pipeline configuration is authoritative for sources and window", () => {
   const config = readPipelineConfig();
-  assert.equal(config.windowDaysAfterStart, 7);
+  assert.equal(config.windowMode, "calendar-month");
   assert.deepEqual(
     config.sources
       .filter((source) => source.enabled)
@@ -1077,8 +1077,7 @@ test("structured pipeline configuration is authoritative for sources and window"
       "sistic-official-listing-v1",
       "fever-singapore-rendered-v1",
       "visit-singapore-rendered-v1",
-      "singapore-film-society-rendered-v1",
-      "time-out-singapore-discovery-v1",
+      "kakiout-discovery-v1",
     ],
   );
   assert.ok(
@@ -1268,7 +1267,14 @@ test("source detail mappers produce the universal fixture contract", () => {
   );
   assert.deepEqual(
     recurringCatchFixture.performances.map((item) => item.startDateTime),
-    ["2026-07-13T10:00:00+08:00", "2026-07-15T10:00:00+08:00"],
+    [
+      "2026-07-13T10:00:00+08:00",
+      "2026-07-15T10:00:00+08:00",
+      "2026-07-20T10:00:00+08:00",
+      "2026-07-22T10:00:00+08:00",
+      "2026-07-27T10:00:00+08:00",
+      "2026-07-29T10:00:00+08:00",
+    ],
   );
 
   const mixedCatchFixture = mapCatchDetail(
@@ -1288,20 +1294,15 @@ test("source detail mappers produce the universal fixture contract", () => {
     1,
     singaporeWindow("2026-07-11"),
   );
-  assert.deepEqual(mixedCatchFixture.performances, [
-    {
-      startDateTime: "2026-07-13T16:00:00+08:00",
-      endDateTime: "2026-07-13T18:00:00+08:00",
-      dateText: "2026-07-13",
+  assert.deepEqual(
+    mixedCatchFixture.performances,
+    ["13", "15", "20", "22", "27", "29"].map((day) => ({
+      startDateTime: `2026-07-${day}T16:00:00+08:00`,
+      endDateTime: `2026-07-${day}T18:00:00+08:00`,
+      dateText: `2026-07-${day}`,
       timeText: "16:00 - 18:00",
-    },
-    {
-      startDateTime: "2026-07-15T16:00:00+08:00",
-      endDateTime: "2026-07-15T18:00:00+08:00",
-      dateText: "2026-07-15",
-      timeText: "16:00 - 18:00",
-    },
-  ]);
+    })),
+  );
 
   const timedCatchFixture = mapCatchDetail(
     {
@@ -2994,7 +2995,7 @@ test("highlight success requires a tileset and every referenced tile on disk", (
   rmSync(root, { recursive: true, force: true });
 });
 
-test("POI extractor uses pristine raw sources rather than pruned optimized backgrounds and preserves duplicate basenames", async () => {
+test("POI extractor reads each pristine tile once for shared owners and preserves duplicate basenames", async () => {
   const fixtureRoot = resolve(
       tmpdir(),
       `poi-extractor-fixture-${process.pid}-${Date.now()}`,
@@ -3002,40 +3003,40 @@ test("POI extractor uses pristine raw sources rather than pruned optimized backg
     sourceCache = pristineSourceCachePath(fixtureRoot);
   const sourceTiles = ["tiles/1/0/0.b3dm", "tiles/2/0/0.b3dm"],
     publishRoot = join(fixtureRoot, "publish");
-  const document = new Document(),
-    buffer = document.createBuffer();
-  const primitive = document
-    .createPrimitive()
-    .setAttribute(
-      "POSITION",
-      document
-        .createAccessor()
-        .setType(Accessor.Type.VEC3)
-        .setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]))
-        .setBuffer(buffer),
-    )
-    .setAttribute(
-      "_BATCHID",
-      document
-        .createAccessor()
-        .setType(Accessor.Type.SCALAR)
-        .setArray(new Float32Array([0, 0, 0]))
-        .setBuffer(buffer),
-    )
-    .setIndices(
-      document
-        .createAccessor()
-        .setType(Accessor.Type.SCALAR)
-        .setArray(new Uint16Array([0, 1, 2]))
-        .setBuffer(buffer),
-    );
-  document
-    .createScene()
-    .addChild(
-      document
-        .createNode()
-        .setMesh(document.createMesh().addPrimitive(primitive)),
-    );
+  const document = new Document();
+  const buffer = document.createBuffer();
+  const mesh = document.createMesh();
+  for (const batch of [0, 1, 2]) {
+    const primitive = document
+      .createPrimitive()
+      .setAttribute(
+        "POSITION",
+        document
+          .createAccessor()
+          .setType(Accessor.Type.VEC3)
+          .setArray(
+            new Float32Array([batch, 0, 0, batch + 1, 0, 0, batch, 1, 0]),
+          )
+          .setBuffer(buffer),
+      )
+      .setAttribute(
+        "_BATCHID",
+        document
+          .createAccessor()
+          .setType(Accessor.Type.SCALAR)
+          .setArray(new Float32Array([batch, batch, batch]))
+          .setBuffer(buffer),
+      )
+      .setIndices(
+        document
+          .createAccessor()
+          .setType(Accessor.Type.SCALAR)
+          .setArray(new Uint16Array([0, 1, 2]))
+          .setBuffer(buffer),
+      );
+    mesh.addPrimitive(primitive);
+  }
+  document.createScene().addChild(document.createNode().setMesh(mesh));
   const glb = Buffer.from(await new NodeIO().writeBinary(document));
   const padded = (value) => {
     let json = JSON.stringify(value);
@@ -3045,8 +3046,11 @@ test("POI extractor uses pristine raw sources rather than pruned optimized backg
   const writeSourceTile = (sourceTile, gmlId) => {
     const sourcePath = join(sourceCache, sourceTile.replace(/^tiles\//, ""));
     mkdirSync(dirname(sourcePath), { recursive: true });
-    const feature = padded({ BATCH_LENGTH: 1 }),
-      batch = padded({ "gml:id": [gmlId], "gml:name": ["HALL"] });
+    const feature = padded({ BATCH_LENGTH: 3 }),
+      batch = padded({
+        "gml:id": [gmlId, `${gmlId}-annex`, `${gmlId}-background`],
+        "gml:name": ["HALL", "ANNEX", "BACKGROUND"],
+      });
     const header = Buffer.alloc(28);
     header.write("b3dm");
     header.writeUInt32LE(1, 4);
@@ -3100,13 +3104,36 @@ test("POI extractor uses pristine raw sources rather than pruned optimized backg
             sourceTiles.map((sourceTile) => [sourceTile, [0]]),
           ),
         },
+        {
+          id: "annex",
+          label: "ANNEX",
+          data: "poi-tiles/annex/tileset.json",
+          names: ["ANNEX"],
+          tiles: { [sourceTiles[1]]: [1] },
+        },
       ],
     }),
   );
   try {
+    const instrument = join(fixtureRoot, "record-pristine-reads.mjs");
+    const readLog = join(fixtureRoot, "pristine-reads.txt");
+    writeFileSync(
+      instrument,
+      `import fs from "node:fs";
+const read = fs.readFileSync;
+fs.readFileSync = function(file, ...options) {
+  if (typeof file === "string" && file.startsWith(${JSON.stringify(sourceCache + "/")}) && file.endsWith(".b3dm"))
+    fs.appendFileSync(${JSON.stringify(readLog)}, file + "\\n");
+  return read.call(this, file, ...options);
+};
+globalThis.fetch = () => { throw new Error("Unexpected network request"); };
+`,
+    );
     const extracted = spawnSync(
       process.execPath,
       [
+        "--import",
+        instrument,
         "scripts/extract-cbd-poi-tilesets.mjs",
         "--registry",
         registryPath,
@@ -3122,6 +3149,12 @@ test("POI extractor uses pristine raw sources rather than pruned optimized backg
       { cwd: ROOT, encoding: "utf8", timeout: 30000 },
     );
     assert.equal(extracted.status, 0, extracted.stderr);
+    assert.deepEqual(
+      readFileSync(readLog, "utf8").trim().split("\n"),
+      sourceTiles.map((tile) =>
+        join(sourceCache, tile.replace(/^tiles\//, "")),
+      ),
+    );
     const verified = spawnSync(
       process.execPath,
       [
@@ -3151,7 +3184,11 @@ test("POI extractor uses pristine raw sources rather than pruned optimized backg
         records: manifest.tiles.map((tile) => ({
           sourceTile: tile.sourceTile,
           sourceSha256: tile.sourceSha256,
-          gmlIds: tile.gmlIds,
+          gmlIds: [
+            tile.gmlIds[0],
+            `${tile.gmlIds[0]}-annex`,
+            `${tile.gmlIds[0]}-background`,
+          ],
         })),
       }),
     );
@@ -3184,6 +3221,15 @@ test("POI extractor uses pristine raw sources rather than pruned optimized backg
     ]);
     assert.equal(new Set(manifest.tiles.map(({ poiFile }) => poiFile)).size, 2);
     assert.ok(manifest.tiles.every(({ poiTriangles }) => poiTriangles > 0));
+    const annex = JSON.parse(
+      readFileSync(
+        join(publishRoot, "public/poi-tiles/annex/extraction-manifest.json"),
+        "utf8",
+      ),
+    ).tiles[0];
+    assert.deepEqual(annex.gmlIds, ["gml-2-annex"]);
+    assert.deepEqual(annex.backgroundRemovedGmlIds, ["gml-2", "gml-2-annex"]);
+    assert.equal(annex.backgroundSha256, manifest.tiles[1].backgroundSha256);
   } finally {
     rmSync(fixtureRoot, { recursive: true, force: true });
   }
@@ -4307,6 +4353,23 @@ test("CLI refuses to finalize a newly started incomplete run", () => {
   );
   assert.equal(mayAskUserToContinue, false);
   try {
+    const state = JSON.parse(
+      readFileSync(join(outputRoot, runId, "orchestrator-state.json"), "utf8"),
+    );
+    for (const source of ["Singapore Film Society", "Time Out Singapore"]) {
+      assert.equal(state.sources[source].status, "disabled");
+      assert.equal(
+        state.sources[source].blockerReasonCode,
+        "operator_disabled",
+      );
+      const collection = spawnSync(
+        process.execPath,
+        [SCRIPT, "collect-source", "--run", runId, "--source", source],
+        { cwd: ROOT, encoding: "utf8", env },
+      );
+      assert.equal(collection.status, 1, collection.stderr);
+      assert.match(collection.stderr, /No enabled executable adapter/);
+    }
     const finalized = spawnSync(
       process.execPath,
       [SCRIPT, "finalize", "--run", runId],

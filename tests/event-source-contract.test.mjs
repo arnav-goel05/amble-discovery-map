@@ -19,6 +19,7 @@ import {
   validateSourceSemantics,
 } from "../scripts/event-pipeline.mjs";
 import { temporaryState } from "./helpers/baseline-fixtures.mjs";
+import { timeOutSourceFixture } from "./helpers/time-out-source-fixture.mjs";
 import {
   createTinyfishFetchClient,
   canonicalRenderedUrl,
@@ -29,18 +30,156 @@ import {
   validateEventSourceDefinitions,
 } from "../scripts/verify-event-source-adapters.mjs";
 import { renderedAdapterFor } from "../scripts/lib/event-sources/index.mjs";
+import { singaporeCalendarMonth } from "../scripts/lib/event-pipeline/cli-contract.mjs";
+import { collectKakioutLeads } from "../scripts/lib/event-sources/kakiout-leads.mjs";
+import { collectKakioutForPublication, intersectsKnownEvent, verifyKakioutAuthority } from "../scripts/lib/event-sources/kakiout-integration.mjs";
 
-test("the weekly source window contains the run date and seven following dates", () => {
+test("the publication window covers the run date through the month end", () => {
   assert.deepEqual(singaporeWindow("2026-07-14"), {
     start: "2026-07-14T00:00:00+08:00",
-    end: "2026-07-21T23:59:59+08:00",
+    end: "2026-07-31T23:59:59+08:00",
     inclusive: true,
   });
-  assert.equal(readPipelineConfig().windowDaysAfterStart, 7);
+  assert.equal(readPipelineConfig().windowMode, "calendar-month");
   assert.equal(
     readPipelineConfig().missingVenueRecovery.search.providerId,
     "tinyfish-search",
   );
+});
+
+test("discovery uses the whole Singapore calendar month, including leap day", () => {
+  assert.deepEqual(singaporeCalendarMonth(undefined, {
+    now: new Date("2028-01-31T16:00:00Z"),
+  }), {
+    start: "2028-02-01T00:00:00+08:00",
+    end: "2028-02-29T23:59:59+08:00",
+    inclusive: true,
+  });
+  assert.throws(() => singaporeCalendarMonth("2026-13"), /Invalid date/);
+  assert.throws(() => singaporeWindow("2026-02-30"), /Invalid date/);
+});
+
+test("Kakiout discovery accounts for every listing without fetching event detail pages", async () => {
+  const config = readPipelineConfig();
+  const source = { ...config.discoverySources.kakiout, pageSize: 1 };
+  const window = singaporeCalendarMonth("2026-12");
+  const event = {
+    id: 101,
+    url: "https://kakiout.com/singapore/events/exhibit",
+    city: "singapore",
+    title: { en: "Exhibit" },
+    starts_at: "2026-11-29T09:00:00+08:00",
+    ends_at: "2026-12-01T09:00:00+08:00",
+    status: "published",
+    references: [{ url: "https://organiser.example/exhibit" }],
+    ticket_url: "https://organiser.example/exhibit",
+  };
+  const run = (secondId) => collectKakioutLeads({
+    source, window, requestPolicy: { ...config.requestPolicy, maxAttempts: 1 },
+    fetchImpl: async (url, options) => {
+      const request = new URL(url);
+      assert.equal(request.origin + request.pathname, source.endpoint);
+      assert.equal(request.searchParams.get("from"), "2026-12-01");
+      assert.equal(request.searchParams.get("to"), "2026-12-31");
+      assert.equal(request.searchParams.get("city"), "singapore");
+      assert.equal(options.redirect, "error");
+      const currentPage = Number(request.searchParams.get("page"));
+      request.searchParams.set("page", "2");
+      return Response.json({
+        data: [currentPage === 1 ? event : {
+          ...event, id: secondId, ends_at: "2026-11-30T23:59:59+08:00",
+        }],
+        meta: { current_page: currentPage, last_page: 2, per_page: 1, total: 2 },
+        links: { next: currentPage === 1 ? request.href : null },
+      });
+    },
+  });
+  const result = await run(102);
+  assert.deepEqual(result.counts, { received: 2, leads: 1, excluded: 1, pages: 2, requests: 2 });
+  assert.deepEqual(result.leads[0].referenceUrls, ["https://organiser.example/exhibit"]);
+  assert.equal(result.excluded[0].reason, "outside_month");
+  await assert.rejects(run(101), /repeated Kakiout listing ID/);
+});
+
+test("Kakiout holds overlapping programme aliases without holding unrelated sessions", () => {
+  const lead = {
+    title: "BTS THE CITY ARIRANG Gallery Rave",
+    startsAt: "2026-12-18T20:00:00+08:00",
+    endsAt: "2026-12-19T23:00:00+08:00",
+    venue: "Various locations around National Gallery Singapore",
+    referenceUrls: [],
+  };
+  const prior = {
+    title: "Gallery Rave",
+    venue: "National Gallery Singapore",
+    startDateTime: "2026-12-18T19:00:00+08:00",
+    endDateTime: "2026-12-18T23:00:00+08:00",
+  };
+  assert.equal(intersectsKnownEvent(lead, [prior]), true);
+  assert.equal(intersectsKnownEvent({ ...lead, title: "Roundtable | Gallery Rave" }, [prior]), false);
+  assert.equal(intersectsKnownEvent(lead, [{
+    ...prior, startDateTime: "2026-12-20T19:00:00+08:00", endDateTime: "2026-12-20T23:00:00+08:00",
+  }]), false);
+  assert.equal(intersectsKnownEvent({ ...lead, title: prior.title }, [{ ...prior, venue: "Gallery auditorium" }]), true);
+  assert.equal(intersectsKnownEvent(
+    { ...lead, title: "Opera Espresso: Tosca" },
+    [{ ...prior, title: "<p>Opera Espresso - Tosca</p>" }],
+  ), true);
+});
+
+test("Kakiout applies common listing checks and retains attribution when editorial evidence is allowed", async (t) => {
+  const definition = readPipelineConfig().discoverySources.kakiout;
+  const source = readPipelineConfig().sources.find(({ name }) => name === "Kakiout");
+  const runDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? "/tmp", "kakiout-publication-"));
+  t.after(() => fs.rmSync(runDir, { recursive: true, force: true }));
+  const event = {
+    id: 101, title: { en: "December recital" }, venue: { name: { en: "Recital Studio" } },
+    url: "https://kakiout.com/singapore/events/recital", city: "singapore", status: "published",
+    starts_at: "2026-12-18T16:00:00+08:00", ends_at: "2026-12-18T17:00:00+08:00",
+    summary: { en: "Provider text used for eligibility checks." },
+  };
+  const result = await collectKakioutForPublication({
+    runDir, definition, source, registry: { entries: [] },
+    run: { runId: "fixture", window: singaporeWindow("2026-12-10"), collectionWindow: singaporeCalendarMonth("2026-12") },
+    requestPolicy: { maxAttempts: 1 },
+    fetchImpl: async () => Response.json({
+      data: [event, { ...event, id: 102, venue: null }],
+      meta: { total: 2, current_page: 1, last_page: 1, per_page: definition.pageSize },
+      links: { next: null },
+    }),
+    authorityClient: { fetchBatch: () => assert.fail("No new listing requires authority retrieval") },
+  });
+  assert.deepEqual(result.counts.confirmationOutcomeCounts, { editorial_sufficient: 1, missing_venue: 1 });
+  assert.equal(result.counts.eligiblePreDedup, 1);
+  const [ref] = result.processedSourceRecordRefs[0].split("#");
+  const [record] = JSON.parse(fs.readFileSync(path.join(runDir, ref), "utf8")).records;
+  assert.equal(record.detailUrl, event.url);
+  assert.equal(record.evidenceLevel, "editorial_authoritative");
+  assert.equal(record.description, undefined);
+});
+
+test("Kakiout authority corroboration requires the same performance", () => {
+  const lead = {
+    title: "December Recital",
+    startsAt: "2026-12-18T16:00:00+08:00",
+    endsAt: "2026-12-18T17:00:00+08:00",
+  };
+  const event = {
+    "@context": "https://schema.org",
+    "@type": "MusicEvent",
+    name: lead.title,
+    startDate: "2026-12-18T08:00:00Z",
+    endDate: "2026-12-18T09:00:00Z",
+    location: { "@type": "Place", name: "Recital Studio" },
+  };
+  const result = (overrides) => ({
+    url: "https://example.org/recital",
+    text: `<script type="application/ld+json">${JSON.stringify({ ...event, ...overrides })}</script>`,
+  });
+  assert.equal(verifyKakioutAuthority(lead, result({})).parsed.venue, "Recital Studio");
+  assert.equal(verifyKakioutAuthority(lead, result({ startDate: "2026-12-18T06:00:00Z" })), null);
+  assert.equal(verifyKakioutAuthority(lead, result({ eventStatus: "https://schema.org/EventCancelled" })), null);
+  assert.equal(verifyKakioutAuthority(lead, { url: "https://example.org/recital", title: lead.title }), null);
 });
 
 test("source record provenance repeats adapter, retrieval, window, and immutable pointers", () => {
@@ -126,13 +265,24 @@ test("requests retry transient failures with bounded exponential backoff", async
 });
 
 test("requests time out and stop after the configured attempt bound", async () => {
-  let calls = 0;
+  const signals = [];
+  let active = 0;
+  let peakActive = 0;
   await assert.rejects(
     requestWithRetry(
-      async () => {
-        calls += 1;
-        return new Promise(() => {});
-      },
+      ({ signal }) =>
+        new Promise((_resolve, reject) => {
+          signals.push(signal);
+          peakActive = Math.max(peakActive, ++active);
+          signal?.addEventListener(
+            "abort",
+            () => {
+              active -= 1;
+              reject(signal.reason);
+            },
+            { once: true },
+          );
+        }),
       { url: "https://example.test", method: "GET" },
       {
         maxAttempts: 2,
@@ -144,7 +294,10 @@ test("requests time out and stop after the configured attempt bound", async () =
     ),
     (error) => error.code === "request_timeout" && error.attempts === 2,
   );
-  assert.equal(calls, 2);
+  assert.equal(signals.length, 2);
+  assert.ok(signals.every((signal) => signal?.aborted));
+  assert.equal(peakActive, 1);
+  assert.equal(active, 0);
 });
 
 test("TinyFish HTTP 469 is a single bounded provider-policy failure", async () => {
@@ -194,6 +347,138 @@ test("Catch HTTP 469 remains a redacted provider-policy source blocker", async (
   } finally {
     state.cleanup();
   }
+});
+
+test("Catch follows the declared final page even if it has already seen the item total", async (t) => {
+  const state = temporaryState();
+  t.after(state.cleanup);
+  const source = readPipelineConfig().sources.find(
+    ({ adapterId }) => adapterId === "catch-official-listing-v1",
+  );
+  const attemptedPages = [];
+  const result = await collectSource({
+    runDir: state.root,
+    run: { runId: "catch-page-total", window: singaporeWindow("2026-07-14") },
+    source,
+    transport: async ({ body }) => {
+      const page = new URLSearchParams(body).get("filter[pageIndex]");
+      attemptedPages.push(page);
+      return page === "1"
+        ? {
+            ok: true,
+            status: 200,
+            body: { data: { Items: [null], ItemTotal: 1, PageTotal: 2 } },
+          }
+        : { ok: false, status: 403 };
+    },
+    requestPolicy: { maxAttempts: 1 },
+  });
+  assert.deepEqual(attemptedPages, ["1", "2"]);
+  assert.equal(result.status, "blocked");
+  assert.equal(result.httpStatus, 403);
+});
+
+test("an exhausted API listing request is accounted as a source outage", async (t) => {
+  const state = temporaryState();
+  t.after(state.cleanup);
+  const result = await collectSource({
+    runDir: state.root,
+    run: { runId: "api-listing-outage", window: singaporeWindow("2026-07-14") },
+    source: readPipelineConfig().sources.find(
+      ({ providerId }) => providerId === "sistic",
+    ),
+    transport: async () => {
+      throw new Error("connection reset");
+    },
+    requestPolicy: { maxAttempts: 1 },
+  });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.blockerReasonCode, "source_unavailable");
+});
+
+test("SISTIC accounts for failed details and still retains a healthy sibling", async (t) => {
+  const state = temporaryState();
+  t.after(state.cleanup);
+  const source = readPipelineConfig().sources.find(
+    ({ providerId }) => providerId === "sistic",
+  );
+  const run = {
+    runId: "sistic-partial",
+    window: singaporeWindow("2026-07-14"),
+    timezone: "Asia/Singapore",
+  };
+  fs.writeFileSync(path.join(state.root, "run.json"), JSON.stringify(run));
+  const calls = [];
+  const result = await collectSource({
+    runDir: state.root,
+    run,
+    source,
+    transport: async ({ url }) => {
+      calls.push(url);
+      let body;
+      const requestUrl = new URL(url);
+      if (requestUrl.pathname.endsWith("/api/events")) {
+        body = {
+          data: [
+            { alias: "http-failure" },
+            null,
+            { alias: "network-failure" },
+            { alias: "healthy" },
+          ],
+          total_records: 4,
+        };
+      } else if (requestUrl.searchParams.get("code") === "http-failure") {
+        return { ok: false, status: 503, url };
+      } else if (requestUrl.searchParams.get("code") === "network-failure") {
+        throw new Error("connection reset");
+      } else if (requestUrl.searchParams.get("code") === "healthy") {
+        body = {
+          alias: "healthy",
+          title: "Healthy show",
+          start_date: "2026-07-17",
+          venue_name: { name: "Arts Hall" },
+        };
+      } else {
+        assert.equal(requestUrl.pathname, "/event-details/healthy");
+      }
+      return { ok: true, status: 200, url, body };
+    },
+    requestPolicy: { maxAttempts: 1 },
+  });
+  const listing = "raw/sistic/listings/page-0001.json";
+  assert.equal(calls.length, 5);
+  assert.equal(result.status, "blocked");
+  assert.equal(result.completion.paginationComplete, true);
+  assert.equal(result.completion.detailFailures, 2);
+  assert.equal(result.httpStatus, 503);
+  assert.deepEqual(result.invalidReasonCodes, {
+    [`${listing}#/data/0`]: "source_unavailable",
+    [`${listing}#/data/1`]: "missing_detail_url",
+    [`${listing}#/data/2`]: "source_unavailable",
+  });
+  assert.equal(result.counts.sourceRecordsReceived, 4);
+  assert.equal(result.processedSourceRecordRefs.length, 1);
+  const [artifact] = result.processedSourceRecordRefs[0].split("#");
+  const { records } = JSON.parse(
+    fs.readFileSync(path.join(state.root, artifact), "utf8"),
+  );
+  assert.equal(records[0].sourceId, "healthy");
+  validateSourceSemantics(state.root, { runId: run.runId }, result);
+});
+
+test("Catch uses a textual address fallback when its address object only names the venue", () => {
+  const event = mapCatchDetail(
+    {
+      DisplayEventTitle: "Show",
+      Address: { Location: "Concert Hall" },
+      VenueAddress: "1 Esplanade Drive",
+    },
+    {},
+    "https://www.catch.sg/Event/show",
+    1,
+  );
+  assert.equal(event.venue, "Concert Hall");
+  assert.equal(event.address, "1 Esplanade Drive");
 });
 
 test("official event references require successful approved-domain destinations", () => {
@@ -298,22 +583,25 @@ test("duplicate captured detail URLs remain one immutable artifact", async () =>
   }
 });
 
-test("all six definitions have deterministic evidence role, operating state, collection order, and direct precedence", () => {
+test("the source registry includes Kakiout as editorial and disables the two retired adapters", () => {
   const report = validateEventSourceDefinitions();
-  assert.equal(report.sources.length, 6);
+  assert.equal(report.sources.length, 7);
   assert.deepEqual(
     report.sources
-      .filter(({ evidenceRole }) => evidenceRole === "editorial")
-      .map(({ operatingState, precedence }) => [operatingState, precedence]),
-    [["enabled", null]],
+      .filter(({ operatingState }) => operatingState === "disabled")
+      .map(({ name, evidenceRole }) => [name, evidenceRole]),
+    [
+      ["Singapore Film Society", "unavailable"],
+      ["Time Out Singapore", "unavailable"],
+    ],
   );
   assert.deepEqual(
     report.sources.map(({ collectionOrder }) => collectionOrder),
-    [10, 20, 30, 40, 50, 90],
+    [10, 20, 30, 40, 50, 90, 100],
   );
 });
 
-test("v3 source definitions retain unavailable migration support while current sources validate as enabled", () => {
+test("legacy source definitions migrate to the current role and state schema", () => {
   const direct = migrateSourceDefinition({
     sourceRole: "authoritative",
     operatingMode: "required",
@@ -353,11 +641,11 @@ test("v3 source definitions retain unavailable migration support while current s
   assert.equal(report.schemaVersion, "2.0");
   assert.deepEqual(
     report.sources.map(({ evidenceRole }) => evidenceRole),
-    ["direct", "direct", "direct", "direct", "direct", "editorial"],
+    ["direct", "direct", "direct", "direct", "unavailable", "unavailable", "editorial"],
   );
   assert.deepEqual(
     report.sources.map(({ operatingState }) => operatingState),
-    ["enabled", "enabled", "enabled", "enabled", "enabled", "enabled"],
+    ["enabled", "enabled", "enabled", "enabled", "disabled", "disabled", "enabled"],
   );
 });
 
@@ -587,9 +875,12 @@ test("authority capture index reuses raw captures separately from parser fixture
   }
 });
 
-test("three authoritative rendered adapters map source semantics into the universal fixture", () => {
+test("direct rendered adapters map source semantics into the universal fixture", () => {
   const sources = readPipelineConfig().sources.filter(
-    ({ sourceRole, retrieval }) => sourceRole === "authoritative" && retrieval,
+    ({ adapterId, sourceRole, retrieval }) =>
+      sourceRole === "authoritative" &&
+      retrieval &&
+      adapterId !== timeOutSourceFixture.adapterId,
   );
   for (const source of sources) {
     const adapter = renderedAdapterFor(source.adapterId);
@@ -1103,9 +1394,7 @@ test("unreliable schedule phrases stay held instead of becoming exact dates", ()
   const direct = readPipelineConfig().sources.find(
     ({ adapterId }) => adapterId === "fever-singapore-rendered-v1",
   );
-  const editorial = readPipelineConfig().sources.find(
-    ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-  );
+  const editorial = timeOutSourceFixture;
   for (const phrase of ["TBA", "To be confirmed", "Coming soon"]) {
     const directRecord = renderedAdapterFor(direct.adapterId).detail(
       {
@@ -1704,7 +1993,50 @@ test("SISTIC maps official event_date_notes into exact performance times", () =>
   assert.equal(range.performances[0].endDateTime, "2026-08-16T16:00:00+08:00");
 });
 
-test("rendered collection proves terminal listing completion and captures each canonical detail once", async () => {
+test("a rendered next-page cycle cannot become successful pagination", async (t) => {
+  const source = readPipelineConfig().sources.find(
+    ({ adapterId }) => adapterId === "fever-singapore-rendered-v1",
+  );
+  for (const pageCount of [1, 2]) {
+    const state = temporaryState();
+    t.after(state.cleanup);
+    const calls = [];
+    const first = source.listing.url;
+    const second = `${first}?page=2`;
+    const result = await collectRenderedSource({
+      runDir: state.root,
+      run: { runId: "cycle", window: singaporeWindow("2026-07-14") },
+      source,
+      renderedClient: {
+        async fetchBatch([url]) {
+          calls.push(url);
+          const next = pageCount === 2 && url === first ? second : first;
+          return {
+            results: [
+              {
+                url,
+                document: {
+                  links: [
+                    { url: "/m/123", text: "Show" },
+                    { url: next, text: "Next" },
+                  ],
+                },
+              },
+            ],
+            errors: [],
+          };
+        },
+      },
+    });
+    assert.equal(result.status, "blocked");
+    assert.equal(result.blockerReasonCode, "pagination_inaccessible");
+    assert.equal(result.completion.paginationComplete, false);
+    assert.equal(result.completion.surfaceOutcomes.at(-1).status, "blocked");
+    assert.deepEqual(calls, pageCount === 1 ? [first] : [first, second]);
+  }
+});
+
+test("rendered collection ignores next-like event titles and captures each canonical detail once", async () => {
   const state = temporaryState();
   try {
     const source = readPipelineConfig().sources.find(
@@ -1720,7 +2052,7 @@ test("rendered collection proves terminal listing completion and captures each c
                 url,
                 document: {
                   links: [
-                    { url: "/m/123?utm_source=one", text: "Event" },
+                    { url: "/m/123?utm_source=one", text: "Next to Normal" },
                     { url: "/m/123?utm_source=two", text: "Duplicate" },
                   ],
                 },
@@ -1956,9 +2288,7 @@ test("Singapore Film Society expands film seeds into screening occurrences and a
 });
 
 test("editorial detail and roundup containers retain attendable activities while rejecting pure promotions", () => {
-  const sources = readPipelineConfig().sources.filter(
-    ({ evidenceRole }) => evidenceRole === "editorial",
-  );
+  const sources = [timeOutSourceFixture];
   for (const source of sources) {
     const adapter = renderedAdapterFor(source.adapterId);
     const detailUrl = new URL(
@@ -2006,9 +2336,7 @@ test("editorial detail and roundup containers retain attendable activities while
 });
 
 test("Time Out ignores empty markdown address fields and derives conservative venue clues", () => {
-  const source = readPipelineConfig().sources.find(
-    ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-  );
+  const source = timeOutSourceFixture;
   const adapter = renderedAdapterFor(source.adapterId);
   const cases = [
     [
@@ -2039,9 +2367,7 @@ test("Time Out ignores empty markdown address fields and derives conservative ve
 });
 
 test("Time Out extracts only a complete numbered hotlist HTML zone and excludes recommendation cards", () => {
-  const source = readPipelineConfig().sources.find(
-    ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-  );
+  const source = timeOutSourceFixture;
   const adapter = renderedAdapterFor(source.adapterId);
   const card = (ordinal, href, title, tags = "") =>
     `<article data-testid="tile-zone-large-list_testID"><div><a href="${href}" data-testid="tile-link_testID"><h3 data-testid="tile-title_testID"><span>${ordinal}.</span>&nbsp;${title}</h3></a><ul>${tags}</ul></div></article>`;
@@ -2114,9 +2440,7 @@ test("Time Out extracts only a complete numbered hotlist HTML zone and excludes 
 });
 
 test("Time Out parses real schedules and venues without confusing publication dates or headings for dates", () => {
-  const source = readPipelineConfig().sources.find(
-    ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-  );
+  const source = timeOutSourceFixture;
   const adapter = renderedAdapterFor(source.adapterId);
   const scheduled = adapter.detail(
     {
@@ -2163,9 +2487,7 @@ test("Time Out parses real schedules and venues without confusing publication da
 });
 
 test("Time Out preserves compact shared-year and same-month listing ranges", () => {
-  const source = readPipelineConfig().sources.find(
-    ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-  );
+  const source = timeOutSourceFixture;
   const adapter = renderedAdapterFor(source.adapterId);
   const card = (title, date) =>
     `<article data-testid="tile-zone-large-list_testID"><a href="/singapore/art/${title}" data-testid="tile-link_testID"><h3 data-testid="tile-title_testID">1. ${title}</h3></a><span>${date}</span></article>`;
@@ -2188,9 +2510,7 @@ test("Time Out preserves compact shared-year and same-month listing ranges", () 
 test("Time Out carries bounded listing evidence into discovery confirmation", async () => {
   const state = temporaryState();
   try {
-    const configured = readPipelineConfig().sources.find(
-      ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-    );
+    const configured = timeOutSourceFixture;
     const source = {
       ...configured,
       listing: { ...configured.listing, urls: [], paginationCeiling: 1 },
@@ -2251,9 +2571,7 @@ test("Time Out carries bounded listing evidence into discovery confirmation", as
 });
 
 test("Time Out extracts each approved roundup surface only inside its bounded numbered section", () => {
-  const source = readPipelineConfig().sources.find(
-    ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-  );
+  const source = timeOutSourceFixture;
   const adapter = renderedAdapterFor(source.adapterId);
   const card = (ordinal, href, title, date = null) =>
     `<article data-testid="tile-zone-large-list_testID"><a href="${href}" data-testid="tile-link_testID"><h3 data-testid="tile-title_testID">${ordinal}. ${title}</h3></a>${date ? `<span>${date}</span>` : ""}</article>`;
@@ -2310,9 +2628,7 @@ test("Time Out extracts each approved roundup surface only inside its bounded nu
 });
 
 test("Time Out homepage discovers only the current approved monthly roundup route", () => {
-  const source = readPipelineConfig().sources.find(
-    ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-  );
+  const source = timeOutSourceFixture;
   const adapter = renderedAdapterFor(source.adapterId);
   const homepage = source.listing.urls.find(
     (url) =>
@@ -2381,9 +2697,7 @@ test("Time Out homepage discovers only the current approved monthly roundup rout
 });
 
 test("Time Out accepts a terminal art zone and ignores capture placeholders", () => {
-  const source = readPipelineConfig().sources.find(
-    ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-  );
+  const source = timeOutSourceFixture;
   const adapter = renderedAdapterFor(source.adapterId);
   const url = source.listing.urls.find((value) =>
     value.includes("art-exhibitions"),
@@ -2415,9 +2729,7 @@ test("Time Out accepts a terminal art zone and ignores capture placeholders", ()
 test("rendered collection traverses bounded Time Out surfaces and fetches overlapping details once", async () => {
   const state = temporaryState();
   try {
-    const configured = readPipelineConfig().sources.find(
-      ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-    );
+    const configured = timeOutSourceFixture;
     const homepage = configured.listing.urls.find(
       (url) =>
         new URL(url).pathname === "/singapore" ||
@@ -2517,9 +2829,7 @@ test("rendered collection traverses bounded Time Out surfaces and fetches overla
 test("rendered collection accounts for every surface and blocks partial Time Out results", async () => {
   const state = temporaryState();
   try {
-    const configured = readPipelineConfig().sources.find(
-      ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-    );
+    const configured = timeOutSourceFixture;
     const weekend = configured.listing.urls.find((url) =>
       url.includes("this-weekend"),
     );
@@ -2578,9 +2888,7 @@ test("rendered collection accounts for every surface and blocks partial Time Out
 test("editorial collection isolates one failed detail and retains healthy discoveries", async () => {
   const state = temporaryState();
   try {
-    const configured = readPipelineConfig().sources.find(
-      ({ adapterId }) => adapterId === "time-out-singapore-discovery-v1",
-    );
+    const configured = timeOutSourceFixture;
     const source = {
       ...configured,
       listing: { ...configured.listing, urls: [], paginationCeiling: 1 },

@@ -138,7 +138,7 @@ export function validateEventSourceDefinitions(
         source.precedence !== null ||
         source.editorialPolicy?.version !== "2.0" ||
         source.editorialPolicy.corroborateFirst !== true ||
-        source.editorialPolicy.allowSufficientEditorialOnly !== true
+        typeof source.editorialPolicy.allowSufficientEditorialOnly !== "boolean"
       ) {
         throw new Error(
           `${source.name} editorial source cannot supply anchor precedence and requires policy v2`,

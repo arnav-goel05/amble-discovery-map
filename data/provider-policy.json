@@ -2,6 +2,14 @@
   "schemaVersion": "1.0",
   "providers": [
     {
+      "id": "kakiout",
+      "owner": "Kakiout",
+      "domains": ["kakiout.com"],
+      "costClass": "free",
+      "enabled": true,
+      "purpose": ["event-discovery"]
+    },
+    {
       "id": "catch-sg",
       "owner": "National Arts Council Singapore",
       "domains": ["catch.sg"],

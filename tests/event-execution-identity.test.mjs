@@ -69,6 +69,17 @@ const capture = (root, extras = {}) =>
     ...extras,
   });
 
+test("chat attachment changes do not invalidate a snapshot candidate", (t) => {
+  const root = repository(t);
+  write(root, ".gitignore", fs.readFileSync(path.join(ROOT, ".gitignore")));
+  const attachment = ".codex-attachments/thread/upload/image.jpg";
+  write(root, attachment, "placeholder upload");
+  const identity = capture(root);
+  write(root, attachment, "updated upload");
+  write(root, ".codex-attachments/thread/upload/another.jpg", "new upload");
+  assert.equal(assertExecutionIdentity(root, identity), true);
+});
+
 test("two exact source success ledger receipts retain immutable code identity and reject external telemetry", (t) => {
   const root = repository(t);
   let identity = capture(root);

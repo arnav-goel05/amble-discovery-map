@@ -1,7 +1,16 @@
 {
   "schemaVersion": "2.0",
   "timezone": "Asia/Singapore",
-  "windowDaysAfterStart": 7,
+  "windowMode": "calendar-month",
+  "discoverySources": {
+    "kakiout": {
+      "providerId": "kakiout",
+      "endpoint": "https://kakiout.com/api/v1/events",
+      "city": "singapore",
+      "pageSize": 100,
+      "paginationCeiling": 20
+    }
+  },
   "requestPolicy": {
     "timeoutMs": 15000,
     "maxAttempts": 3,
@@ -141,9 +150,10 @@
     },
     {
       "name": "Singapore Film Society",
-      "enabled": true,
-      "evidenceRole": "direct",
-      "operatingState": "enabled",
+      "enabled": false,
+      "evidenceRole": "unavailable",
+      "operatingState": "disabled",
+      "unavailableReason": "operator_disabled",
       "collectionOrder": 50,
       "precedence": 50,
       "adapterId": "singapore-film-society-rendered-v1",
@@ -159,11 +169,12 @@
     },
     {
       "name": "Time Out Singapore",
-      "enabled": true,
-      "evidenceRole": "editorial",
-      "operatingState": "enabled",
+      "enabled": false,
+      "evidenceRole": "unavailable",
+      "operatingState": "disabled",
+      "unavailableReason": "operator_disabled",
       "collectionOrder": 90,
-      "precedence": null,
+      "precedence": 90,
       "adapterId": "time-out-singapore-discovery-v1",
       "version": "1.4",
       "providerId": "time-out-singapore",
@@ -188,6 +199,23 @@
       "detail": { "url": "https://www.timeout.com/singapore/things-to-do/", "method": "GET" },
       "retrieval": { "providerId": "tinyfish-fetch", "format": "markdown", "extractLinks": true, "batchSize": 10, "maximumUrlsPerMinute": 149, "timeoutMs": 110000, "maxAttempts": 3, "maximumResponseBytes": 5242880 },
       "editorialPolicy": { "version": "2.0", "corroborateFirst": true, "allowSufficientEditorialOnly": true, "outboundLabels": ["event website", "website"] }
+    },
+    {
+      "name": "Kakiout",
+      "enabled": true,
+      "evidenceRole": "editorial",
+      "operatingState": "enabled",
+      "collectionOrder": 100,
+      "precedence": null,
+      "adapterId": "kakiout-discovery-v1",
+      "version": "1.1",
+      "providerId": "kakiout",
+      "owner": "Kakiout",
+      "officialDomains": ["kakiout.com"],
+      "costClass": "free",
+      "listing": { "url": "https://kakiout.com/api/v1/events", "method": "GET" },
+      "detail": { "url": "https://kakiout.com/singapore/events", "method": "GET" },
+      "editorialPolicy": { "version": "2.0", "corroborateFirst": true, "allowSufficientEditorialOnly": true }
     }
   ]
 }

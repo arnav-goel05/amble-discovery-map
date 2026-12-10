@@ -465,6 +465,7 @@ function canonicalEvent(sourceName, recordRef, record, performance, index) {
         source: sourceName,
         sourceId,
         sourceUrl: record.detailUrl ?? null,
+        ...(record.verifiedEventUrl ? { verifiedEventUrl: record.verifiedEventUrl } : {}),
         recordRef,
         authorityRefs: record.authorityRefs ?? [],
       },
@@ -507,6 +508,30 @@ function normalizationReason(record, event) {
   )
     return "outside_singapore";
   return null;
+}
+
+function exclusionReason(record, event, recordType, asOf) {
+  const policy = assessActivityInclusion(
+    { ...record, ...event, schedule: event.schedule },
+    { asOf },
+  );
+  return record.reasonCode ??
+    normalizationReason(record, event) ??
+    (recordType === "membership_offer" ? "membership_offer"
+      : !event.title ? "missing_title"
+      : record.mode === "online" ? "online"
+      : !event.venue ? (event.locationEvidenceIssue ? "structural_venue_label" : "missing_venue")
+      : !policy.eligible ? policy.reasonCode : null);
+}
+
+export function assessDirectSourceRecord(sourceName, record, asOf) {
+  const event = canonicalEvent(sourceName, null, record, record, 0);
+  const reason = exclusionReason(record, event, record.recordType ?? "event", asOf);
+  if (reason) return { outcome: "excluded", reason };
+  const assessment = assessEventDateQuality(event, { asOf });
+  return assessment.status === "questionable"
+    ? { outcome: "date_review", reasons: assessment.reasons.map(({ code }) => code) }
+    : { outcome: "eligible" };
 }
 
 function sameEvent(a, b) {
@@ -726,26 +751,7 @@ export function normalizeRun({
             occurrenceIndex: performanceIndex,
             ...event.locationEvidenceIssue,
           });
-        const policy = assessActivityInclusion(
-          { ...effectiveRecord, ...event, schedule: event.schedule },
-          { asOf: run.window.start },
-        );
-        const reasonCode =
-          effectiveRecord.reasonCode ??
-          normalizationReason(effectiveRecord, event) ??
-          (recordType === "membership_offer"
-            ? "membership_offer"
-            : !event.title
-              ? "missing_title"
-              : record.mode === "online"
-                ? "online"
-                : !event.venue
-                  ? event.locationEvidenceIssue
-                    ? "structural_venue_label"
-                    : "missing_venue"
-                  : !policy.eligible
-                    ? policy.reasonCode
-                    : null);
+        const reasonCode = exclusionReason(effectiveRecord, event, recordType, run.window.start);
         if (reasonCode) {
           sourceAccounting[sourceName].excludedOccurrences += 1;
           excluded.push({
@@ -885,15 +891,15 @@ export function normalizeRun({
     );
     event.mergedEventId = mergedId(event.sources);
     event.eventUrl =
-      event.sources.find((source) => {
+      event.sources.map((source) => source.verifiedEventUrl ?? source.sourceUrl).find((url) => {
         try {
           return ["http:", "https:"].includes(
-            new URL(source.sourceUrl).protocol,
+            new URL(url).protocol,
           );
         } catch {
           return false;
         }
-      })?.sourceUrl ?? null;
+      }) ?? null;
     event.officialUrl = event.eventUrl;
     sourceAccounting[event.sources[0].source].acceptedPrimary += 1;
     for (const duplicate of event.sources.slice(1))

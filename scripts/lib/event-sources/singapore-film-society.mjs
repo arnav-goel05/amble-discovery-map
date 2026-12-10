@@ -13,7 +13,10 @@ export const singaporeFilmSocietyAdapter = {
         baseUrl: url,
         pathPattern: source.listing.detailPathPattern,
       }),
-      ...terminalPagination(result, { baseUrl: url }),
+      ...terminalPagination(result, {
+        baseUrl: url,
+        detailPathPattern: source.listing.detailPathPattern,
+      }),
     };
   },
   detailLinks(result, source, url) {

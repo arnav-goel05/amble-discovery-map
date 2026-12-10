@@ -77,6 +77,7 @@ function readB3dm(filePath) {
   const glbStart = batchTableBinaryStart + batchTableBinaryByteLength;
 
   return {
+    bytes,
     featureTableJson: bytes.subarray(
       featureTableJsonStart,
       featureTableBinaryStart,
@@ -134,11 +135,6 @@ async function preserveSourceTile(sourceTile) {
   fs.writeFileSync(cachePath, Buffer.from(await response.arrayBuffer()));
 }
 
-function readSourceB3dm(sourceTile) {
-  const cachePath = sourceCachePath(sourceTile);
-  return readB3dm(fs.existsSync(cachePath) ? cachePath : sourceTile);
-}
-
 function writeB3dm(parts, glb, filePath) {
   const byteLength =
     28 +
@@ -169,18 +165,11 @@ function writeB3dm(parts, glb, filePath) {
   );
 }
 
-function getBatchIds(parts) {
-  const featureTable = parsePaddedJson(parts.featureTableJson);
-  return Array.from({ length: featureTable.BATCH_LENGTH }, (_, index) => index);
-}
-
 function makeBatchIdRemap(batchIds) {
   return new Map(batchIds.map((batchId, index) => [batchId, index]));
 }
 
-function buildB3dmParts(parts, batchIdRemap) {
-  const featureTable = parsePaddedJson(parts.featureTableJson);
-  const batchTable = parsePaddedJson(parts.batchTableJson);
+function buildB3dmParts(parts, featureTable, batchTable, batchIdRemap) {
   const keptBatchIds = [...batchIdRemap.keys()];
   const filteredBatchTable = {};
 
@@ -362,16 +351,6 @@ function filterDocument(document, keepBatchIds, batchIdRemap) {
   return { keptTriangles, removedPrimitives };
 }
 
-function findSourceTile(tile, sourceTile) {
-  const contentUri = tile.content?.uri || tile.content?.url;
-  if (contentUri === sourceTile.replace(/^optimized-tiles\//, "")) return tile;
-  for (const child of tile.children || []) {
-    const found = findSourceTile(child, sourceTile);
-    if (found) return found;
-  }
-  return null;
-}
-
 function unionBoundingRegions(tiles) {
   const regions = tiles.map((tile) => tile.boundingVolume?.region);
   if (regions.some((region) => !Array.isArray(region) || region.length !== 6)) {
@@ -402,11 +381,10 @@ function poiTileFilename(sourceTile) {
   return `${stem}-${sourceHash}${extension}`;
 }
 
-function writePoiTileset(poi, sourceTileset, outputDir) {
+function writePoiTileset(poi, sourceHierarchy, outputDir) {
   const sourceTileNodes = Object.keys(poi.tiles).map((sourceTile) => {
-    const sourceTileNode = findSourceTile(
-      sourceTileset.root,
-      sourceTileForTileset(sourceTile),
+    const sourceTileNode = sourceHierarchy.byUri.get(
+      sourceTile.replace(/^(?:tiles|optimized-tiles)\//, ""),
     );
     if (!sourceTileNode)
       throw new Error(`Could not find ${sourceTile} in source tileset`);
@@ -423,7 +401,7 @@ function writePoiTileset(poi, sourceTileset, outputDir) {
   });
 
   const tileset = {
-    asset: sourceTileset.asset,
+    asset: sourceHierarchy.tileset.asset,
     geometricError: 512,
     root: {
       boundingVolume: unionBoundingRegions(
@@ -442,11 +420,10 @@ function writePoiTileset(poi, sourceTileset, outputDir) {
 
 function validateBatchNames(
   sourceTile,
-  parts,
+  batchTable,
   selectedBatchIds,
   expectedNames,
 ) {
-  const batchTable = parsePaddedJson(parts.batchTableJson);
   const names = batchTable["gml:name"] || [];
   for (const batchId of selectedBatchIds) {
     const name = names[batchId];
@@ -470,11 +447,18 @@ function publishFile(stagedPath, destination) {
   publishDisposableGeometryFile(stagedPath, destination);
 }
 
-const allSourceTiles = new Set(POIS.flatMap((poi) => Object.keys(poi.tiles)));
+const ownersBySource = new Map();
+for (const poi of POIS) {
+  for (const [sourceTile, batchIds] of Object.entries(poi.tiles)) {
+    const owners = ownersBySource.get(sourceTile) ?? [];
+    owners.push({ poi, batchIds });
+    ownersBySource.set(sourceTile, owners);
+  }
+}
 // Resolve the complete pristine hierarchy before decoding, fetching or writing.
-const { tileset: sourceTileset } = readSourceTileHierarchy(
+const sourceHierarchy = readSourceTileHierarchy(
   SOURCE_TILESET_PATH,
-  allSourceTiles,
+  ownersBySource.keys(),
 );
 
 const decoder = await draco3d.createDecoderModule();
@@ -486,98 +470,76 @@ const io = new NodeIO()
     "draco3d.encoder": encoder,
   });
 
-for (const sourceTile of allSourceTiles) await preserveSourceTile(sourceTile);
 fs.rmSync(STAGING_DIR, { recursive: true, force: true });
 fs.mkdirSync(STAGING_DIR, { recursive: true });
-
-// Validate the complete extraction set before writing any POI or background output.
-// This prevents a late bad registry entry from leaving a partially updated map.
-const claimedBatches = new Map();
-for (const poi of POIS) {
-  for (const [sourceTile, batchIds] of Object.entries(poi.tiles)) {
-    validateBatchNames(
-      sourceTile,
-      readSourceB3dm(sourceTile),
-      batchIds,
-      poi.names,
-    );
-    for (const batchId of batchIds) {
-      const key = `${sourceTile}:${batchId}`;
-      const owner = claimedBatches.get(key);
-      if (owner && owner !== poi.id)
-        throw new Error(
-          `Source batch collision: ${key} is claimed by ${owner} and ${poi.id}`,
-        );
-      claimedBatches.set(key, poi.id);
-    }
-  }
-}
-
-const removalsByTile = new Map();
-const manifests = new Map();
-for (const poi of POIS) {
-  const outputDir = path.join(STAGING_DIR, "public", "poi-tiles", poi.id);
-  fs.mkdirSync(outputDir, { recursive: true });
-  const manifest = {
-    schemaVersion: "1.0",
-    poiId: poi.id,
-    extractionPoiIds: POIS.map(({ id }) => id),
-    generatedAt: new Date().toISOString(),
-    tiles: [],
-  };
-
-  let poiTotalTriangles = 0;
-  let poiTotalRemovedPrimitives = 0;
-  for (const [sourceTile, batchIds] of Object.entries(poi.tiles)) {
-    const b3dm = readSourceB3dm(sourceTile);
-    validateBatchNames(sourceTile, b3dm, batchIds, poi.names);
-    const batchIdRemap = makeBatchIdRemap(batchIds);
-    const poiDocument = await io.readBinary(new Uint8Array(b3dm.glb));
-    const poiStats = filterDocument(
-      poiDocument,
-      new Set(batchIds),
-      batchIdRemap,
-    );
-    if (poiStats.keptTriangles <= 0)
-      throw new Error(`${poi.id}: ${sourceTile} produced no POI triangles`);
-    await poiDocument.transform(prune());
-    const poiGlb = Buffer.from(await io.writeBinary(poiDocument));
-    const poiFile = poiTileFilename(sourceTile);
-    const poiPath = path.join(outputDir, poiFile);
-    writeB3dm(buildB3dmParts(b3dm, batchIdRemap), poiGlb, poiPath);
-    const sourceBytes = fs.readFileSync(sourceCachePath(sourceTile));
-    const sourceTable = batchTable(b3dm);
-    manifest.tiles.push({
-      sourceTile,
-      sourceSha256: sha256(sourceBytes),
-      originalBatchIds: batchIds,
-      gmlIds: batchIds.map((batchId) => sourceTable["gml:id"]?.[batchId]),
-      gmlNames: batchIds.map((batchId) => sourceTable["gml:name"]?.[batchId]),
-      poiFile,
-      poiSha256: sha256(fs.readFileSync(poiPath)),
-      poiTriangles: poiStats.keptTriangles,
-    });
-    poiTotalTriangles += poiStats.keptTriangles;
-    poiTotalRemovedPrimitives += poiStats.removedPrimitives;
-
-    const removals = removalsByTile.get(sourceTile) || new Set();
-    batchIds.forEach((batchId) => removals.add(batchId));
-    removalsByTile.set(sourceTile, removals);
-  }
-  writePoiTileset(poi, sourceTileset, outputDir);
-  manifests.set(poi.id, manifest);
-  console.log(
-    `${poi.id}: ${poiTotalTriangles} triangles kept, ${poiTotalRemovedPrimitives} primitives removed.`,
-  );
-}
+const poiOutputs = new Map(
+  POIS.map((poi) => [
+    poi.id,
+    {
+      directory: path.join(STAGING_DIR, "public", "poi-tiles", poi.id),
+      tiles: new Map(),
+      keptTriangles: 0,
+      removedPrimitives: 0,
+    },
+  ]),
+);
 
 let backgroundTotalTriangles = 0;
 let backgroundTotalRemovedPrimitives = 0;
-for (const [sourceTile, removedBatchIds] of removalsByTile.entries()) {
-  const b3dm = readSourceB3dm(sourceTile);
-  const backgroundBatchIds = getBatchIds(b3dm).filter(
-    (batchId) => !removedBatchIds.has(batchId),
-  );
+for (const [sourceTile, owners] of ownersBySource) {
+  await preserveSourceTile(sourceTile);
+  const b3dm = readB3dm(sourceCachePath(sourceTile));
+  const sourceSha256 = sha256(b3dm.bytes);
+  const featureTable = parsePaddedJson(b3dm.featureTableJson);
+  const sourceTable = batchTable(b3dm);
+  const sourceIds = sourceTable["gml:id"] ?? [];
+  const claimedBatches = new Map();
+  for (const { poi, batchIds } of owners) {
+    validateBatchNames(sourceTile, sourceTable, batchIds, poi.names);
+    for (const batchId of batchIds) {
+      const owner = claimedBatches.get(batchId);
+      if (owner && owner !== poi.id)
+        throw new Error(
+          `Source batch collision: ${sourceTile}:${batchId} is claimed by ${owner} and ${poi.id}`,
+        );
+      claimedBatches.set(batchId, poi.id);
+    }
+  }
+  const removedBatchIds = [...claimedBatches.keys()];
+
+  for (const { poi, batchIds } of owners) {
+    const output = poiOutputs.get(poi.id);
+    const batchIdRemap = makeBatchIdRemap(batchIds);
+    const document = await io.readBinary(new Uint8Array(b3dm.glb));
+    const stats = filterDocument(document, new Set(batchIds), batchIdRemap);
+    if (stats.keptTriangles <= 0)
+      throw new Error(`${poi.id}: ${sourceTile} produced no POI triangles`);
+    await document.transform(prune());
+    const glb = Buffer.from(await io.writeBinary(document));
+    const poiFile = poiTileFilename(sourceTile);
+    const poiPath = path.join(output.directory, poiFile);
+    writeB3dm(
+      buildB3dmParts(b3dm, featureTable, sourceTable, batchIdRemap),
+      glb,
+      poiPath,
+    );
+    output.tiles.set(sourceTile, {
+      sourceTile,
+      sourceSha256,
+      originalBatchIds: batchIds,
+      gmlIds: batchIds.map((batchId) => sourceIds[batchId]),
+      gmlNames: batchIds.map((batchId) => sourceTable["gml:name"]?.[batchId]),
+      poiFile,
+      poiTriangles: stats.keptTriangles,
+    });
+    output.keptTriangles += stats.keptTriangles;
+    output.removedPrimitives += stats.removedPrimitives;
+  }
+
+  const backgroundBatchIds = Array.from(
+    { length: featureTable.BATCH_LENGTH },
+    (_, batchId) => batchId,
+  ).filter((batchId) => !claimedBatches.has(batchId));
   const batchIdRemap = makeBatchIdRemap(backgroundBatchIds);
   const backgroundDocument = await io.readBinary(new Uint8Array(b3dm.glb));
   const backgroundStats = filterDocument(
@@ -586,7 +548,7 @@ for (const [sourceTile, removedBatchIds] of removalsByTile.entries()) {
     batchIdRemap,
   );
   const expectedBackgroundIds = backgroundBatchIds.map(
-    (batchId) => identities(b3dm)[batchId],
+    (batchId) => sourceIds[batchId],
   );
   if (backgroundStats.keptTriangles <= 0 && expectedBackgroundIds.length > 0) {
     throw new Error(`${sourceTile} lost unrelated background geometry`);
@@ -598,25 +560,24 @@ for (const [sourceTile, removedBatchIds] of removalsByTile.entries()) {
     sourceTileForTileset(sourceTile),
   );
   writeB3dm(
-    buildB3dmParts(b3dm, batchIdRemap),
+    buildB3dmParts(b3dm, featureTable, sourceTable, batchIdRemap),
     backgroundGlb,
     stagedBackground,
   );
-  const actualBackgroundIds = identities(readB3dm(stagedBackground));
+  const stagedBytes = readB3dm(stagedBackground);
+  const actualBackgroundIds = identities(stagedBytes);
+  const backgroundSha256 = sha256(stagedBytes.bytes);
+  const removedGmlIds = removedBatchIds.map((batchId) => sourceIds[batchId]);
   if (!sameValues(expectedBackgroundIds, actualBackgroundIds))
     throw new Error(
       `${sourceTile} background identity set does not match pristine source minus selected batches`,
     );
-  for (const poi of POIS) {
-    const entry = manifests
-      .get(poi.id)
-      ?.tiles.find((tile) => tile.sourceTile === sourceTile);
-    if (!entry) continue;
-    const poiIds = identities(
-      readB3dm(
-        path.join(STAGING_DIR, "public", "poi-tiles", poi.id, entry.poiFile),
-      ),
-    );
+  for (const { poi } of owners) {
+    const output = poiOutputs.get(poi.id);
+    const entry = output.tiles.get(sourceTile);
+    const stagedPoi = readB3dm(path.join(output.directory, entry.poiFile));
+    const poiIds = identities(stagedPoi);
+    entry.poiSha256 = sha256(stagedPoi.bytes);
     if (!sameValues(entry.gmlIds, poiIds))
       throw new Error(
         `${poi.id}: ${sourceTile} POI identity set does not match selected pristine batches`,
@@ -626,31 +587,45 @@ for (const [sourceTile, removedBatchIds] of removalsByTile.entries()) {
         `${poi.id}: ${sourceTile} selected GML identity remains in background`,
       );
     entry.backgroundFile = sourceTileForTileset(sourceTile);
-    entry.backgroundRemovedGmlIds = [...removedBatchIds].map(
-      (batchId) => identities(b3dm)[batchId],
-    );
-    entry.backgroundSha256 = sha256(fs.readFileSync(stagedBackground));
+    entry.backgroundRemovedGmlIds = removedGmlIds;
+    entry.backgroundSha256 = backgroundSha256;
     entry.backgroundTriangles = backgroundStats.keptTriangles;
   }
   backgroundTotalTriangles += backgroundStats.keptTriangles;
   backgroundTotalRemovedPrimitives += backgroundStats.removedPrimitives;
 }
 
-// Publish only after the complete extraction set passes identity and geometry checks.
+// Assemble all manifests before publishing any part of the candidate.
+const extractionPoiIds = POIS.map(({ id }) => id);
 for (const poi of POIS) {
-  const stagedPoiDir = path.join(STAGING_DIR, "public", "poi-tiles", poi.id);
-  const manifest = manifests.get(poi.id);
+  const output = poiOutputs.get(poi.id);
+  writePoiTileset(poi, sourceHierarchy, output.directory);
+  const manifest = {
+    schemaVersion: "1.0",
+    poiId: poi.id,
+    extractionPoiIds,
+    generatedAt: new Date().toISOString(),
+    tiles: Object.keys(poi.tiles).map((sourceTile) =>
+      output.tiles.get(sourceTile),
+    ),
+  };
   fs.writeFileSync(
-    path.join(stagedPoiDir, "extraction-manifest.json"),
+    path.join(output.directory, "extraction-manifest.json"),
     `${JSON.stringify(manifest, null, 2)}\n`,
   );
+  console.log(
+    `${poi.id}: ${output.keptTriangles} triangles kept, ${output.removedPrimitives} primitives removed.`,
+  );
+}
+for (const poi of POIS) {
+  const stagedPoiDir = poiOutputs.get(poi.id).directory;
   for (const file of fs.readdirSync(stagedPoiDir))
     publishFile(
       path.join(stagedPoiDir, file),
       path.join(PUBLISH_ROOT, "public", "poi-tiles", poi.id, file),
     );
 }
-for (const sourceTile of removalsByTile.keys())
+for (const sourceTile of ownersBySource.keys())
   publishFile(
     path.join(STAGING_DIR, sourceTileForTileset(sourceTile)),
     path.join(PUBLISH_ROOT, sourceTileForTileset(sourceTile)),
@@ -658,5 +633,5 @@ for (const sourceTile of removalsByTile.keys())
 fs.rmSync(STAGING_DIR, { recursive: true, force: true });
 
 console.log(
-  `background: ${backgroundTotalTriangles} triangles kept, ${backgroundTotalRemovedPrimitives} primitives removed across ${removalsByTile.size} tiles.`,
+  `background: ${backgroundTotalTriangles} triangles kept, ${backgroundTotalRemovedPrimitives} primitives removed across ${ownersBySource.size} tiles.`,
 );

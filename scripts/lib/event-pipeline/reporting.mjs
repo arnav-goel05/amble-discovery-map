@@ -100,6 +100,7 @@ export function statusSummary(state, run, frontendPlan = null) {
     schemaVersion: "3.0",
     runId: state.runId,
     window: run.window,
+    collectionWindow: run.collectionWindow ?? run.window,
     timezone: run.timezone,
     status: state.overallStatus,
     finalizedAt: state.finalizedAt ?? null,

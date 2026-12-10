@@ -1,5 +1,6 @@
 import { expect, test } from "playwright/test";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const approvedLandmarksFixture = JSON.parse(
   readFileSync(
@@ -228,7 +229,20 @@ test("bottom-left map guidance exposes working zoom and rotation controls", asyn
 
 test("search selection centers the event pill without a redundant direction pointer", async ({
   page,
+  baseURL,
 }) => {
+  // The compact tests include a deliberately empty staged map. Search uses
+  // the compact geometry configured by Playwright in that environment.
+  const runDir =
+    process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1"
+      ? null
+      : process.env.EVENT_PIPELINE_RUN_DIR;
+  if (runDir) test.setTimeout(90_000);
+  const stagedAsset = (reference) =>
+    new URL(
+      `/@fs${resolve(runDir, "frontend/snapshot-geometry", reference)}`,
+      baseURL,
+    ).href;
   await page.addInitScript(
     (snapshot) => {
       globalThis.__EVENT_PIPELINE_SNAPSHOT__ = snapshot;
@@ -236,7 +250,12 @@ test("search selection centers the event pill without a redundant direction poin
     {
       pois: [sampanPoiFixture],
       landmarks: [sampanLandmarkFixture],
-      poiTilesetUrl: "poi-tiles/event-venues/tileset.json",
+      ...(runDir
+        ? {
+            backgroundTilesetUrl: stagedAsset("background-tileset.json"),
+            poiTilesetUrl: stagedAsset("tileset.json"),
+          }
+        : { poiTilesetUrl: "poi-tiles/event-venues/tileset.json" }),
     },
   );
   await page.goto("/#12/1.34/103.70/0/0");
@@ -276,7 +295,7 @@ test("search selection centers the event pill without a redundant direction poin
   await expect
     .poll(
       () => page.locator("body").getAttribute("data-tile-refinement-state"),
-      { timeout: 20_000 },
+      { timeout: runDir ? 45_000 : 20_000 },
     )
     .toBe("full-detail");
   await expect(page.locator("body")).toHaveAttribute(

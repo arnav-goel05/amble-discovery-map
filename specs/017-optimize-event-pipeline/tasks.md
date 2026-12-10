@@ -76,6 +76,28 @@
 - [x] T027 Update `quickstart.md`, optimization evidence, and final convergence report with
       retained/rejected categories, measured improvements, known limits, and no unproved claims.
 
+## Extraction follow-up
+
+- [x] T028 Reject rendered next-page cycles and require Catch's declared final page.
+      Offline tests cover both cycle lengths, an event title mistaken for pagination,
+      and a missing declared page.
+- [x] T029 Cancel timed-out API requests and account for individual detail failures.
+      Offline tests confirm a healthy SISTIC record survives HTTP and network failures
+      in sibling details and a Catch venue object preserves a usable address fallback.
+- [x] T030 Count occurrences from the captured records in memory and read each pristine
+      source tile once. The shared-tile fixture checks read count and independently
+      verifies the published highlight and background identities.
+
+- [x] T031 Keep temporary chat uploads out of pipeline execution identity.
+      The December Kakiout candidate passed browser checks, then rolled back when
+      an untracked chat attachment changed. The repository now ignores that folder.
+      The regression exercises additions and edits without changing source checks.
+
+- [x] T032 Compare rendered titles when screening monthly Kakiout overlaps.
+      SISTIC carried Opera Espresso - Tosca with HTML paragraph tags. Kakiout's
+      plain title matched the activity downstream but created a second session
+      because the early overlap check treated the tags as title text.
+
 ## Dependencies and execution order
 
 - T001–T007 establish the proof system and block later category activation.

@@ -2,95 +2,12 @@
   "schemaVersion": "1.0",
   "poiId": "tower-3-marina-bay-sands-singapore",
   "extractionPoiIds": [
-    "lion-building-c",
-    "claymore-plaza",
-    "textile-centre",
-    "inter-continental-singapore",
-    "roxy-square",
-    "blk-e-e2i",
-    "capitol-theatre",
-    "tampines-plaza",
-    "singapore-chinese-cultural-centre",
-    "wisma-geylang-serai",
-    "safra-clubhouse-punggol",
-    "singapore-philatelic-museum",
-    "shell-dunman",
-    "63-ubi",
-    "victoria-theatre-and-concert-hall-u-c",
-    "marina-bay-sands-mice",
-    "chinatown-heritage-centre",
-    "south-beach",
-    "velocity-novena-square",
-    "esplanade-theatres-on-the-bay",
-    "one-commonwealth",
-    "woods-square",
-    "sentosa-development-corporation",
-    "bishan-green",
-    "sembawang-park",
-    "the-star",
-    "national-library-building",
-    "national-university-of-singapore-university-cultural-centre",
-    "funan",
-    "mediacorp-campus",
-    "tanjong-pagar-distripark",
-    "arts-house-at-the-old-parliament",
-    "singapore-indoor-stadium",
-    "pho-leng-building",
-    "hall-7-singapore-expo",
-    "kampong-ubi-industrial-estate",
-    "chinatown-complex",
-    "havelock2",
-    "kembangan-estate",
-    "old-hill-street-police-station",
-    "empress-place-building",
-    "international-plaza",
-    "tpi-building",
-    "national-stadium",
-    "masjid-sultan",
-    "pgp-building",
-    "changi-point-ferry-terminal",
-    "national-community-leadership-institute",
-    "parkway-parade",
-    "fort-canning-centre",
-    "waterloo-centre",
-    "arena-country-club",
-    "national-gallery-singapore",
-    "lee-kong-chian-natural-history-museum",
-    "scape",
-    "the-centrepoint",
-    "siloso-beach-resort",
-    "reflection-at-bukit-chandu-opium-hill",
-    "changi-chapel-and-museum",
-    "singapore-tyler-print-institute",
-    "wave-house",
-    "crawford-court",
-    "marina-square",
-    "paya-lebar-mrt-station",
-    "chinatown-point",
-    "gillman-barracks",
-    "mint-museum-of-toys",
-    "song-lin-building",
-    "gateway-theatre",
-    "kreta-ayer-people-s-theatre",
-    "raffles-marina",
-    "sculpture-square",
-    "jtc-launchpad-one-north",
-    "school-of-the-arts-sota",
-    "national-museum-of-singapore",
-    "heartbeat-bedok",
-    "tanglin-police-divisional-headquarters",
-    "perfect-one",
-    "rumah-bebe",
-    "temasek-shophouse",
     "tower-3-marina-bay-sands-singapore",
-    "goodman-arts-centre",
-    "hpl-house",
-    "singapore-conference-hall",
-    "foochow-building",
-    "esplanade-mall",
-    "jewel-changi-airport"
+    "marina-bay-sands-artscience-museum",
+    "maritime-xperiential-museum",
+    "zhonghua-primary-school"
   ],
-  "generatedAt": "2026-11-15T17:52:25.690Z",
+  "generatedAt": "2026-12-10T02:28:31.485Z",
   "tiles": [
     {
       "sourceTile": "tiles/6/39/5_0.b3dm",
@@ -105,14 +22,15 @@
         "TOWER 3 (MARINA BAY SANDS SINGAPORE)"
       ],
       "poiFile": "5_0-d40eb8da5adf.b3dm",
-      "poiSha256": "5b90aa3511f0a92ecb00b84612c423da10e70cd6babf494ab171aa2ef13470c2",
       "poiTriangles": 796,
+      "poiSha256": "5b90aa3511f0a92ecb00b84612c423da10e70cd6babf494ab171aa2ef13470c2",
       "backgroundFile": "optimized-tiles/6/39/5_0.b3dm",
       "backgroundRemovedGmlIds": [
-        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c"
+        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c",
+        "SLA_BLDG2_31dddc10-b1b7-4616-a1e2-76412638844e"
       ],
-      "backgroundSha256": "2a31ab68f0bd1f32aac60455a98e1fc07dc2d142c34765dadc2f398c7a04c003",
-      "backgroundTriangles": 21468,
+      "backgroundSha256": "2d391b884efd4d9972983d97ecb0a82adcb9c74b547ed5737b63ee30d6f1da14",
+      "backgroundTriangles": 16796,
       "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
@@ -128,14 +46,15 @@
         "TOWER 3 (MARINA BAY SANDS SINGAPORE)"
       ],
       "poiFile": "5_1-cd4e4b348c2d.b3dm",
-      "poiSha256": "28267a8902853162cfb724c00c5c90dd895b5ff4c315dfe5b03db2e2f406e1b0",
       "poiTriangles": 796,
+      "poiSha256": "28267a8902853162cfb724c00c5c90dd895b5ff4c315dfe5b03db2e2f406e1b0",
       "backgroundFile": "optimized-tiles/6/39/5_1.b3dm",
       "backgroundRemovedGmlIds": [
-        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c"
+        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c",
+        "SLA_BLDG2_31dddc10-b1b7-4616-a1e2-76412638844e"
       ],
-      "backgroundSha256": "19e6872080948edb93fe646a706dfada4503acd4a9632a13f6e925d49391dc97",
-      "backgroundTriangles": 21468,
+      "backgroundSha256": "0cb6f32864eedf619ad4fe131978136f1c549341ff3a9567507a4a836dbf559a",
+      "backgroundTriangles": 16796,
       "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
@@ -151,14 +70,15 @@
         "TOWER 3 (MARINA BAY SANDS SINGAPORE)"
       ],
       "poiFile": "5_2-a7934a33a973.b3dm",
-      "poiSha256": "225723b5a70d7379876a15ac10fbf9e3221c5e38099d80dd4e07125db176afec",
       "poiTriangles": 796,
+      "poiSha256": "225723b5a70d7379876a15ac10fbf9e3221c5e38099d80dd4e07125db176afec",
       "backgroundFile": "optimized-tiles/6/39/5_2.b3dm",
       "backgroundRemovedGmlIds": [
-        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c"
+        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c",
+        "SLA_BLDG2_31dddc10-b1b7-4616-a1e2-76412638844e"
       ],
-      "backgroundSha256": "302afde0b3f74db2c73f5fc04816249fd5dff91e41286767304e1841d1b94d5b",
-      "backgroundTriangles": 21468,
+      "backgroundSha256": "c9c3fe2e2e043e829b5d8fc953bcf80db071963786ab99479afd3ceb41ed46a4",
+      "backgroundTriangles": 16796,
       "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
@@ -174,14 +94,15 @@
         "TOWER 3 (MARINA BAY SANDS SINGAPORE)"
       ],
       "poiFile": "5_3-6f06961a4e01.b3dm",
-      "poiSha256": "4e9c741f7c3eeb47669a9920edbb103d29ff5d69662084b71e920b668fb7e460",
       "poiTriangles": 796,
+      "poiSha256": "4e9c741f7c3eeb47669a9920edbb103d29ff5d69662084b71e920b668fb7e460",
       "backgroundFile": "optimized-tiles/6/39/5_3.b3dm",
       "backgroundRemovedGmlIds": [
-        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c"
+        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c",
+        "SLA_BLDG2_31dddc10-b1b7-4616-a1e2-76412638844e"
       ],
-      "backgroundSha256": "a03a7e42a842528d74561990d51c9f308cdcf082198a7ab75a469afd22b2de8c",
-      "backgroundTriangles": 21468,
+      "backgroundSha256": "3d1ea0d2cbfbdf12b0f44486c31e8cecc71383cacc429e04e1d8832347a7ab29",
+      "backgroundTriangles": 16796,
       "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
@@ -197,14 +118,15 @@
         "TOWER 3 (MARINA BAY SANDS SINGAPORE)"
       ],
       "poiFile": "5_4-4da5867b1226.b3dm",
-      "poiSha256": "ce337b1a113e4e925f76a20ed92aa23cbe513e94dc31c9cdba5972e6e4668804",
       "poiTriangles": 796,
+      "poiSha256": "ce337b1a113e4e925f76a20ed92aa23cbe513e94dc31c9cdba5972e6e4668804",
       "backgroundFile": "optimized-tiles/6/39/5_4.b3dm",
       "backgroundRemovedGmlIds": [
-        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c"
+        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c",
+        "SLA_BLDG2_31dddc10-b1b7-4616-a1e2-76412638844e"
       ],
-      "backgroundSha256": "d4af5e503589e17dbe4b7d11006efbbf198ce812f9081f0958ecb3f2b648d39b",
-      "backgroundTriangles": 21468,
+      "backgroundSha256": "82577be15674b12f7030ce8a4fe8f3af9c7a9d06e2e6dc01cb07ae02103c41c9",
+      "backgroundTriangles": 16796,
       "backgroundPolicyId": "dcd5d769566da97b"
     },
     {
@@ -220,14 +142,15 @@
         "TOWER 3 (MARINA BAY SANDS SINGAPORE)"
       ],
       "poiFile": "5_5-5119f8fb4fdb.b3dm",
-      "poiSha256": "3c2993798159f047b372a06a32a54eb7cfcc81575f2231c8d0ce86fe26ce0f29",
       "poiTriangles": 796,
+      "poiSha256": "3c2993798159f047b372a06a32a54eb7cfcc81575f2231c8d0ce86fe26ce0f29",
       "backgroundFile": "optimized-tiles/6/39/5_5.b3dm",
       "backgroundRemovedGmlIds": [
-        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c"
+        "SLA_BLDG2_e9e5a4f5-3776-479b-bf51-34a87711ba7c",
+        "SLA_BLDG2_31dddc10-b1b7-4616-a1e2-76412638844e"
       ],
-      "backgroundSha256": "7ab6b099b66c5d4d4e6d58a6ed251170a76191c446dc7ea5790b4f082a3e790f",
-      "backgroundTriangles": 21468,
+      "backgroundSha256": "6764cad40560989f61b34b736cb4f1dd7b908419a755038faf1e906d05904025",
+      "backgroundTriangles": 16796,
       "backgroundPolicyId": "dcd5d769566da97b"
     }
   ]

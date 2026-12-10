@@ -1,0 +1,578 @@
+{
+  "schemaVersion": "1.0",
+  "snapshotId": "20261210T023038Z-20261210T000000+0800-20261231T235959+0800",
+  "publishedAt": "2026-12-10T02:32:26.437Z",
+  "coveredWindow": {
+    "start": "2026-12-10",
+    "end": "2026-12-31",
+    "timezone": "Asia/Singapore"
+  },
+  "freshness": "fresh",
+  "staleAfter": "2026-12-17T02:32:26.437Z",
+  "sourceHealth": {
+    "Catch.sg": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-12-10T01:06:22.970Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 4,
+        "sourceRecordsReceived": 362,
+        "invalidSourceRecords": 0,
+        "processedSourceRecords": 362,
+        "occurrencesEmitted": 34254,
+        "eligiblePreDedup": 14662,
+        "excludedOccurrences": 19591,
+        "scheduleReasonCounts": {
+          "schedule_reason_unclassified": 34254
+        },
+        "listingAppearances": 362,
+        "uniqueSourcePointers": 362,
+        "listingDuplicatesCollapsed": 0,
+        "fieldCompleteness": {
+          "title": {
+            "present": 362,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 354,
+            "not_published_by_source": 8,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 355,
+            "not_published_by_source": 7,
+            "extraction_failed": 0
+          },
+          "address": {
+            "present": 0,
+            "not_published_by_source": 362,
+            "extraction_failed": 0
+          },
+          "description": {
+            "present": 355,
+            "not_published_by_source": 7,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 0,
+            "not_published_by_source": 362,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 0,
+            "not_published_by_source": 362,
+            "extraction_failed": 0
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 362,
+            "extraction_failed": 0
+          },
+          "availability": {
+            "present": 0,
+            "not_published_by_source": 362,
+            "extraction_failed": 0
+          },
+          "url": {
+            "present": 362,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "dateReviewOccurrences": 1,
+        "duplicateCollapsed": 479,
+        "acceptedPrimary": 14183
+      }
+    },
+    "SISTIC": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-12-10T01:07:57.532Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 10,
+        "sourceRecordsReceived": 289,
+        "invalidSourceRecords": 1,
+        "processedSourceRecords": 288,
+        "occurrencesEmitted": 613,
+        "eligiblePreDedup": 499,
+        "excludedOccurrences": 112,
+        "scheduleReasonCounts": {
+          "enumerated_dates_parsed": 30,
+          "sistic_event_date_notes_parsed": 376,
+          "structured_performance_exact": 207
+        },
+        "listingAppearances": 289,
+        "uniqueSourcePointers": 288,
+        "listingDuplicatesCollapsed": 1,
+        "fieldCompleteness": {
+          "title": {
+            "present": 288,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 288,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 287,
+            "not_published_by_source": 1,
+            "extraction_failed": 0
+          },
+          "address": {
+            "present": 0,
+            "not_published_by_source": 288,
+            "extraction_failed": 0
+          },
+          "description": {
+            "present": 286,
+            "not_published_by_source": 2,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 0,
+            "not_published_by_source": 288,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 189,
+            "not_published_by_source": 99,
+            "extraction_failed": 0
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 288,
+            "extraction_failed": 0
+          },
+          "availability": {
+            "present": 0,
+            "not_published_by_source": 288,
+            "extraction_failed": 0
+          },
+          "url": {
+            "present": 288,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "dateReviewOccurrences": 2,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 499
+      }
+    },
+    "Fever Singapore": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-12-10T01:10:47.049Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 1,
+        "sourceRecordsReceived": 130,
+        "invalidSourceRecords": 0,
+        "processedSourceRecords": 130,
+        "occurrencesEmitted": 130,
+        "eligiblePreDedup": 88,
+        "excludedOccurrences": 38,
+        "scheduleReasonCounts": {
+          "schedule_reason_unclassified": 130
+        },
+        "fieldCompleteness": {
+          "title": {
+            "present": 130,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 130,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 117,
+            "not_published_by_source": 13,
+            "extraction_failed": 0
+          },
+          "address": {
+            "present": 76,
+            "not_published_by_source": 54,
+            "extraction_failed": 0
+          },
+          "description": {
+            "present": 76,
+            "not_published_by_source": 54,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 0,
+            "not_published_by_source": 130,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 128,
+            "not_published_by_source": 2,
+            "extraction_failed": 0
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 130,
+            "extraction_failed": 0
+          },
+          "availability": {
+            "present": 90,
+            "not_published_by_source": 40,
+            "extraction_failed": 0
+          },
+          "url": {
+            "present": 130,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "listingAppearances": 196,
+        "uniqueSourcePointers": 130,
+        "listingDuplicatesCollapsed": 66,
+        "dateReviewOccurrences": 4,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 88
+      }
+    },
+    "Visit Singapore All Happenings": {
+      "status": "success",
+      "role": "authoritative",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-12-10T01:12:25.239Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 1,
+        "sourceRecordsReceived": 35,
+        "invalidSourceRecords": 0,
+        "processedSourceRecords": 35,
+        "occurrencesEmitted": 35,
+        "eligiblePreDedup": 19,
+        "excludedOccurrences": 15,
+        "scheduleReasonCounts": {
+          "schedule_reason_unclassified": 35
+        },
+        "fieldCompleteness": {
+          "title": {
+            "present": 35,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "schedule": {
+            "present": 35,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "venue": {
+            "present": 5,
+            "not_published_by_source": 26,
+            "extraction_failed": 4
+          },
+          "address": {
+            "present": 0,
+            "not_published_by_source": 31,
+            "extraction_failed": 4
+          },
+          "description": {
+            "present": 35,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "category": {
+            "present": 35,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          },
+          "price": {
+            "present": 0,
+            "not_published_by_source": 31,
+            "extraction_failed": 4
+          },
+          "organizer": {
+            "present": 0,
+            "not_published_by_source": 31,
+            "extraction_failed": 4
+          },
+          "availability": {
+            "present": 0,
+            "not_published_by_source": 31,
+            "extraction_failed": 4
+          },
+          "url": {
+            "present": 35,
+            "not_published_by_source": 0,
+            "extraction_failed": 0
+          }
+        },
+        "listingAppearances": 35,
+        "uniqueSourcePointers": 35,
+        "listingDuplicatesCollapsed": 0,
+        "dateReviewOccurrences": 1,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 19
+      }
+    },
+    "Singapore Film Society": {
+      "status": "disabled",
+      "role": "authoritative",
+      "mode": "disabled",
+      "lastSuccessfulAt": null,
+      "reasonCode": "operator_disabled",
+      "counts": {}
+    },
+    "Time Out Singapore": {
+      "status": "disabled",
+      "role": "authoritative",
+      "mode": "disabled",
+      "lastSuccessfulAt": null,
+      "reasonCode": "operator_disabled",
+      "counts": {}
+    },
+    "Kakiout": {
+      "status": "success",
+      "role": "discovery",
+      "mode": "required",
+      "lastSuccessfulAt": "2026-12-10T02:30:44.597Z",
+      "reasonCode": null,
+      "counts": {
+        "pages": 3,
+        "sourceRecordsReceived": 241,
+        "discoveryRecordsReceived": 241,
+        "invalidSourceRecords": 86,
+        "processedSourceRecords": 155,
+        "occurrencesEmitted": 155,
+        "excludedOccurrences": 32,
+        "eligiblePreDedup": 123,
+        "confirmationOutcomeCounts": {
+          "editorial_sufficient": 118,
+          "possible_catalogue_overlap": 30,
+          "authority_confirmed": 5,
+          "missing_venue": 2
+        },
+        "authorityCaptures": 5,
+        "dateReviewOccurrences": 0,
+        "duplicateCollapsed": 0,
+        "acceptedPrimary": 123
+      }
+    }
+  },
+  "landmarksRef": "landmarks.json",
+  "poisRef": "pois.json",
+  "tilesetRef": "tileset.json",
+  "backgroundTilesetRef": "background-tileset.json",
+  "geometryAssetsRef": "geometry-assets.json",
+  "activitiesRef": "activities.json",
+  "internalEventsRef": "internal-events.json",
+  "eventPipelineProvenance": {
+    "normalizationArtifacts": [
+      "normalized/events.json",
+      "normalized/activities.json",
+      "normalized/activity-grouping-reviews.json",
+      "normalized/activity-grouping-decisions.json",
+      "normalized/parent-activity-grouping.json",
+      "normalized/date-reviews.json",
+      "normalized/excluded.json",
+      "normalized/invalid.json",
+      "normalized/dedup-decisions.json"
+    ],
+    "deduplicationArtifacts": [
+      "normalized/dedup-candidates.json",
+      "normalized/dedup-final-decisions.json",
+      "normalized/events.json",
+      "normalized/activities.json",
+      "normalized/activity-grouping-reviews.json",
+      "normalized/activity-grouping-decisions.json",
+      "normalized/parent-activity-grouping.json"
+    ],
+    "deduplicationCounts": {
+      "eligiblePreDedup": 123,
+      "crossSourceDuplicateCollapsed": 0,
+      "acceptedPrimary": 123,
+      "blockingReviewOccurrences": 0,
+      "activities": 122,
+      "activitySessions": 123,
+      "activityVenueGroups": 123,
+      "sourceOffers": 123,
+      "activityGroupingReviews": 0,
+      "parentGroupingCandidates": 2,
+      "parentGroupingMerges": 1,
+      "parentGroupingReviews": 0
+    },
+    "supportingDiscoveryRefs": [
+      "raw/kakiout-discovery-v1/confirmations/328.json",
+      "raw/kakiout-discovery-v1/confirmations/109.json",
+      "raw/kakiout-discovery-v1/confirmations/431.json",
+      "raw/kakiout-discovery-v1/confirmations/165.json",
+      "raw/kakiout-discovery-v1/confirmations/93.json",
+      "raw/kakiout-discovery-v1/confirmations/336.json",
+      "raw/kakiout-discovery-v1/confirmations/170.json",
+      "raw/kakiout-discovery-v1/confirmations/92.json",
+      "raw/kakiout-discovery-v1/confirmations/434.json",
+      "raw/kakiout-discovery-v1/confirmations/95.json",
+      "raw/kakiout-discovery-v1/confirmations/168.json",
+      "raw/kakiout-discovery-v1/confirmations/108.json",
+      "raw/kakiout-discovery-v1/confirmations/94.json",
+      "raw/kakiout-discovery-v1/confirmations/329.json",
+      "raw/kakiout-discovery-v1/confirmations/445.json",
+      "raw/kakiout-discovery-v1/confirmations/171.json",
+      "raw/kakiout-discovery-v1/confirmations/173.json",
+      "raw/kakiout-discovery-v1/confirmations/167.json",
+      "raw/kakiout-discovery-v1/confirmations/330.json",
+      "raw/kakiout-discovery-v1/confirmations/181.json",
+      "raw/kakiout-discovery-v1/confirmations/444.json",
+      "raw/kakiout-discovery-v1/confirmations/235.json",
+      "raw/kakiout-discovery-v1/confirmations/190.json",
+      "raw/kakiout-discovery-v1/confirmations/433.json",
+      "raw/kakiout-discovery-v1/confirmations/283.json",
+      "raw/kakiout-discovery-v1/confirmations/287.json",
+      "raw/kakiout-discovery-v1/confirmations/27.json",
+      "raw/kakiout-discovery-v1/confirmations/193.json",
+      "raw/kakiout-discovery-v1/confirmations/314.json",
+      "raw/kakiout-discovery-v1/confirmations/281.json",
+      "raw/kakiout-discovery-v1/confirmations/319.json",
+      "raw/kakiout-discovery-v1/confirmations/179.json",
+      "raw/kakiout-discovery-v1/confirmations/96.json",
+      "raw/kakiout-discovery-v1/confirmations/164.json",
+      "raw/kakiout-discovery-v1/confirmations/194.json",
+      "raw/kakiout-discovery-v1/confirmations/24.json",
+      "raw/kakiout-discovery-v1/confirmations/110.json",
+      "raw/kakiout-discovery-v1/confirmations/212.json",
+      "raw/kakiout-discovery-v1/confirmations/324.json",
+      "raw/kakiout-discovery-v1/confirmations/428.json",
+      "raw/kakiout-discovery-v1/confirmations/430.json",
+      "raw/kakiout-discovery-v1/confirmations/285.json",
+      "raw/kakiout-discovery-v1/confirmations/214.json",
+      "raw/kakiout-discovery-v1/confirmations/2138.json",
+      "raw/kakiout-discovery-v1/confirmations/201.json",
+      "raw/kakiout-discovery-v1/confirmations/306.json",
+      "raw/kakiout-discovery-v1/confirmations/97.json",
+      "raw/kakiout-discovery-v1/confirmations/323.json",
+      "raw/kakiout-discovery-v1/confirmations/187.json",
+      "raw/kakiout-discovery-v1/confirmations/11.json",
+      "raw/kakiout-discovery-v1/confirmations/205.json",
+      "raw/kakiout-discovery-v1/confirmations/1752.json",
+      "raw/kakiout-discovery-v1/confirmations/8.json",
+      "raw/kakiout-discovery-v1/confirmations/18.json",
+      "raw/kakiout-discovery-v1/confirmations/23.json",
+      "raw/kakiout-discovery-v1/confirmations/206.json",
+      "raw/kakiout-discovery-v1/confirmations/417.json",
+      "raw/kakiout-discovery-v1/confirmations/1764.json",
+      "raw/kakiout-discovery-v1/confirmations/1406.json",
+      "raw/kakiout-discovery-v1/confirmations/1424.json",
+      "raw/kakiout-discovery-v1/confirmations/1753.json",
+      "raw/kakiout-discovery-v1/confirmations/2489.json",
+      "raw/kakiout-discovery-v1/confirmations/1754.json",
+      "raw/kakiout-discovery-v1/confirmations/25.json",
+      "raw/kakiout-discovery-v1/confirmations/2239.json",
+      "raw/kakiout-discovery-v1/confirmations/2400.json",
+      "raw/kakiout-discovery-v1/confirmations/424.json",
+      "raw/kakiout-discovery-v1/confirmations/204.json",
+      "raw/kakiout-discovery-v1/confirmations/2198.json",
+      "raw/kakiout-discovery-v1/confirmations/1422.json",
+      "raw/kakiout-discovery-v1/confirmations/228.json",
+      "raw/kakiout-discovery-v1/confirmations/1071.json",
+      "raw/kakiout-discovery-v1/confirmations/416.json",
+      "raw/kakiout-discovery-v1/confirmations/199.json",
+      "raw/kakiout-discovery-v1/confirmations/286.json",
+      "raw/kakiout-discovery-v1/confirmations/2490.json",
+      "raw/kakiout-discovery-v1/confirmations/1428.json",
+      "raw/kakiout-discovery-v1/confirmations/2450.json",
+      "raw/kakiout-discovery-v1/confirmations/2333.json",
+      "raw/kakiout-discovery-v1/confirmations/197.json",
+      "raw/kakiout-discovery-v1/confirmations/4.json",
+      "raw/kakiout-discovery-v1/confirmations/419.json",
+      "raw/kakiout-discovery-v1/confirmations/280.json",
+      "raw/kakiout-discovery-v1/confirmations/1400.json",
+      "raw/kakiout-discovery-v1/confirmations/2478.json",
+      "raw/kakiout-discovery-v1/confirmations/1397.json",
+      "raw/kakiout-discovery-v1/confirmations/2535.json",
+      "raw/kakiout-discovery-v1/confirmations/2308.json",
+      "raw/kakiout-discovery-v1/confirmations/2091.json",
+      "raw/kakiout-discovery-v1/confirmations/19.json",
+      "raw/kakiout-discovery-v1/confirmations/307.json",
+      "raw/kakiout-discovery-v1/confirmations/320.json",
+      "raw/kakiout-discovery-v1/confirmations/1898.json",
+      "raw/kakiout-discovery-v1/confirmations/1401.json",
+      "raw/kakiout-discovery-v1/confirmations/2485.json",
+      "raw/kakiout-discovery-v1/confirmations/2361.json",
+      "raw/kakiout-discovery-v1/confirmations/464.json",
+      "raw/kakiout-discovery-v1/confirmations/1970.json",
+      "raw/kakiout-discovery-v1/confirmations/159.json",
+      "raw/kakiout-discovery-v1/confirmations/465.json",
+      "raw/kakiout-discovery-v1/confirmations/311.json",
+      "raw/kakiout-discovery-v1/confirmations/466.json",
+      "raw/kakiout-discovery-v1/confirmations/2449.json",
+      "raw/kakiout-discovery-v1/confirmations/1.json",
+      "raw/kakiout-discovery-v1/confirmations/26.json",
+      "raw/kakiout-discovery-v1/confirmations/468.json",
+      "raw/kakiout-discovery-v1/confirmations/200.json",
+      "raw/kakiout-discovery-v1/confirmations/467.json",
+      "raw/kakiout-discovery-v1/confirmations/2460.json",
+      "raw/kakiout-discovery-v1/confirmations/1395.json",
+      "raw/kakiout-discovery-v1/confirmations/469.json",
+      "raw/kakiout-discovery-v1/confirmations/292.json",
+      "raw/kakiout-discovery-v1/confirmations/1765.json",
+      "raw/kakiout-discovery-v1/confirmations/166.json",
+      "raw/kakiout-discovery-v1/confirmations/315.json",
+      "raw/kakiout-discovery-v1/confirmations/1423.json",
+      "raw/kakiout-discovery-v1/confirmations/1427.json",
+      "raw/kakiout-discovery-v1/confirmations/2567.json",
+      "raw/kakiout-discovery-v1/confirmations/14.json",
+      "raw/kakiout-discovery-v1/confirmations/2359.json",
+      "raw/kakiout-discovery-v1/confirmations/1073.json",
+      "raw/kakiout-discovery-v1/confirmations/33.json",
+      "raw/kakiout-discovery-v1/confirmations/121.json",
+      "raw/kakiout-discovery-v1/confirmations/1426.json",
+      "raw/kakiout-discovery-v1/confirmations/1897.json",
+      "raw/kakiout-discovery-v1/confirmations/289.json",
+      "raw/kakiout-discovery-v1/confirmations/1431.json",
+      "raw/kakiout-discovery-v1/confirmations/2429.json",
+      "raw/kakiout-discovery-v1/confirmations/2352.json",
+      "raw/kakiout-discovery-v1/confirmations/223.json",
+      "raw/kakiout-discovery-v1/confirmations/2458.json",
+      "raw/kakiout-discovery-v1/confirmations/1074.json",
+      "raw/kakiout-discovery-v1/confirmations/1899.json",
+      "raw/kakiout-discovery-v1/confirmations/2461.json",
+      "raw/kakiout-discovery-v1/confirmations/2045.json",
+      "raw/kakiout-discovery-v1/confirmations/429.json",
+      "raw/kakiout-discovery-v1/confirmations/2533.json",
+      "raw/kakiout-discovery-v1/confirmations/2184.json",
+      "raw/kakiout-discovery-v1/confirmations/1679.json",
+      "raw/kakiout-discovery-v1/confirmations/1072.json",
+      "raw/kakiout-discovery-v1/confirmations/313.json",
+      "raw/kakiout-discovery-v1/confirmations/1402.json",
+      "raw/kakiout-discovery-v1/confirmations/1739.json",
+      "raw/kakiout-discovery-v1/confirmations/196.json",
+      "raw/kakiout-discovery-v1/confirmations/2160.json",
+      "raw/kakiout-discovery-v1/confirmations/2459.json",
+      "raw/kakiout-discovery-v1/confirmations/425.json",
+      "raw/kakiout-discovery-v1/confirmations/2475.json",
+      "raw/kakiout-discovery-v1/confirmations/1972.json",
+      "raw/kakiout-discovery-v1/confirmations/426.json",
+      "raw/kakiout-discovery-v1/confirmations/2383.json",
+      "raw/kakiout-discovery-v1/confirmations/213.json",
+      "raw/kakiout-discovery-v1/confirmations/2534.json",
+      "raw/kakiout-discovery-v1/confirmations/105.json",
+      "raw/kakiout-discovery-v1/confirmations/2382.json"
+    ]
+  },
+  "previousSnapshotId": "20261210T022738Z-20261210T000000+0800-20261231T235959+0800",
+  "artifactHashes": {
+    "background-tileset.json": "b16d22b405569df71420f802406aa5ae68036b5617fc3aad15df5c1da967e77b",
+    "landmarks.json": "093a538d98d3e4fbffee611368fcdb857ff32cd44c92bd0e79c55bb0af5e3b2d",
+    "pois.json": "b65c4a4e24bee962ef4a8171ad9def4a4ae1b68d35e4ceb980857c655bb7306c",
+    "activities.json": "c6d353ac2b386062f32bcbc42a058b6415bb174c898c300931d78da03375d64a",
+    "internal-events.json": "55dffd92410b66d13f65d38f47ce4f32194913a3134d0347b085e6e5e022ac10",
+    "tileset.json": "5d42f7f02d472f72c93f41261ede16cc523fa43646091da172e27be931f0ce09",
+    "geometry-assets.json": "9fa3359f8ff8c67ba56d89487219126322dba855f4c326603b48bdaf02d6a58f"
+  },
+  "contentHash": "5a68d28f160fd7f7161dad9877d37ee9520a57bbac1dd8725945da7e504d52ae"
+}

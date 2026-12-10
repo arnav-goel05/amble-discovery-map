@@ -32,6 +32,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   openSync,
   readFileSync,
   renameSync,
@@ -43,7 +44,7 @@ import { hostname } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { normalizeRun, normalizeText } from "./event-normalizer.mjs";
+import { assessDirectSourceRecord, normalizeRun, normalizeText } from "./event-normalizer.mjs";
 import {
   collectSource,
   validateSourcePolicy,
@@ -99,6 +100,7 @@ import {
 import {
   assertProviderAllowed,
   loadProviderPolicy,
+  loadEventAuthorityRegistry,
 } from "./lib/provider-policy.mjs";
 import { restorationTiles } from "./restore-poi-backgrounds.mjs";
 import { stableEventKey } from "./reconcile-event-content.mjs";
@@ -109,8 +111,12 @@ import {
 import {
   parseArgs,
   parseManifest,
+  singaporeCalendarMonth,
   singaporeWindowForDays,
+  singaporeWindowToMonthEnd,
 } from "./lib/event-pipeline/cli-contract.mjs";
+import { collectKakioutLeads } from "./lib/event-sources/kakiout-leads.mjs";
+import { collectKakioutForPublication, kakioutSourceRecord } from "./lib/event-sources/kakiout-integration.mjs";
 import {
   buildEventDashboardPayloadFromRun,
   syncEventDashboard,
@@ -232,6 +238,7 @@ const browserVerificationEnvironment = (runId, overrides = {}) => {
   };
 };
 const TERMINAL_SOURCE = new Set([
+  "retained",
   "success",
   "blocked",
   "failed",
@@ -913,10 +920,12 @@ function readPipelineConfig() {
     }),
   };
   if (
-    !Number.isInteger(config.windowDaysAfterStart) ||
-    config.windowDaysAfterStart < 0
+    config.windowMode !== "calendar-month" &&
+    (config.windowMode !== undefined ||
+      !Number.isInteger(config.windowDaysAfterStart) ||
+      config.windowDaysAfterStart < 0)
   )
-    fail("Invalid windowDaysAfterStart");
+    fail("Invalid event pipeline window configuration");
   const requestPolicy = config.requestPolicy ?? {};
   if (
     !Number.isInteger(requestPolicy.timeoutMs) ||
@@ -1006,11 +1015,67 @@ function readPipelineConfig() {
   return config;
 }
 
-function singaporeWindow(
-  dateText,
-  daysAfterStart = readPipelineConfig().windowDaysAfterStart,
-) {
-  return singaporeWindowForDays(dateText, daysAfterStart);
+function singaporeWindow(dateText, config = readPipelineConfig()) {
+  return config.windowMode === "calendar-month"
+    ? singaporeWindowToMonthEnd(dateText)
+    : singaporeWindowForDays(dateText, config.windowDaysAfterStart);
+}
+
+async function collectLeadsCommand(options) {
+  const compareDirect = options["assess-as-direct"] === true;
+  if (options.source !== "kakiout" ||
+      Object.keys(options).some((key) => !["source", "month", "assess-as-direct"].includes(key)) ||
+      (options["assess-as-direct"] !== undefined && !compareDirect))
+    fail("Usage: npm run event-pipeline -- collect-leads --source kakiout [--month YYYY-MM] [--assess-as-direct]");
+  if (process.env.CI_EXTERNAL_SERVICES === "forbidden")
+    fail("Live Kakiout discovery is disabled in ordinary CI");
+  const window = singaporeCalendarMonth(options.month);
+  const config = readPipelineConfig();
+  const source = config.discoverySources?.kakiout;
+  if (!source || source.providerId !== "kakiout" ||
+      source.endpoint !== "https://kakiout.com/api/v1/events")
+    fail("Missing or invalid Kakiout discovery source configuration");
+  assertProviderAllowed(loadProviderPolicy(join(ROOT, "data/provider-policy.json")), source.providerId, {
+    url: source.endpoint,
+  });
+  const month = window.start.slice(0, 7);
+  acquireLock(`kakiout-${month}`);
+  try {
+    const descriptions = new Map();
+    const result = await collectKakioutLeads({
+      source, window, requestPolicy: config.requestPolicy,
+      onPage: compareDirect ? ({ response }) => {
+        for (const event of response.data) descriptions.set(event.id, event.summary?.en);
+      } : undefined,
+    });
+    const asOf = compareDirect ? singaporeWindow(undefined, config).start : null;
+    const directAssessment = compareDirect ? {
+      asOf,
+      records: result.leads.map((lead) => {
+        const record = kakioutSourceRecord(lead, descriptions.get(lead.sourceEventId));
+        const assessment = assessDirectSourceRecord("Kakiout", record, asOf);
+        return { sourceEventId: lead.sourceEventId, title: lead.title, ...assessment };
+      }),
+    } : null;
+    const discoveryRoot = join(OUTPUT_ROOT, "discovery");
+    mkdirSync(discoveryRoot, { recursive: true });
+    const reportPath = join(mkdtempSync(join(discoveryRoot, `kakiout-${month}-`)), "leads.json");
+    writeJson(reportPath, {
+      schemaVersion: "1.0",
+      collectedAt: new Date().toISOString(),
+      ...result,
+      ...(directAssessment ? { directAssessment } : {}),
+    });
+    process.stdout.write(`${JSON.stringify({
+      complete: true,
+      source: result.source,
+      window,
+      counts: result.counts,
+      reportPath,
+    }, null, 2)}\n`);
+  } finally {
+    releaseLock();
+  }
 }
 
 function compactWindow(value) {
@@ -1397,7 +1462,17 @@ function start(options) {
     frontendRoot(),
     catalogueRecovery,
   );
-  const window = singaporeWindow(options.date, config.windowDaysAfterStart);
+  const kakioutOnly = options.source === "kakiout";
+  if (options.source !== undefined && !kakioutOnly)
+    fail("--source currently supports only kakiout");
+  if (kakioutOnly && (!initialApproved.snapshot || catalogueRecovery))
+    fail("Scoped Kakiout integration requires an intact active snapshot");
+  if (kakioutOnly && !manifest.sources.some(({ name, enabled }) => name === "Kakiout" && enabled))
+    fail("Scoped Kakiout integration requires the enabled Kakiout adapter");
+  const window = singaporeWindow(options.date, config);
+  const collectionWindow = config.windowMode === "calendar-month"
+    ? singaporeCalendarMonth(window.start.slice(0, 7))
+    : window;
   const timestamp = new Date()
     .toISOString()
     .replace(/[-:]/g, "")
@@ -1431,6 +1506,8 @@ function start(options) {
       status: "pending",
       timezone: manifest.timezone,
       window,
+      collectionWindow,
+      ...(kakioutOnly ? { retainedSourceHealth: initialApproved.snapshot.sourceHealth } : {}),
       manifestSnapshot: {
         path: "manifest.snapshot.md",
         sha256: manifestSha256,
@@ -1462,7 +1539,8 @@ function start(options) {
             collectionOrder: source.collectionOrder,
             precedence: source.precedence,
             status:
-              source.operatingMode === "disabled" ? "disabled" : "pending",
+              source.operatingMode === "disabled" ? "disabled" :
+                kakioutOnly && source.name !== "Kakiout" ? "retained" : "pending",
             counts: null,
             artifactRefs: [],
             error:
@@ -2351,6 +2429,18 @@ function validateSourceEvidence(runDir, state, result) {
       if (envelope.records?.[index]?.recordType !== "discovery")
         fail(`Discovery record pointer does not resolve: ${recordRef}`);
     }
+    if (result.completion.providerReportedTotal !== null) {
+      const total = result.completion.providerTotalEvidence;
+      if (!total || !declared.has(total.artifactRef) ||
+          jsonPointer(readJson(artifactPath(runDir, total.artifactRef)), total.jsonPointer) !==
+            result.completion.providerReportedTotal)
+        fail("Discovery total does not match its provider evidence");
+      for (const recordRef of result.invalidSourceRecordRefs) {
+        const base = baseArtifactRef(recordRef);
+        if (!declared.has(base)) fail(`Discovery listing evidence does not exist: ${base}`);
+        jsonPointer(readJson(artifactPath(runDir, base)), pointerFromArtifactRef(recordRef));
+      }
+    }
     return;
   }
   const totalEvidence = result.completion.providerTotalEvidence;
@@ -2678,41 +2768,37 @@ async function collectSourceCommand(options) {
   const source = config.sources.find(
     (item) => item.enabled && item.name === options.source,
   );
-  if (!source)
+  if (!source || state.sources[options.source].status === "retained")
     fail(`No enabled executable adapter for source: ${options.source}`);
   const resultPath = join(runDir, `${source.adapterId}.result.json`);
-  const corroborationRecords = Object.entries(state.sources).flatMap(
-    ([sourceName, collected]) => {
-      if (sourceName === options.source || collected.status !== "success")
-        return [];
-      return (collected.processedSourceRecordRefs ?? []).flatMap(
-        (recordRef) => {
-          try {
-            const envelope = readJson(
-              artifactPath(runDir, baseArtifactRef(recordRef)),
-            );
-            const index = Number(recordRef.match(/#\/records\/(\d+)$/)?.[1]);
-            const record = envelope.records?.[index];
-            return record
-              ? [
-                  {
-                    ...record,
-                    sourceRecordId:
-                      record.sourceRecordId ??
-                      record.sourceId ??
-                      record.discoveryRecordId,
-                    sourceRole: collected.sourceRole,
-                  },
-                ]
-              : [];
-          } catch {
-            return [];
-          }
-        },
-      );
-    },
-  );
-  const result = await collectSource({
+  const corroborationRecords = [];
+  if (source.sourceRole === "discovery") {
+    const envelopes = new Map();
+    for (const [sourceName, collected] of Object.entries(state.sources)) {
+      if (
+        sourceName === options.source ||
+        !["success", "blocked"].includes(collected.status)
+      )
+        continue;
+      for (const recordRef of collected.processedSourceRecordRefs ?? []) {
+        const base = baseArtifactRef(recordRef);
+        if (!envelopes.has(base))
+          envelopes.set(base, readJson(artifactPath(runDir, base)));
+        const index = Number(recordRef.match(/#\/records\/(\d+)$/)?.[1]);
+        const record = envelopes.get(base).records?.[index];
+        if (!record) fail(`Missing corroboration record: ${recordRef}`);
+        corroborationRecords.push({
+          ...record,
+          sourceRecordId:
+            record.sourceRecordId ??
+            record.sourceId ??
+            record.discoveryRecordId,
+          sourceRole: collected.sourceRole,
+        });
+      }
+    }
+  }
+  const input = {
     runDir,
     run: readJson(join(runDir, "run.json")),
     source,
@@ -2723,7 +2809,11 @@ async function collectSourceCommand(options) {
       pipelineTrace(runDir, {
         stage: record.stage ?? "retrieval",
         action: record.action ?? "retrieval",
-        outcome: record.action?.includes("complete") ? "success" : "started",
+        outcome: record.action?.includes("failed")
+          ? "failed"
+          : record.action?.includes("complete")
+            ? "success"
+            : "started",
         sourceName: options.source,
         entityType: "request",
         entityId:
@@ -2744,7 +2834,28 @@ async function collectSourceCommand(options) {
         listingSurface: record.listingSurface ?? null,
         evidenceRef: record.evidenceRef ?? null,
       }),
-  });
+  };
+  let result;
+  if (source.adapterId === "kakiout-discovery-v1") {
+    try {
+      if (process.env.CI_EXTERNAL_SERVICES === "forbidden")
+        fail("Live Kakiout discovery is disabled in ordinary CI");
+      const active = loadCurrentApprovedData(frontendRoot());
+      const currentEvents = Array.isArray(active.events)
+        ? active.events
+        : [...active.events.mapped, ...active.events.offMap];
+      result = await collectKakioutForPublication({
+        ...input,
+        definition: config.discoverySources.kakiout,
+        registry: loadEventAuthorityRegistry(join(ROOT, "data/event-authority-registry.json")),
+        knownEvents: [...corroborationRecords, ...currentEvents],
+      });
+    } catch (error) {
+      result = { status: "failed", error: error.message, sourceRole: "discovery" };
+    }
+  } else {
+    result = await collectSource(input);
+  }
   writeJson(resultPath, result);
   recordSource({
     run: options.run,
@@ -2762,7 +2873,7 @@ async function collectSourceCommand(options) {
     adapterVersion: source.version,
     entityType: "source",
     entityId: options.source,
-    counts: state.deduplication.counts,
+    counts: result.counts,
     reasonCode: result.blockerReasonCode ?? null,
     httpStatus: result.httpStatus ?? null,
     blocker: result.error ?? null,
@@ -5663,6 +5774,7 @@ async function stageFrontend(options) {
       "tests/event-ui.spec.mjs",
     ],
     browserVerificationEnvironment(options.run, {
+      EVENT_PIPELINE_RUN_DIR: runDir,
       PLAYWRIGHT_WORKERS: process.env.PLAYWRIGHT_WORKERS ?? "2",
     }),
     assetGateInputs,
@@ -6097,7 +6209,7 @@ function status(options) {
 
 function usage() {
   process.stdout.write(
-    `Usage:\n  npm run event-pipeline -- cleanup-interrupted-lock --run <run-id> --owner-pid <pid> --started-at <ISO-timestamp>\n  npm run event-pipeline -- run [--date YYYY-MM-DD]\n  npm run event-pipeline -- start [--date YYYY-MM-DD] [--rebuild-missing-catalogue]\n  npm run event-pipeline -- resume --run <run-id>\n  npm run event-pipeline -- advance --run <run-id>\n  npm run event-pipeline -- status --run <run-id>\n  npm run event-pipeline -- collect-source --run <run-id> --source <name>\n  npm run event-pipeline -- record-source --run <run-id> --source <name> --result <json>\n  npm run event-pipeline -- recover-missing-venues --run <run-id> [--force]\n  npm run event-pipeline -- normalize --run <run-id>\n  npm run event-pipeline -- record-normalization --run <run-id> --result <json>\n  npm run event-pipeline -- prepare-venues --run <run-id>\n  npm run event-pipeline -- resolve-local --run <run-id>\n  npm run event-pipeline -- finalize-dedup --run <run-id>\n  npm run event-pipeline -- reprocess-unresolved --run <run-id>\n  npm run event-pipeline -- record-venue-recovery --run <run-id> --venue <id> --evidence <json>\n  npm run event-pipeline -- reuse-resolution-cache --run <run-id>\n  npm run event-pipeline -- plan-frontend --run <run-id>\n  npm run event-pipeline -- stage-frontend --run <run-id>\n  npm run event-pipeline -- record-stage --run <run-id> --venue <id> --stage <stage> --result <json>\n  npm run event-pipeline -- verify --run <run-id>\n  npm run event-pipeline -- finalize --run <run-id>\n`,
+    `Usage:\n  npm run event-pipeline -- cleanup-interrupted-lock --run <run-id> --owner-pid <pid> --started-at <ISO-timestamp>\n  npm run event-pipeline -- run [--date YYYY-MM-DD]\n  npm run event-pipeline -- start [--date YYYY-MM-DD] [--rebuild-missing-catalogue | --source kakiout]\n  npm run event-pipeline -- resume --run <run-id>\n  npm run event-pipeline -- advance --run <run-id>\n  npm run event-pipeline -- status --run <run-id>\n  npm run event-pipeline -- collect-leads --source kakiout [--month YYYY-MM] [--assess-as-direct]\n  npm run event-pipeline -- collect-source --run <run-id> --source <name>\n  npm run event-pipeline -- record-source --run <run-id> --source <name> --result <json>\n  npm run event-pipeline -- recover-missing-venues --run <run-id> [--force]\n  npm run event-pipeline -- normalize --run <run-id>\n  npm run event-pipeline -- record-normalization --run <run-id> --result <json>\n  npm run event-pipeline -- prepare-venues --run <run-id>\n  npm run event-pipeline -- resolve-local --run <run-id>\n  npm run event-pipeline -- finalize-dedup --run <run-id>\n  npm run event-pipeline -- reprocess-unresolved --run <run-id>\n  npm run event-pipeline -- record-venue-recovery --run <run-id> --venue <id> --evidence <json>\n  npm run event-pipeline -- reuse-resolution-cache --run <run-id>\n  npm run event-pipeline -- plan-frontend --run <run-id>\n  npm run event-pipeline -- stage-frontend --run <run-id>\n  npm run event-pipeline -- record-stage --run <run-id> --venue <id> --stage <stage> --result <json>\n  npm run event-pipeline -- verify --run <run-id>\n  npm run event-pipeline -- finalize --run <run-id>\n`,
   );
 }
 
@@ -6150,6 +6262,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       resume,
       advance,
       status,
+      "collect-leads": collectLeadsCommand,
       "collect-source": collectSourceCommand,
       "record-source": recordSource,
       "recover-missing-venues": recoverMissingVenuesCommand,
@@ -6173,6 +6286,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       command === "cleanup-interrupted-lock" ||
       command === "start" ||
       command === "status" ||
+      command === "collect-leads" ||
       command === "advance"
     )
       await commands[command](options);

@@ -12,9 +12,9 @@
 
 `data/event-pipeline-config.json` is the executable source of truth for timezone, window length, enabled sources, endpoints, pagination, and response pointers. `pull_data.md` is the human-readable source schedule and last-success ledger. Missing executable adapter details block only that source.
 
-Each schema-v2 source declares `evidenceRole` (`direct`, `editorial`, or `unavailable`), `operatingState` (`enabled` or `disabled`), deterministic `collectionOrder`, and precedence only for direct sources. Five direct and one editorial source are enabled. Legacy role/mode aliases are migrated at the runtime boundary only.
+Each schema-v2 source declares `evidenceRole` (`direct`, `editorial`, or `unavailable`), `operatingState` (`enabled` or `disabled`), and deterministic `collectionOrder`. Direct and unavailable definitions have configured precedence. Four direct sources are enabled. Legacy role/mode aliases are migrated at the runtime boundary only.
 
-Use `Asia/Singapore` and `windowDaysAfterStart` for expiry/reconciliation and bounded recurrence materialization, not as an ingestion cutoff. Create run ID `<UTC YYYYMMDDTHHMMSSZ>-<window-start>-<window-end>`.
+Use `Asia/Singapore`. Record the complete selected calendar month as `collectionWindow`. The publication window runs from the selected run date through the last date of that month and controls expiry, reconciliation and bounded recurrence materialization. Direct feeds may supply future listings beyond the end of the month. Create run ID `<UTC YYYYMMDDTHHMMSSZ>-<window-start>-<window-end>`.
 
 Acquire `outputs/event-pipeline/.lock` with exclusive-create semantics before mutation. Store `{ "runId", "startedAt", "owner": { "host": "<hostname>", "pid": 123 } }`; always release it in final cleanup after success or failure. On the same host, test PID liveness with signal `0`; treat the lock as stale only when that check reports no process and `startedAt` is over two hours old. When the host differs or liveness cannot be established, never assume staleness - report and require explicit user-approved removal. Stop with the active run ID for every non-stale lock.
 

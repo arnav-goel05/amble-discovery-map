@@ -8,6 +8,7 @@ export const EVENT_STAGES = Object.freeze([
   "panel",
 ]);
 export const TERMINAL_SOURCE_STATUSES = new Set([
+  "retained",
   "success",
   "blocked",
   "failed",
@@ -47,7 +48,7 @@ export function evaluateCommitEligibility(
     !enabledSources.length ||
     (enabledSources.some(
       ([, source]) =>
-        source.operatingMode !== "pilot" && source.status !== "success",
+        source.operatingMode !== "pilot" && !["success", "retained"].includes(source.status),
     ) &&
       !sourceReconciliationAccounted)
   )

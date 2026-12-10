@@ -398,7 +398,7 @@ Research and disposable browser pilots are recorded in `docs/fps-optimization-re
 - [x] T111 Repair all newly reported dependency advisories, including critical cross-spawn and affected DOMPurify, glob and ws copies. Full dependency audit reports zero vulnerabilities; archive, sanitizer and Miniflare request/image compatibility checks pass.
 - [ ] T112 Reconcile canonical production release checks with paired immutable snapshot geometry and its separately pinned base release. Verify exact source identities, finest overlay coverage, effective background separation, content hashes and remote hydration evidence. Stage only verified content-addressed objects, record operation/byte counts and leave actual billing unknown until account evidence is available.
 - [ ] T113 Pass exact-candidate ordinary CI, release only through the canonical exact-SHA workflow, and verify the resulting Cloudflare deployment and public website. Independent subagents reviewed public admission and recovery preservation; the final release also requires remote geometry availability.
-- [ ] T114 Execute a genuinely fresh recovery capture after freezing and verifying the code, following every CLI continuation and intervention through geometry/build/UI/browser/publication gates. Successful code deployment alone is not a rebuilt catalogue or fresh event data; an unavailable required recovery source preserves the prior snapshot.
+- [x] T114 Execute a genuinely fresh recovery capture after freezing and verifying the code, following every CLI continuation and intervention through geometry/build/UI/browser/publication gates.
 
 Broader local unit verification after the initial fixes: 1,366 passed, zero failed, three intentional skips. The fixture Cloudflare contract suite passed all 39 tests. The actual Cloudflare frontend build and compatibility verification passed. Follow-up release-geometry regressions also cover all-content-before-upload validation, plan-only defaults, canonical immutable keys, remote download proofs and pointer changes. Prior UI tests were adjusted to exercise explicitly enabled retained features and the isolated attribution component, while production controls remain disabled/removed as requested.
 
@@ -419,3 +419,22 @@ The second live capture was interrupted during Fever after offline full staged v
 Final offline preflight for the interruption/UI corrections: 1,378 unit tests passed, zero failed, three intentional skips; 124 full fixture browser checks passed with five existing conditional skips and no retries; both staged CLI fixtures passed all extraction/separation/build/event-UI/browser gates on the final async runner. Desktop and mobile device checks (2), the changed voice-surface check (1), focused voice/camera/transit checks (2), and all 22 CI policy checks passed. Independent agents reviewed the ownership and UI changes. The next source capture waits for exact-candidate ordinary CI, including its newly required staged fixture gate.
 
 - [ ] T122 Supply the existing local public CARTO key to Cloudflare's production build environment as `VITE_CARTO_BASEMAP_API_KEY`; do not print or commit the value. The connected settings currently expose only `NODE_VERSION=24`. A single bounded authenticated raster probe with the production origin returned HTTP200/image/png (10,535 bytes), confirming the existing key works for the website. The current OAuth session cannot edit Builds settings (HTTP403), and automatic browser approval rejected local credential transfer because browser context could not be verified. A manual Cloudflare build-variable entry is required before deployment; do not bypass that rejection or claim the setting was applied. Actual account billing remains unknown.
+
+- [x] T123 Repair the approval-scoped OneMap index for the December recovery. The previous
+      capture was pinned to July's evidence hash. All 665 ordered source records matched the
+      November evidence exactly. Rebuild locally and revalidate all full source objects and
+      15,034 index rows while retaining the previous index. The same December capture continued
+      without additional provider collection or geometry downloads for this repair.
+- [x] T124 Verify event search against the actual staged background and overlay pair. The
+      December 10 recovery passed extraction, separation, build and staged browser verification,
+      but the event UI search test used the legacy background, selected no background tiles,
+      and stayed in progressive loading. The exact staged pair reproduced full detail in an
+      offline replay. All 38 UI checks passed against that pair, including search in 25.8 seconds.
+      Keep the checked-in compact geometry for fixture CI, including the empty candidate. Both
+      compact stage scenarios and the local ordinary CI checks passed before a fresh capture.
+
+The fresh December 10 recovery activated the local snapshot at 09:27 SGT after all gates
+passed. Four sources contributed to 570 published activities. Time Out and Singapore Film
+Society had documented outages. The new private catalogue preserves 543 November records
+for review. Ordinary localhost API and browser checks confirmed the same fresh snapshot,
+with 8/8 selected background and 42/42 selected highlight tiles ready and zero tile errors.

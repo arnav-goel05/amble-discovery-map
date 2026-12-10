@@ -4,11 +4,19 @@ Executable definitions live in `data/event-pipeline-config.json`, and request, p
 
 Use the documented official JSON APIs below. Do not crawl provider pages or rediscover endpoints from frontend bundles. Treat a changed response contract as an adapter failure; never substitute an unofficial site.
 
+## Manual Kakiout discovery
+
+Run `npm run event-pipeline -- collect-leads --source kakiout [--month YYYY-MM]`. The month defaults to the current Singapore month. This command uses the public Kakiout API with Singapore city and inclusive calendar dates, including listings that overlap the month. It verifies pagination and IDs before writing the attributed leads and exclusions to an ignored discovery report. Original references are leads for organiser verification. The command ends at discovery and leaves the active snapshot and source freshness ledger untouched.
+
+[Kakiout API specification](https://kakiout.com/openapi.yaml) · [Kakiout terms](https://kakiout.com/terms)
+
+To integrate Kakiout activities while retaining the other sources, use `npm run event-pipeline -- start --source kakiout` and follow the returned continuation. The run recaptures the current calendar month and checks for catalogue overlaps. Under its enabled editorial policy, listings use the shared event eligibility and date checks and keep their Kakiout attribution. Previously corroborated activities can refresh their approved organiser evidence. Run `collect-leads --source kakiout --assess-as-direct` to preview the eligibility checks without activating a snapshot. All normal placement and publication gates still apply.
+
 ## Shared rules
 
 - Method: adapter-specific
 - Authentication: none
-- Date parameters: do not use the weekly run window as an ingestion cutoff. Collect every active/future record exposed by the bounded source surface; the run window is an expiry/reconciliation boundary.
+- Date parameters: collect every active and future record exposed by the bounded direct source surface. The publication window is an expiry, reconciliation and recurrence boundary.
 - Pagination ceiling: 50 listing pages or the source's explicit final page, whichever comes first
 - Stop at complete configured pagination; never truncate active/future source records merely because they fall after the expiry/reconciliation window
 - Call the official detail API for each unique listing identifier
@@ -47,7 +55,7 @@ Map an explicit source label `Online` to `mode: online`, `Hybrid` to `hybrid`, a
 
 ## Rendered-page and discovery adapters
 
-The configured rendered-page adapters are Fever, Visit Singapore, Singapore Film Society, and Time Out Singapore. Fever, Visit Singapore, and Singapore Film Society are enabled direct sources. Time Out is an enabled trusted editorial source.
+Fever and Visit Singapore are enabled direct sources with rendered-page adapters. The Singapore Film Society and Time Out adapters are disabled for collection. Their adapter definitions remain available for regression tests and historical provenance.
 
 Rendered retrieval uses the shared TinyFish transport with public HTTPS destinations only, bounded pages and response sizes, a maximum batch of 10, retry/backoff (including transient per-URL failures), and a rate below 150 URLs per minute. Checked-in source definitions may select `markdown`, `html`, or `json`, force bounded cache freshness, and scope extraction with reviewed CSS selectors. Store canonical listing/detail captures and parser fixtures in the current run. Reuse a canonical URL capture within that run so discovery-first and direct-first processing produce the same authority evidence. Never log credentials or full response bodies.
 

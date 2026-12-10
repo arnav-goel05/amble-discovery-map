@@ -4,19 +4,20 @@ This file is the human-readable source schedule. Executable adapter and window c
 
 ## Shared filter
 
-- Window: `current_date 00:00` through `current_date + 7 days 23:59:59`, inclusive (eight represented calendar dates)
+- Collection window: the first through the last date of the selected calendar month, inclusive. Expiry and recurring occurrences for the map are evaluated from the run date. Direct adapters can retain authoritative future listings.
 - Timezone: `Asia/Singapore`
 
 ## Sources
 
 | Source                         | Enabled | Adapter                              | Date filter   | Last successful use        |
 | ------------------------------ | ------- | ------------------------------------ | ------------- | -------------------------- |
-| Catch.sg                       | yes     | `catch-official-listing-v1`          | shared window | `2026-12-09T17:13:34.175Z` |
-| SISTIC                         | yes     | `sistic-official-listing-v1`         | shared window | `2026-12-09T17:15:17.722Z` |
-| Fever Singapore                | yes     | `fever-singapore-rendered-v1`        | shared window | `2026-12-09T17:00:17.517Z` |
-| Visit Singapore All Happenings | yes     | `visit-singapore-rendered-v1`        | shared window | `2026-12-09T17:04:01.032Z` |
-| Singapore Film Society         | yes     | `singapore-film-society-rendered-v1` | shared window | `2026-12-09T17:04:31.713Z` |
-| Time Out Singapore             | pilot   | `time-out-singapore-discovery-v1`    | shared window | `2026-07-26T11:57:07.094Z` |
+| Catch.sg                       | yes     | `catch-official-listing-v1`          | shared window | `2026-12-10T01:06:22.973Z` |
+| SISTIC                         | yes     | `sistic-official-listing-v1`         | shared window | `2026-12-10T01:07:57.536Z` |
+| Fever Singapore                | yes     | `fever-singapore-rendered-v1`        | shared window | `2026-12-10T01:10:47.053Z` |
+| Visit Singapore All Happenings | yes     | `visit-singapore-rendered-v1`        | shared window | `2026-12-10T01:12:25.245Z` |
+| Singapore Film Society         | no      | `singapore-film-society-rendered-v1` | shared window | `2026-12-10T00:34:22.714Z` |
+| Time Out Singapore             | no      | `time-out-singapore-discovery-v1`    | shared window | `2026-07-26T11:57:07.094Z` |
+| Kakiout                        | yes     | `kakiout-discovery-v1`              | calendar month | `2026-12-10T02:30:44.599Z` |
 
 Adapter definitions are in `data/event-pipeline-config.json`. Update `Last successful use` only after executable source collection completes every configured page and validation step successfully.
 

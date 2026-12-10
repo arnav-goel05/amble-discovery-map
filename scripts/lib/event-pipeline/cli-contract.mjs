@@ -46,28 +46,53 @@ export function parseManifest(markdown) {
   return { timezone, sources };
 }
 
+const singaporeDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Singapore",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function parseSingaporeDate(current) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(current))
+    throw new Error("--date must use YYYY-MM-DD");
+  const start = new Date(`${current}T00:00:00+08:00`);
+  if (Number.isNaN(start.valueOf()) || singaporeDate.format(start) !== current)
+    throw new Error(`Invalid date: ${current}`);
+  return start;
+}
+
 export function singaporeWindowForDays(
   dateText,
   daysAfterStart,
   { now = new Date() } = {},
 ) {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Singapore",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const current = dateText ?? formatter.format(now);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(current))
-    throw new Error("--date must use YYYY-MM-DD");
-  const start = new Date(`${current}T00:00:00+08:00`);
-  if (Number.isNaN(start.valueOf()))
-    throw new Error(`Invalid date: ${current}`);
+  const current = dateText ?? singaporeDate.format(now);
+  const start = parseSingaporeDate(current);
   const end = new Date(start.valueOf() + daysAfterStart * 86_400_000);
-  const isoDate = (value) => formatter.format(value);
   return {
-    start: `${isoDate(start)}T00:00:00+08:00`,
-    end: `${isoDate(end)}T23:59:59+08:00`,
+    start: `${current}T00:00:00+08:00`,
+    end: `${singaporeDate.format(end)}T23:59:59+08:00`,
     inclusive: true,
   };
+}
+
+export function singaporeWindowToMonthEnd(dateText, { now = new Date() } = {}) {
+  const current = dateText ?? singaporeDate.format(now);
+  parseSingaporeDate(current);
+  const month = current.slice(0, 7);
+  const lastDay = new Date(`${month}-01T00:00:00Z`);
+  lastDay.setUTCMonth(lastDay.getUTCMonth() + 1, 0);
+  return {
+    start: `${current}T00:00:00+08:00`,
+    end: `${singaporeDate.format(lastDay)}T23:59:59+08:00`,
+    inclusive: true,
+  };
+}
+
+export function singaporeCalendarMonth(month, { now = new Date() } = {}) {
+  const selected = month ?? singaporeDate.format(now).slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(selected))
+    throw new Error("--month must use YYYY-MM");
+  return singaporeWindowToMonthEnd(`${selected}-01`);
 }

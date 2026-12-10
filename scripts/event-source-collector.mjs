@@ -76,6 +76,44 @@ const addFieldCompletenessCounts = (target, record) => {
       target[field][assessment.status] += 1;
   }
 };
+
+function occurrenceAccounting(asOf) {
+  let occurrencesEmitted = 0;
+  let eligiblePreDedup = 0;
+  const reasons = {};
+  return {
+    add(fixture) {
+      for (const occurrence of fixture.performances.length
+        ? fixture.performances
+        : [fixture]) {
+        occurrencesEmitted += 1;
+        const reason =
+          occurrence.schedule?.evidenceReasonCode ??
+          fixture.schedule?.evidenceReasonCode ??
+          "schedule_reason_unclassified";
+        reasons[reason] = (reasons[reason] ?? 0) + 1;
+        if (
+          !fixture.reasonCode &&
+          fixture.mode !== "online" &&
+          text(fixture.venue) &&
+          assessActivityInclusion({ ...fixture, ...occurrence }, { asOf })
+            .eligible
+        )
+          eligiblePreDedup += 1;
+      }
+    },
+    counts() {
+      return {
+        occurrencesEmitted,
+        eligiblePreDedup,
+        excludedOccurrences: occurrencesEmitted - eligiblePreDedup,
+        scheduleReasonCounts: Object.fromEntries(
+          Object.entries(reasons).sort(([a], [b]) => a.localeCompare(b)),
+        ),
+      };
+    },
+  };
+}
 const failedExtractionRecord = (detailUrl) =>
   applyEventFieldCompleteness(
     { detailUrl },
@@ -106,20 +144,21 @@ export async function requestWithRetry(
   let lastError = null;
   let response = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
     try {
       let timeout;
       response = await Promise.race([
-        Promise.resolve().then(() => transport(request)),
+        Promise.resolve().then(() =>
+          transport({ ...request, signal: controller.signal }),
+        ),
         new Promise((_, reject) => {
-          timeout = setTimeout(
-            () =>
-              reject(
-                Object.assign(new Error("request timed out"), {
-                  code: "request_timeout",
-                }),
-              ),
-            timeoutMs,
-          );
+          timeout = setTimeout(() => {
+            const error = Object.assign(new Error("request timed out"), {
+              code: "request_timeout",
+            });
+            reject(error);
+            controller.abort(error);
+          }, timeoutMs);
         }),
       ]).finally(() => clearTimeout(timeout));
       if (
@@ -587,6 +626,8 @@ function catchPerformances(detail, window) {
 }
 
 function detailUrlForListing(source, listing) {
+  if (!listing || typeof listing !== "object" || Array.isArray(listing))
+    return { invalid: "missing_detail_url" };
   if (source.adapterId === "sistic-official-listing-v1") {
     const alias = text(listing.alias);
     if (!alias) return { invalid: "missing_detail_url" };
@@ -932,9 +973,10 @@ export function mapCatchDetail(
       first(detail, ["/DisplayEventTime", "/EventTime", "/TimeText"]),
     ),
     venue,
-    address: text(
-      first(detail, ["/Address", "/VenueAddress", "/LocationAddress"]),
-    ),
+    address:
+      text(detail.Address) ??
+      text(detail.VenueAddress) ??
+      text(detail.LocationAddress),
     category:
       text(first(detail, ["/Category", "/EventCategory"])) ??
       text(first(listing, ["/Info/Category"])),
@@ -982,6 +1024,7 @@ async function defaultTransport(request) {
     method: request.method,
     headers: request.headers,
     body: request.body,
+    signal: request.signal,
   });
   const rawText = await response.text();
   let body;
@@ -1722,7 +1765,8 @@ export async function collectRenderedSource({
     ).values(),
   ];
   const queuedListingUrls = new Set(listingQueue.map(canonicalRenderedUrl)),
-    visitedListingUrls = new Set();
+    visitedListingUrls = new Set(),
+    nextListingPages = new Map();
   for (
     let pageIndex = 1;
     pageIndex <= source.listing.paginationCeiling && listingQueue.length;
@@ -1885,6 +1929,31 @@ export async function collectRenderedSource({
         },
       );
       continue;
+    }
+    if (!parsed.complete) {
+      const current = canonicalRenderedUrl(pageUrl);
+      const next = canonicalRenderedUrl(parsed.nextUrl);
+      let successor = next;
+      while (successor && successor !== current)
+        successor = nextListingPages.get(successor);
+      if (successor === current) {
+        recordSurfaceFailure(
+          pageUrl,
+          "pagination_inaccessible",
+          new Error(
+            `${source.name} listing pagination contains a next-page cycle`,
+          ),
+          {
+            appearances,
+            uniquePointers,
+            newUniquePointers,
+            duplicatesCollapsed,
+            evidenceRef: pageRef,
+          },
+        );
+        continue;
+      }
+      nextListingPages.set(current, next);
     }
     let discoveredReferenceInvalid = null;
     for (const discoveredUrl of discoveredListingUrls) {
@@ -2086,6 +2155,7 @@ export async function collectRenderedSource({
     invalidSourceRecordRefs = [...expansionInvalidRecordRefs],
     processedSourceRecordRefs = [],
     invalidReasonCodes = { ...expansionInvalidReasonCodes };
+  const occurrences = occurrenceAccounting(run.window.start);
   const detailFailures = [];
   const captureDetailFailure = ({
     detailUrl,
@@ -2207,6 +2277,7 @@ export async function collectRenderedSource({
     const recordRef = `${fixtureRef}#/records/0`;
     sourceRecordRefs.push(recordRef);
     processedSourceRecordRefs.push(recordRef);
+    occurrences.add(fixture);
     addFieldCompletenessCounts(fieldCompletenessCounts, fixture);
     logger({
       action: "detail_outbound_fallback_applied",
@@ -2284,7 +2355,10 @@ export async function collectRenderedSource({
         invalidReasonCodes[recordRef] = !fixture.sourceId
           ? "missing_stable_identity"
           : "missing_title";
-      } else processedSourceRecordRefs.push(recordRef);
+      } else {
+        processedSourceRecordRefs.push(recordRef);
+        occurrences.add(fixture);
+      }
     });
     logger({
       action: "listing_records_captured",
@@ -2475,41 +2549,11 @@ export async function collectRenderedSource({
         invalidReasonCodes[recordRef] = !fixture.sourceId
           ? "missing_stable_identity"
           : "missing_title";
-      } else processedSourceRecordRefs.push(recordRef);
+      } else {
+        processedSourceRecordRefs.push(recordRef);
+        occurrences.add(fixture);
+      }
     });
-  }
-  let occurrencesEmitted = 0,
-    excludedOccurrences = 0,
-    eligiblePreDedup = 0;
-  const scheduleReasonCounts = {};
-  for (const ref of processedSourceRecordRefs) {
-    const document = JSON.parse(
-      readFileSync(join(runDir, ref.split("#")[0]), "utf8"),
-    );
-    const fixture =
-      document.records[Number(ref.match(/#\/records\/(\d+)$/)?.[1])];
-    for (const occurrence of fixture.performances.length
-      ? fixture.performances
-      : [fixture]) {
-      occurrencesEmitted += 1;
-      const scheduleReason =
-        occurrence.schedule?.evidenceReasonCode ??
-        fixture.schedule?.evidenceReasonCode ??
-        "schedule_reason_unclassified";
-      scheduleReasonCounts[scheduleReason] =
-        (scheduleReasonCounts[scheduleReason] ?? 0) + 1;
-      const policy = assessActivityInclusion(
-        { ...fixture, ...occurrence },
-        { asOf: run.window.start },
-      );
-      const eligible =
-        !fixture.reasonCode &&
-        policy.eligible &&
-        fixture.mode !== "online" &&
-        fixture.venue;
-      if (eligible) eligiblePreDedup += 1;
-      else excludedOccurrences += 1;
-    }
   }
   return attachSurfaceAccounting({
     status: detailFailures.length ? "blocked" : "success",
@@ -2520,14 +2564,7 @@ export async function collectRenderedSource({
       sourceRecordsReceived: sourceRecordRefs.length,
       invalidSourceRecords: invalidSourceRecordRefs.length,
       processedSourceRecords: processedSourceRecordRefs.length,
-      occurrencesEmitted,
-      excludedOccurrences,
-      eligiblePreDedup,
-      scheduleReasonCounts: Object.fromEntries(
-        Object.entries(scheduleReasonCounts).sort(([a], [b]) =>
-          a.localeCompare(b),
-        ),
-      ),
+      ...occurrences.counts(),
       fieldCompleteness: fieldCompletenessCounts,
     },
     completion: {
@@ -2601,15 +2638,28 @@ export async function collectSource({
   let providerTotal = null,
     pageTotal = null;
   for (let pageIndex = 1; pageIndex <= paginationCeiling; pageIndex += 1) {
-    const response = await resilientTransport(
-      requestForListing(source, run.window, pageIndex),
-    );
+    let response;
+    try {
+      response = await resilientTransport(
+        requestForListing(source, run.window, pageIndex),
+      );
+    } catch (error) {
+      return {
+        status: "blocked",
+        blockerReasonCode: "source_unavailable",
+        error: `${source.name} listing page ${pageIndex} request failed after ${error.attempts} attempts`,
+      };
+    }
     if (!response.ok || !response.body)
       return {
         status: "blocked",
-        blockerReasonCode: externalBlockerCodeForStatus(response.status),
+        blockerReasonCode: response.ok
+          ? "layout_contract_changed"
+          : externalBlockerCodeForStatus(response.status),
         httpStatus: response.status,
-        error: `${source.name} listing returned HTTP ${response.status}`,
+        error: response.ok
+          ? `${source.name} listing returned no JSON body`
+          : `${source.name} listing returned HTTP ${response.status}`,
       };
     const pageRef = `raw/${slug}/listings/page-${String(pageIndex).padStart(4, "0")}.json`;
     writeJson(join(runDir, pageRef), response.body);
@@ -2636,12 +2686,23 @@ export async function collectSource({
         listingRef: `${pageRef}#${source.listing.recordsPointer}/${index}`,
       })),
     );
-    pageTotal = source.listing.pageTotalPointer
+    const reportedPageTotal = source.listing.pageTotalPointer
       ? pointer(response.body, source.listing.pageTotalPointer)
       : Math.ceil(total / source.listing.pageSize);
-    if (pageIndex >= pageTotal || listings.length >= total) break;
+    if (
+      !Number.isInteger(reportedPageTotal) ||
+      reportedPageTotal < (total === 0 ? 0 : 1) ||
+      (pageTotal !== null && pageTotal !== reportedPageTotal)
+    )
+      return {
+        status: "blocked",
+        blockerReasonCode: "layout_contract_changed",
+        error: `${source.name} provider page count is invalid or changed during pagination`,
+      };
+    pageTotal = reportedPageTotal;
+    if (pageIndex >= pageTotal) break;
   }
-  if (listings.length !== providerTotal)
+  if (pages.length < pageTotal || listings.length !== providerTotal)
     return {
       status: "blocked",
       blockerReasonCode: "pagination_inaccessible",
@@ -2654,8 +2715,30 @@ export async function collectSource({
     processedSourceRecordRefs = [],
     invalidReasonCodes = {},
     fieldCompletenessCounts = {};
-  let detailUrlsDiscovered = 0;
   const seenDetailUrls = new Set();
+  const occurrences = occurrenceAccounting(run.window.start);
+  const detailFailures = [];
+  const recordDetailFailure = (
+    listingRef,
+    detailUrl,
+    reasonCode,
+    httpStatus = null,
+    message = null,
+  ) => {
+    sourceRecordRefs.push(listingRef);
+    invalidSourceRecordRefs.push(listingRef);
+    invalidReasonCodes[listingRef] = reasonCode;
+    detailFailures.push({ reasonCode, httpStatus, message });
+    logger({
+      action: "detail_failed",
+      stage: "detail",
+      entityId: detailUrl,
+      reasonCode,
+      httpStatus,
+      error: message,
+      evidenceRef: listingRef,
+    });
+  };
   for (const listing of listings) {
     const detailUrl = detailUrlForListing(source, listing.record);
     if (detailUrl.invalid) {
@@ -2671,25 +2754,33 @@ export async function collectSource({
       continue;
     }
     seenDetailUrls.add(detailUrl.publicUrl);
-    const detail = await requestDetail(
-      source,
-      listing.record,
-      resilientTransport,
-      detailUrl.publicUrl,
-    );
+    let detail;
+    try {
+      detail = await requestDetail(
+        source,
+        listing.record,
+        resilientTransport,
+        detailUrl.publicUrl,
+      );
+    } catch (error) {
+      recordDetailFailure(
+        listing.listingRef,
+        detailUrl.publicUrl,
+        "source_unavailable",
+        null,
+        `detail request failed after ${error.attempts} attempts`,
+      );
+      continue;
+    }
     if (detail.blocked) {
-      const blocker =
-        typeof detail.blocked === "string"
-          ? { reasonCode: "layout_contract_changed", message: detail.blocked }
-          : detail.blocked;
-      return {
-        status: "blocked",
-        blockerReasonCode: blocker.reasonCode ?? "layout_contract_changed",
-        ...(Number.isInteger(blocker.httpStatus)
-          ? { httpStatus: blocker.httpStatus }
-          : {}),
-        error: blocker.message ?? String(detail.blocked),
-      };
+      recordDetailFailure(
+        listing.listingRef,
+        detailUrl.publicUrl,
+        detail.blocked.reasonCode,
+        detail.blocked.httpStatus,
+        detail.blocked.message,
+      );
+      continue;
     }
     if (detail.invalid) {
       sourceRecordRefs.push(listing.listingRef);
@@ -2697,14 +2788,20 @@ export async function collectSource({
       invalidReasonCodes[listing.listingRef] = detail.invalid;
       continue;
     }
-    detailUrlsDiscovered += 1;
-    if (!detail.response.ok || !detail.response.body)
-      return {
-        status: "blocked",
-        blockerReasonCode: externalBlockerCodeForStatus(detail.response.status),
-        httpStatus: detail.response.status,
-        error: `${source.name} detail returned HTTP ${detail.response.status}`,
-      };
+    if (!detail.response.ok || !detail.response.body) {
+      recordDetailFailure(
+        listing.listingRef,
+        detailUrl.publicUrl,
+        detail.response.ok
+          ? "layout_contract_changed"
+          : externalBlockerCodeForStatus(detail.response.status),
+        detail.response.status,
+        detail.response.ok
+          ? "detail response returned no JSON body"
+          : `detail returned HTTP ${detail.response.status}`,
+      );
+      continue;
+    }
     let officialReference;
     try {
       officialReference = validateOfficialReference(
@@ -2713,19 +2810,30 @@ export async function collectSource({
         detail.officialResponse,
       );
     } catch (error) {
-      return {
-        status: "blocked",
-        blockerReasonCode: "official_reference_invalid",
-        error: error.message,
-      };
+      recordDetailFailure(
+        listing.listingRef,
+        detailUrl.publicUrl,
+        "official_reference_invalid",
+        null,
+        error.message,
+      );
+      continue;
     }
     const rawDetail = pointer(detail.response.body, source.detail.dataPointer);
-    if (!rawDetail || typeof rawDetail !== "object")
-      return {
-        status: "blocked",
-        blockerReasonCode: "layout_contract_changed",
-        error: `${source.name} detail response no longer matches configured pointer`,
-      };
+    if (
+      !rawDetail ||
+      typeof rawDetail !== "object" ||
+      Array.isArray(rawDetail)
+    ) {
+      recordDetailFailure(
+        listing.listingRef,
+        detailUrl.publicUrl,
+        "layout_contract_changed",
+        detail.response.status,
+        "detail response no longer matches the configured JSON pointer",
+      );
+      continue;
+    }
     const fixture =
       source.adapterId === "catch-official-listing-v1"
         ? mapCatchDetail(
@@ -2792,57 +2900,19 @@ export async function collectSource({
     if (reason) {
       invalidSourceRecordRefs.push(recordRef);
       invalidReasonCodes[recordRef] = reason;
-    } else processedSourceRecordRefs.push(recordRef);
-  }
-  let occurrencesEmitted = 0,
-    excludedOccurrences = 0,
-    eligiblePreDedup = 0;
-  const scheduleReasonCounts = {};
-  for (const recordRef of processedSourceRecordRefs) {
-    const fixtureRef = recordRef.split("#")[0];
-    const fixture = JSON.parse(
-      await import("node:fs/promises").then(({ readFile }) =>
-        readFile(join(runDir, fixtureRef), "utf8"),
-      ),
-    ).records[0];
-    for (const occurrence of fixture.performances.length
-      ? fixture.performances
-      : [fixture]) {
-      occurrencesEmitted += 1;
-      const scheduleReason =
-        occurrence.schedule?.evidenceReasonCode ??
-        fixture.schedule?.evidenceReasonCode ??
-        "schedule_reason_unclassified";
-      scheduleReasonCounts[scheduleReason] =
-        (scheduleReasonCounts[scheduleReason] ?? 0) + 1;
-      const policy = assessActivityInclusion(
-        { ...fixture, ...occurrence },
-        { asOf: run.window.start },
-      );
-      const eligible =
-        fixture.recordType !== "membership_offer" &&
-        policy.eligible &&
-        fixture.mode !== "online" &&
-        fixture.venue;
-      if (eligible) eligiblePreDedup += 1;
-      else excludedOccurrences += 1;
+    } else {
+      processedSourceRecordRefs.push(recordRef);
+      occurrences.add(fixture);
     }
   }
   return {
-    status: "success",
+    status: detailFailures.length ? "blocked" : "success",
     counts: {
       pages: pages.length,
       sourceRecordsReceived: providerTotal,
       invalidSourceRecords: invalidSourceRecordRefs.length,
       processedSourceRecords: processedSourceRecordRefs.length,
-      occurrencesEmitted,
-      excludedOccurrences,
-      eligiblePreDedup,
-      scheduleReasonCounts: Object.fromEntries(
-        Object.entries(scheduleReasonCounts).sort(([a], [b]) =>
-          a.localeCompare(b),
-        ),
-      ),
+      ...occurrences.counts(),
       listingAppearances: listings.length,
       uniqueSourcePointers: seenDetailUrls.size,
       listingDuplicatesCollapsed: Object.values(invalidReasonCodes).filter(
@@ -2860,10 +2930,11 @@ export async function collectSource({
         jsonPointer: source.listing.totalPointer,
       },
       pageRecordCounts: pages.map(({ count }) => count),
-      detailUrlsDiscovered,
+      detailUrlsDiscovered: seenDetailUrls.size,
       detailPagesCaptured: new Set(
         processedSourceRecordRefs.map((ref) => ref.split("#")[0]),
       ).size,
+      detailFailures: detailFailures.length,
       zeroResultConfirmed: providerTotal === 0,
     },
     sourceRecordRefs,
@@ -2871,6 +2942,10 @@ export async function collectSource({
     processedSourceRecordRefs,
     invalidReasonCodes,
     artifactRefs,
-    error: null,
+    blockerReasonCode: detailFailures[0]?.reasonCode ?? null,
+    httpStatus: detailFailures[0]?.httpStatus ?? null,
+    error: detailFailures.length
+      ? `${detailFailures.length} detail retrievals were isolated; first: ${detailFailures[0].message ?? detailFailures[0].reasonCode}`
+      : null,
   };
 }

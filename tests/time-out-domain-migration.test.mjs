@@ -18,9 +18,7 @@ import {
   createDirectHtmlFetchClient,
   createTimeOutListingAdmission,
 } from "../scripts/lib/event-sources/direct-html-fetch.mjs";
-const source = readPipelineConfig().sources.find(
-  (s) => s.name === "Time Out Singapore",
-);
+import { timeOutSourceFixture as source } from "./helpers/time-out-source-fixture.mjs";
 const old = "https://www.timeout.com/singapore",
   current = "https://www.timeout.sg";
 const migrate = (url) => url.replace(old, current);

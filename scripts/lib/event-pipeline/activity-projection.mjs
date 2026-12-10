@@ -920,7 +920,7 @@ function sourceOffers(
     const sessionId = sessionByOccurrence.get(occurrenceIdOf(event));
     for (const source of event.sources ?? []) {
       const url = canonicalUrl(
-        source.sourceUrl ?? source.url ?? event.eventUrl,
+        source.verifiedEventUrl ?? source.sourceUrl ?? source.url ?? event.eventUrl,
       );
       if (!url) {
         if (source.sourceUrl || source.url || event.eventUrl)

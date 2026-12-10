@@ -269,7 +269,10 @@ export const feverAdapter = {
       detailUrls,
       detailItems,
       appearances: appearances || detailUrls.length,
-      ...terminalPagination(result, { baseUrl: url }),
+      ...terminalPagination(result, {
+        baseUrl: url,
+        detailPathPattern: source.listing.detailPathPattern,
+      }),
     };
   },
   detail(result, source, detailUrl, { listingRecord = null } = {}) {

@@ -188,9 +188,13 @@ export function reconcileSourceAvailability({
       })
       .map((contribution) => ({
         ...contribution,
-        freshness: "stale",
-        staleSince: contribution.staleSince ?? asOf,
-        staleReason: "source_unavailable",
+        ...(sourceStatuses[contributionSource(contribution)] === "retained"
+          ? {}
+          : {
+              freshness: "stale",
+              staleSince: contribution.staleSince ?? asOf,
+              staleReason: "source_unavailable",
+            }),
       }));
     if (!carried.length) return event;
     const sourceContributions = [
@@ -224,7 +228,9 @@ export function reconcileSourceAvailability({
       )
         ? "current"
         : "stale",
-      staleReason: "source_unavailable",
+      staleReason: carried.some(({ freshness }) => freshness === "stale")
+        ? "source_unavailable"
+        : event.staleReason,
       fieldFreshness,
     };
   });
@@ -261,6 +267,11 @@ export function reconcileSourceAvailability({
         outcome: "archived",
         reasonCode: expired ? "expired" : "source_record_removed",
       });
+      continue;
+    }
+    if (contributionStatuses.includes("retained") &&
+        contributionStatuses.every((status) => status === "retained" || status === "disabled")) {
+      events.push(previous);
       continue;
     }
     if (

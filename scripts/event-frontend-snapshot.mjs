@@ -840,7 +840,7 @@ export function commitFrontendSnapshot({
     const sourceHealth = Object.fromEntries(
       Object.entries(state?.sources ?? {}).map(([name, source]) => [
         name,
-        {
+        source.status === "retained" && run.retainedSourceHealth?.[name] || {
           status: source.status,
           role: source.sourceRole ?? "authoritative",
           mode: source.operatingMode ?? "required",
