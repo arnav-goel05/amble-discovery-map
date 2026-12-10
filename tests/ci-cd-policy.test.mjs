@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import { validateCiCdPolicy } from "../scripts/verify-ci-policy.mjs";
+import { verifyReleaseCi } from "../scripts/verify-release-ci.mjs";
 import {
   assessReleaseCandidate,
   assessReleaseRefsUnchanged,
@@ -74,15 +75,10 @@ test("ordinary CI requires staged publication checks", () => {
   assert.throws(() => validateCiCdPolicy(omitted), /ordinary CI coverage/);
 });
 
-test("CI and release require a full dependency audit without development omissions", () => {
-  for (const workflow of ["ci", "release"]) {
-    const inputs = clone();
-    inputs[workflow] = inputs[workflow].replaceAll(
-      "security:audit",
-      "removed-security-gate",
-    );
-    assert.throws(() => validateCiCdPolicy(inputs), /missing/);
-  }
+test("ordinary CI requires a full dependency audit without development omissions", () => {
+  const missing = clone();
+  missing.ci = missing.ci.replaceAll("security:audit", "removed-security-gate");
+  assert.throws(() => validateCiCdPolicy(missing), /missing/);
   const inputs = clone();
   inputs.packageJson.scripts["security:audit"] += " --omit=dev";
   assert.throws(() => validateCiCdPolicy(inputs), /suppression/);
@@ -98,13 +94,14 @@ test("CI and release require a full dependency audit without development omissio
   );
 });
 
-test("quality and release cannot omit isolated reliability or enforced performance gates", () => {
-  for (const workflow of ["ci", "release"]) {
-    for (const command of ["test:reliability:ci", "benchmark:quality"]) {
-      const inputs = clone();
-      inputs[workflow] = inputs[workflow].replaceAll(command, "removed-gate");
-      assert.throws(() => validateCiCdPolicy(inputs), /missing/);
-    }
+test("ordinary CI owns isolated reliability and enforced performance gates", () => {
+  for (const command of ["test:reliability:ci", "benchmark:quality"]) {
+    const missing = clone();
+    missing.ci = missing.ci.replaceAll(command, "removed-gate");
+    assert.throws(() => validateCiCdPolicy(missing), /missing/);
+    const duplicate = clone();
+    duplicate.release += `\n npm run ${command}\n`;
+    assert.throws(() => validateCiCdPolicy(duplicate), /reuse ordinary CI/);
   }
   const inputs = clone();
   inputs.packageJson.scripts["benchmark:quality"] +=
@@ -226,14 +223,108 @@ test("staged event-pipeline browser verification uses the compact geometry fixtu
   }
 });
 
-test("production release omits compatibility and performance matrices but retains staged Chromium", () => {
-  const inputs = clone();
-  assert.doesNotMatch(inputs.release, /test:ui:release/u);
-  assert.doesNotMatch(inputs.release, /chromium webkit firefox/u);
-  assert.doesNotMatch(inputs.release, /benchmark:release/u);
-  assert.match(inputs.release, /playwright install --with-deps chromium/u);
-  assert.match(inputs.release, /test:event-pipeline-browser/u);
-  assert.doesNotThrow(() => validateCiCdPolicy(inputs));
+test("production release reuses ordinary CI before hydration and retains production verification", () => {
+  const candidateCheck = 'node "$RUNNER_TEMP/amble-verify-release-ci.mjs"';
+  for (const mutation of [
+    (release) => release.replace(candidateCheck, "echo skipped"),
+    (release) => release.replace(candidateCheck, "") + `\n${candidateCheck}`,
+    (release) => release + "\ncontinue-on-error: true",
+    (release) => release + "\nnpm run test:event-pipeline-browser",
+  ]) {
+    const inputs = clone();
+    inputs.release = mutation(inputs.release);
+    assert.throws(() => validateCiCdPolicy(inputs), /release/);
+  }
+  for (const mandatory of [
+    "npm run format:check",
+    "npm run test:unit",
+    "cloudflare:cloud:verify-build",
+  ]) {
+    const inputs = clone();
+    inputs.release = inputs.release.replace(mandatory, "removed");
+    assert.throws(() => validateCiCdPolicy(inputs), /release gate/);
+  }
+});
+
+const releaseCiRepository = "example/amble";
+const releaseCiRun = {
+  id: 123,
+  run_attempt: 2,
+  head_sha: candidate,
+  head_branch: "develop",
+  head_repository: { full_name: releaseCiRepository },
+  status: "completed",
+  conclusion: "success",
+};
+const releaseCiCheck = {
+  name: "Quality checks",
+  run_id: 123,
+  run_attempt: 2,
+  head_sha: candidate,
+  status: "completed",
+  conclusion: "success",
+};
+
+function checkCiEvidence(runs, jobs) {
+  return verifyReleaseCi({
+    repository: releaseCiRepository,
+    candidateSha: candidate,
+    async get(route) {
+      const url = new URL(route, "https://api.github.com/");
+      const root = `/repos/${releaseCiRepository}/actions`;
+      if (url.pathname === `${root}/workflows/ci.yml/runs`) {
+        assert.equal(url.searchParams.get("branch"), "develop");
+        assert.equal(url.searchParams.get("head_sha"), candidate);
+        assert.equal(url.searchParams.get("per_page"), "1");
+        return { workflow_runs: runs };
+      }
+      assert.equal(url.pathname, `${root}/runs/123/attempts/2/jobs`);
+      return { total_count: jobs.length, jobs };
+    },
+  });
+}
+
+test("release accepts completed ordinary CI and the protected job for the candidate attempt", async () => {
+  assert.deepEqual(await checkCiEvidence([releaseCiRun], [releaseCiCheck]), {
+    candidateSha: candidate,
+    ciRunId: 123,
+    ciRunAttempt: 2,
+  });
+});
+
+test("release rejects absent, wrong-branch, wrong-SHA, pending, and failing ordinary CI evidence", async () => {
+  await assert.rejects(checkCiEvidence([], []), /latest ordinary CI/);
+  for (const change of [
+    { head_sha: main },
+    { head_branch: "main" },
+    { head_repository: { full_name: "unrelated/amble" } },
+    { status: "in_progress" },
+    { conclusion: "failure" },
+  ]) {
+    await assert.rejects(
+      checkCiEvidence(
+        [{ ...releaseCiRun, ...change }, releaseCiRun],
+        [releaseCiCheck],
+      ),
+      /latest ordinary CI/,
+    );
+  }
+});
+
+test("release rejects missing, duplicate, pending, failing, or different-attempt protected checks", async () => {
+  for (const jobs of [
+    [],
+    [releaseCiCheck, releaseCiCheck],
+    [{ ...releaseCiCheck, status: "queued" }],
+    [{ ...releaseCiCheck, conclusion: "failure" }],
+    [{ ...releaseCiCheck, run_attempt: 1 }],
+    [{ ...releaseCiCheck, head_sha: main }],
+  ]) {
+    await assert.rejects(
+      checkCiEvidence([releaseCiRun], jobs),
+      /Quality checks/,
+    );
+  }
 });
 
 test("browser CI cannot silently fall back from the materialized fixture", () => {

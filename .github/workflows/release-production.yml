@@ -9,7 +9,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-production
@@ -20,6 +20,9 @@ jobs:
     name: Release verification
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
     env:
       RELEASE_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
       RELEASE_STATE_FILE: /tmp/amble-release-candidate.json
@@ -43,6 +46,13 @@ jobs:
       - name: Validate immutable develop candidate and fast-forward ancestry
         run: node scripts/verify-release-candidate.mjs prepare --candidate "$RELEASE_CANDIDATE_SHA" --state-file "$RELEASE_STATE_FILE"
 
+      - name: Require successful ordinary CI for the exact develop candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git show "$GITHUB_WORKFLOW_SHA:scripts/verify-release-ci.mjs" > "$RUNNER_TEMP/amble-verify-release-ci.mjs"
+          node "$RUNNER_TEMP/amble-verify-release-ci.mjs"
+
       - name: Record the immutable formatting range
         run: |
           echo "CI_BASE_SHA=$(git rev-parse origin/main)" >> "$GITHUB_ENV"
@@ -51,24 +61,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify all dependency security including development tools
-        run: npm run security:audit
-
-      - name: Verify workflow policy and fixture contract
-        run: npm run ci:policy && npm run geometry:fixture:verify
-
       - name: Hydrate approved production geometry once
         run: npm run geometry:background:hydrate
 
-      - name: Run static and local contract gates
+      - name: Verify the exact release formatting base and production unit contracts
         run: |
-          npm run lint
           npm run format:check
           npm run test:unit
-          npm run test:event-sources
-          npm run verify:voice-actions
-          npm run verify:voice-capabilities
-          npm run cloudflare:cloud:contracts
 
       - name: Verify production geometry and bounded R2 inventory
         run: |
@@ -79,18 +78,6 @@ jobs:
 
       - name: Verify production Cloudflare build
         run: npm run cloudflare:prepare && npm run cloudflare:cloud:verify-build
-
-      - name: Install Chromium for staged verification
-        run: npx playwright install --with-deps chromium
-
-      - name: Run staged event-pipeline browser integration
-        run: npm run test:event-pipeline-browser
-
-      - name: Verify product reliability with offline fixtures
-        run: npm run test:reliability:ci
-
-      - name: Enforce controlled fixture performance budgets
-        run: npm run benchmark:quality
 
       - name: Report bounded external-operation budget
         run: |
@@ -119,6 +106,8 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     env:
       RELEASE_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
       RELEASE_STATE_FILE: /tmp/release-state/amble-release-candidate.json

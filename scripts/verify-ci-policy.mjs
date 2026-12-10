@@ -32,6 +32,12 @@ export function validateCiCdPolicy({
   requireText(ci, "CI_EXTERNAL_SERVICES: forbidden", "ordinary CI environment");
   requireText(ci, 'TILE_FALLBACK_ORIGIN: ""', "ordinary CI environment");
   requireText(ci, "cancel-in-progress: true", "ordinary CI concurrency");
+  for (const rule of [
+    "name: Quality checks",
+    "needs: [quality]",
+    'test "${{ needs.quality.result }}" = "success"',
+  ])
+    requireText(ci, rule, "protected ordinary CI job");
   requireText(
     ci,
     'CI_BASE_SHA="$(git rev-parse origin/main)" npm run format:check',
@@ -92,35 +98,52 @@ export function validateCiCdPolicy({
     "Hydration retry GET budget: 32",
     "release hydration retry budget",
   );
+  const ciProof = 'node "$RUNNER_TEMP/amble-verify-release-ci.mjs"';
   for (const command of [
     "verify-release-candidate.mjs prepare",
-    "security:audit",
-    "test:unit",
-    "test:event-sources",
+    "actions: read",
+    'git show "$GITHUB_WORKFLOW_SHA:scripts/verify-release-ci.mjs"',
+    ciProof,
+    "npm run format:check",
+    "npm run test:unit",
     "test:poi-separation",
     "cloudflare:r2:verify -- --local-only",
     "cloudflare:r2:verify -- --pre-deploy",
+    "building-assets:release:verify",
     "cloudflare:prepare",
-    "cloudflare:cloud:contracts",
-    "test:reliability:ci",
-    "benchmark:quality",
+    "cloudflare:cloud:verify-build",
     "verify-release-candidate.mjs revalidate",
+    "needs: verify",
     'git push origin "$RELEASE_CANDIDATE_SHA:refs/heads/main"',
   ])
     requireText(release, command, "release gate");
+  if (
+    release.indexOf(ciProof) <=
+      release.indexOf("verify-release-candidate.mjs prepare") ||
+    release.indexOf(ciProof) >= release.indexOf("geometry:background:hydrate")
+  )
+    throw new Error(
+      "release gate: ordinary CI must succeed before production hydration",
+    );
+  forbidText(release, "continue-on-error:", "release gate fail-closed policy");
+
+  for (const command of [
+    "security:audit",
+    "geometry:fixture:verify",
+    "npm run lint",
+    "test:event-sources",
+    "verify:voice-actions",
+    "verify:voice-capabilities",
+    "cloudflare:cloud:contracts",
+    "test:reliability:ci",
+    "test:event-pipeline-browser",
+    "benchmark:quality",
+    "playwright install",
+  ])
+    forbidText(release, command, "release must reuse ordinary CI coverage");
   forbidText(release, "--object-heads", "release request budget");
   forbidText(release, "test:ui:release", "release compatibility matrix");
   forbidText(release, "benchmark:release", "release performance benchmark");
-  forbidText(
-    release,
-    "playwright install --with-deps chromium webkit firefox",
-    "release compatibility matrix",
-  );
-  requireText(
-    release,
-    "playwright install --with-deps chromium",
-    "staged browser runtime",
-  );
   forbidText(release, "cloudflare:cloud:deploy", "deployment exclusivity");
   forbidText(release, "wrangler deploy", "deployment exclusivity");
   forbidText(release, "--force", "release branch safety");

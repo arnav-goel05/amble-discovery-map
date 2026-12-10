@@ -45,6 +45,11 @@ except for the narrowly authorized read-only integrity Worker bootstrap below.
    sufficient. Stop before release dispatch if exact-candidate ordinary CI is missing or not green;
    this prevents release-only geometry hydration and external quota use for a candidate that has
    not passed the zero-external fixture suite.
+   The release workflow also checks the latest ordinary CI run and its
+   protected `Quality checks` job for the exact candidate and run attempt
+   before production geometry hydration. Fixture-only suites run in ordinary CI.
+   The release still checks formatting against the captured main base and runs
+   unit contracts with the production snapshot and hydrated geometry.
 
    Confirm `main` branch protection requires the stable ordinary `Quality checks` context. Do not
    require the release workflow's own `Release verification` job as a branch context: GitHub
