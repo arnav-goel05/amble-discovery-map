@@ -27,21 +27,13 @@ const timeFormatter = new Intl.DateTimeFormat("en-US", {
 });
 const windows = new WeakMap();
 
-// Older approved catalogues omitted precision. Recover it only when the
-// source's complete display label is a single date matching both timestamps.
-export function effectiveSchedule(schedule = {}) {
-  if (schedule.startPrecision || schedule.endPrecision) return schedule;
-  const label = (schedule.displayText ?? "").trim();
-  const match = /^(\d{1,2})\s+([A-Za-z]{3,9})\s+[’'`](\d{2}|\d{4})$/.exec(
+function matchesDateOnlyLabel(label, instant) {
+  if (!ISO_INSTANT.test(instant ?? "")) return false;
+  const match = /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), )?(\d{1,2})\s+([A-Za-z]{3,9})(?:\s+[’'`]|\s+)(\d{2}|\d{4})$/.exec(
     label,
   );
   const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(label);
-  if (
-    (!match && !isoDate) ||
-    !schedule.start ||
-    schedule.start !== schedule.end
-  )
-    return schedule;
+  if (!match && !isoDate) return false;
   const months = [
     "jan",
     "feb",
@@ -66,13 +58,28 @@ export function effectiveSchedule(schedule = {}) {
       : Number(match[3]);
   const day = Number(isoDate ? isoDate[3] : match[1]);
   const calendar = new Date(Date.UTC(year, month, day));
-  const expected = calendar.getTime() - SG_OFFSET_MS;
+  return (
+    calendar.getUTCFullYear() === year &&
+    calendar.getUTCMonth() === month &&
+    calendar.getUTCDate() === day &&
+    Date.parse(instant) === calendar.getTime() - SG_OFFSET_MS
+  );
+}
+
+// Older approved catalogues omitted precision. Require each endpoint to
+// match a complete date-only label before treating its midnight as a placeholder.
+export function effectiveSchedule(schedule = {}) {
+  if (schedule.startPrecision || schedule.endPrecision) return schedule;
+  const label = (schedule.displayText ?? "").trim();
+  const dates = schedule.kind === "range"
+    ? label.split(/\s+(?:[-–—]|to)\s+/)
+    : [label];
+  const [startLabel, endLabel = startLabel] = dates;
   if (
-    calendar.getUTCFullYear() !== year ||
-    calendar.getUTCMonth() !== month ||
-    calendar.getUTCDate() !== day ||
-    !ISO_INSTANT.test(schedule.start) ||
-    Date.parse(schedule.start) !== expected
+    dates.length > 2 ||
+    Date.parse(schedule.end) < Date.parse(schedule.start) ||
+    !matchesDateOnlyLabel(startLabel, schedule.start) ||
+    !matchesDateOnlyLabel(endLabel, schedule.end)
   )
     return schedule;
   return { ...schedule, startPrecision: "date", endPrecision: "date" };

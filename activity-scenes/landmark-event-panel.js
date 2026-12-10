@@ -517,22 +517,34 @@ export function createLandmarkEventPanel({
         )
           continue;
         const group = makeElement("div", "landmark-event-panel__date-group");
-        const headingDate = key.startsWith("day:")
-          ? new Intl.DateTimeFormat("en-SG", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Singapore" }).format(Date.parse(items[0].schedule.start))
-          : items[0].date || "Schedule to be confirmed";
+        const [first] = items;
+        const dated = key.startsWith("day:");
+        const headingDate = dated
+          ? new Intl.DateTimeFormat("en-SG", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Singapore" }).format(Date.parse(first.schedule.start))
+          : first.date || "Schedule to be confirmed";
+        const dateOnly = dated && items.length === 1 && !first.time;
+        const heading = dateOnly ? first.date || headingDate : headingDate;
         group.appendChild(
           makeElement(
             "strong",
             "landmark-event-panel__date-heading",
-            headingDate,
+            heading,
           ),
         );
+        if (dateOnly) {
+          if (heading === headingDate)
+            group.appendChild(
+              makeElement("p", "landmark-event-panel__schedule-note", "Time not listed"),
+            );
+          value.appendChild(group);
+          continue;
+        }
         const choices = makeElement("div", "landmark-event-panel__sessions");
         for (const item of items)
           choices.appendChild(
             select(
               item,
-              `${[item.date && item.date !== headingDate ? item.date : null, item.time].filter(Boolean).join(" · ") || "View schedule"}${item.scheduleFreshness === "stale" ? " · May be outdated" : ""}`,
+              `${[item.date && item.date !== headingDate ? item.date : null, item.time].filter(Boolean).join(" · ") || (dated ? "Time not listed" : "View schedule")}${item.scheduleFreshness === "stale" ? " · May be outdated" : ""}`,
             ),
           );
         group.appendChild(choices);

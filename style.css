@@ -4344,6 +4344,11 @@ button {
 .landmark-event-panel__date-group {
   margin: 0 0 20px;
 }
+.landmark-event-panel__schedule-note {
+  margin: 6px 0 0;
+  color: var(--color-ink-muted);
+  font-size: 15px;
+}
 .landmark-event-panel__sessions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

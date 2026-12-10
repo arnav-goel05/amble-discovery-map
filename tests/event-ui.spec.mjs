@@ -2814,6 +2814,60 @@ test("calendar retains a selected session beyond the first twenty across refresh
   });
 });
 
+test("calendar distinguishes date-only ranges, untimed dates, and midnight sessions", async ({
+  page,
+}) => {
+  await page.goto("/test-harness.html");
+  await page.evaluate(async () => {
+    const { createLandmarkEventPanel } =
+      await import("/activity-scenes/landmark-event-panel.js");
+    const panel = createLandmarkEventPanel({
+      now: () => Date.parse("2026-12-08T04:00:00Z"),
+    });
+    const midnight = (day) => `2026-12-${day}T00:00:00+08:00`;
+    const activity = {
+      activityId: "nutcracker",
+      title: "The Nutcracker 2026",
+      venueGroups: [],
+      sessions: [
+        {
+          sessionId: "range",
+          schedule: {
+            kind: "range",
+            start: midnight("09"),
+            end: midnight("13"),
+            displayText: "Wed, 9 Dec 2026 - Sun, 13 Dec 2026",
+          },
+        },
+        ...["10", "11", "12", "13"].map((day) => ({
+          sessionId: `show-${day}`,
+          schedule: {
+            kind: "exact",
+            start: midnight(day),
+            end: midnight(day),
+            displayText: day === "11" ? "11 Dec 2026, 12:00 AM" : `2026-12-${day}`,
+          },
+        })),
+      ],
+    };
+    panel.open({
+      landmark: { id: "hall", label: "Hall", anchor: { lat: 1.3, lng: 103.8 } },
+      sourceEvents: [activity],
+      trigger: document.getElementById("map-focus"),
+    });
+  });
+
+  const dateGroup = page.locator(".landmark-event-panel__date-group");
+  await expect(dateGroup).toContainText("9 Dec 2026 – 13 Dec 2026");
+  await expect(dateGroup).not.toContainText("12:00 AM");
+  await expect(dateGroup.getByRole("button")).toHaveCount(0);
+  await page.getByRole("button", { name: /Thursday, 10 December 2026/ }).click();
+  await expect(dateGroup).toContainText("Time not listed");
+  await expect(dateGroup.getByRole("button")).toHaveCount(0);
+  await page.getByRole("button", { name: /Friday, 11 December 2026/ }).click();
+  await expect(dateGroup).toContainText("12:00 AM");
+});
+
 test("calendar uses Singapore days and mixed flexible schedules remain selectable", async ({
   page,
 }) => {
