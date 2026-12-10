@@ -148,10 +148,13 @@ test.describe("Desktop discovery", () => {
   }) => {
     await loadDiscovery(page);
     await page.waitForFunction(() => Boolean(window._map?.loaded()));
-    await page.getByRole("combobox", { name: "Sort events" }).selectOption({
-      label: "Event name",
-    });
+    const sort = page.getByRole("combobox", { name: "Sort events" });
+    await expect(sort.locator("option:checked")).toHaveText("Earliest");
+    await expect(rows(page).nth(1)).toContainText("Second Upcoming Event");
+    await sort.selectOption({ label: "Alphabetically" });
     await expect(rows(page).nth(1)).toContainText("Island Art Trail");
+    await sort.selectOption({ label: "Earliest" });
+    await expect(rows(page).nth(1)).toContainText("Second Upcoming Event");
     const west = rows(page).filter({ hasText: "Trail West" });
     await west.focus();
     await west.press("Enter");

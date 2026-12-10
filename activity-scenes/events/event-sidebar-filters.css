@@ -111,8 +111,7 @@
   content: "";
 }
 
-.event-sidebar-filters :is(button, input):focus-visible,
-.event-sidebar-filters__lookup-field:focus-within {
+.event-sidebar-filters :is(button, input):focus-visible {
   outline: 2px solid var(--filter-accent);
   outline-offset: 3px;
 }
@@ -129,6 +128,10 @@
   border: 1px solid #bec5d1;
   border-radius: 8px;
   color: var(--filter-muted);
+}
+
+.event-sidebar-filters__lookup-field:focus-within {
+  background: #f2f4f7;
 }
 
 .event-sidebar-filters__lookup-field i {

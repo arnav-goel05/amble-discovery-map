@@ -44,6 +44,16 @@
   background: #fff;
 }
 
+.event-discovery__sidebar,
+.event-discovery__dialog-scroll {
+  scrollbar-width: none;
+}
+
+.event-discovery__sidebar::-webkit-scrollbar,
+.event-discovery__dialog-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 .event-discovery__toolbar {
   display: flex;
   min-height: 38px;
@@ -145,8 +155,7 @@
 
 .event-discovery__control:hover:enabled,
 .event-discovery__control:active:enabled,
-.event-discovery__search-clear:hover,
-.event-discovery__sort select:hover:enabled {
+.event-discovery__search-clear:hover {
   border-color: var(--discovery-accent);
   background: var(--discovery-tint);
 }
@@ -211,9 +220,15 @@
 }
 
 .event-discovery__sort select {
-  width: 116px;
+  width: 144px;
   padding-right: 28px;
   appearance: none;
+}
+
+.event-discovery__sort select:hover:enabled,
+.event-discovery__sort select:focus-visible {
+  outline: none;
+  background: #f2f4f7;
 }
 
 .event-discovery__sort i {

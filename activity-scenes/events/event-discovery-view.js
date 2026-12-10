@@ -121,8 +121,8 @@ export function createEventDiscoveryView({
         </div>
         <label class="event-discovery__sort">
           <select aria-label="Sort events">
-            <option value="soonest">Soonest</option>
-            <option value="name">Event name</option>
+            <option value="soonest">Earliest</option>
+            <option value="name">Alphabetically</option>
           </select>
           ${icon("caret-down")}
         </label>
