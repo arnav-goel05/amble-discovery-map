@@ -149,9 +149,11 @@ test("phone enters a populated event list without requesting map geometry", asyn
 
   await page.goto("/");
   await expect(entryButton(page)).toBeEnabled();
-  await expect(page.locator(".event-discovery__row")).toHaveCount(8);
+  const rows = page.locator(".event-discovery__row");
+  await expect(rows).toHaveCount(4);
   await entryButton(page).click();
   await expect(page.locator("#experience-intro")).toHaveCount(0);
+  await expect(rows.filter({ hasText: "Second Upcoming Event" })).toBeVisible();
   await expect(
     page.getByRole("searchbox", { name: "Search event names" }),
   ).toBeVisible();
