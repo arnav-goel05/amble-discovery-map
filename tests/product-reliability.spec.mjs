@@ -278,6 +278,8 @@ test("phone service notices stack without covering detail actions and release th
     window.__noticeTest = { snapshot, geometry, context, detail };
   });
   const stack = page.locator("#map-notice-stack");
+  await expect(page.locator("html")).toHaveCSS("zoom", "0.85");
+  const minimumGap = 7 * 0.85;
   await expect(stack.locator('[role="status"]')).toHaveCount(3);
   await expect
     .poll(() =>
@@ -296,11 +298,13 @@ test("phone service notices stack without covering detail actions and release th
   );
   for (let index = 1; index < rects.length; index += 1)
     expect(rects[index].top).toBeGreaterThanOrEqual(
-      rects[index - 1].bottom + 7,
+      rects[index - 1].bottom + minimumGap,
     );
   const stackBox = await stack.boundingBox();
   const detailBox = await page.locator("#restaurant-detail").boundingBox();
-  expect(detailBox.y + detailBox.height).toBeLessThanOrEqual(stackBox.y - 7);
+  expect(detailBox.y + detailBox.height).toBeLessThanOrEqual(
+    stackBox.y - minimumGap,
+  );
   expect(stackBox.height).toBeLessThanOrEqual(760 * 0.25 + 1);
   const back = page.getByRole("button", { name: "Back to restaurant results" });
   expect(
@@ -334,7 +338,9 @@ test("phone service notices stack without covering detail actions and release th
     window.__noticeTest.eventPanel = panel;
   });
   const eventBox = await page.locator(".landmark-event-panel").boundingBox();
-  expect(eventBox.y + eventBox.height).toBeLessThanOrEqual(stackBox.y - 7);
+  expect(eventBox.y + eventBox.height).toBeLessThanOrEqual(
+    stackBox.y - minimumGap,
+  );
   const closeEvent = page.getByRole("button", { name: "Close event details" });
   expect(
     await closeEvent.evaluate((button) => {

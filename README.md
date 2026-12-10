@@ -15,7 +15,7 @@ Find events in Singapore and see where they happen on an interactive 3D map. Sea
 
 <p>
   <img src="docs/showcase/discovery-mobile.webp" width="240" alt="Amble on a phone, showing event search, filters, and artwork in the event list">
-  <img src="docs/showcase/calendar-mobile.webp" width="240" alt="Amble event details on a phone, with the calendar and selected session">
+  <img src="docs/showcase/calendar-mobile.webp" width="240" alt="Amble event details on a phone, with a date selected in the calendar">
 </p>
 
 ## From source listing to map

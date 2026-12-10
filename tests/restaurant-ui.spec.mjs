@@ -341,9 +341,11 @@ test("button searches the visible map area, clusters locations, lists restaurant
       }),
     );
   expect(new Set(actionBoxes.map(({ top }) => top)).size).toBe(1);
-  expect(
-    actionBoxes.every(({ width, height }) => width === 42 && height === 42),
-  ).toBe(true);
+  await expect(page.locator("html")).toHaveCSS("zoom", "0.85");
+  for (const { width, height } of actionBoxes) {
+    expect(width).toBeCloseTo(42 * 0.85, 1);
+    expect(height).toBeCloseTo(42 * 0.85, 1);
+  }
   const headerLayout = await page
     .locator(".restaurant-detail__header")
     .evaluate((header) => {
