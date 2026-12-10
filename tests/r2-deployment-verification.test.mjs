@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { buildTilesetIntegrityInventory } from "../scripts/lib/tileset-integrity.mjs";
+import { verifySnapshotBindingInventory } from "../scripts/lib/r2-binding-inventory.mjs";
 
 const execFileAsync = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -123,4 +124,68 @@ test("deployment fails closed when published background inventory is incomplete"
     result.report.tilesets[0].remoteErrors[0].kind,
     "object-missing",
   );
+});
+
+const snapshotDigest = "a".repeat(32);
+const snapshotObject = {
+  objectKey: `poi-tiles/snapshot-geometry/${"a".repeat(64)}.b3dm`,
+  byteLength: 8192,
+  md5: snapshotDigest,
+};
+const snapshotBinding = {
+  schemaVersion: 1,
+  mode: "r2-binding-inventory",
+  scope: "poi",
+  releaseId: "a".repeat(16),
+  verificationId: "b".repeat(16),
+  complete: false,
+  tilesets: [
+    { id: "background", complete: false, objectCount: 24_542 },
+    {
+      id: "highlighted",
+      inventoryObjects: [
+        { key: snapshotObject.objectKey, size: 8192, etag: snapshotDigest },
+      ],
+    },
+  ],
+};
+const snapshotProof = {
+  objects: [snapshotObject],
+  releaseId: snapshotBinding.releaseId,
+  verificationId: snapshotBinding.verificationId,
+};
+
+test("immutable snapshot inventory verifies the active object despite unrelated legacy errors", () => {
+  assert.equal(
+    verifySnapshotBindingInventory(snapshotBinding, snapshotProof),
+    1,
+  );
+});
+
+test("immutable snapshot inventory rejects missing, stale, and mismatched object evidence", () => {
+  const stale = { ...snapshotBinding, verificationId: "c".repeat(16) };
+  assert.throws(
+    () => verifySnapshotBindingInventory(stale, snapshotProof),
+    /exact snapshot verification/,
+  );
+
+  for (const [entries, failure] of [
+    [[], /is missing/],
+    [[{ key: snapshotObject.objectKey, size: 8192 }], /is unverifiable/],
+    [
+      [{ key: snapshotObject.objectKey, size: 1, etag: snapshotDigest }],
+      /is mismatched/,
+    ],
+    [
+      [{ key: snapshotObject.objectKey, size: 8192, etag: "b".repeat(32) }],
+      /is mismatched/,
+    ],
+  ]) {
+    const wrong = structuredClone(snapshotBinding);
+    wrong.tilesets[1].inventoryObjects = entries;
+    assert.throws(
+      () => verifySnapshotBindingInventory(wrong, snapshotProof),
+      failure,
+    );
+  }
 });

@@ -15,6 +15,7 @@ import {
   buildIntegrityReleaseId,
   createIntegrityVerificationId,
   fetchR2BindingInventory,
+  verifySnapshotBindingInventory,
 } from "./lib/r2-binding-inventory.mjs";
 import { collectTilesetReleaseEntries } from "./lib/background-release-hydration.mjs";
 import {
@@ -91,6 +92,7 @@ if (snapshotGeometry && !deployment) {
     });
   }
   let verifiedBytes = 0;
+  const objects = [];
   for (const asset of active.geometryInventory.assets) {
     const file = resolveActiveSnapshotAsset({
       root,
@@ -105,29 +107,33 @@ if (snapshotGeometry && !deployment) {
     )
       throw Error(`Snapshot geometry hash/size mismatch: ${asset.path}`);
     verifiedBytes += bytes.length;
+    if (!localOnly)
+      objects.push({
+        objectKey: `poi-tiles/snapshot-geometry/${asset.sha256}.b3dm`,
+        byteLength: bytes.length,
+        md5: createHash("md5").update(bytes).digest("hex"),
+      });
   }
   const verificationId = createIntegrityVerificationId();
+  const releaseId = active.manifestHash.slice(0, 16);
   const binding = localOnly
     ? null
     : await fetchR2BindingInventory({
         origin: inventoryOrigin,
         scope: "poi",
-        releaseId: releaseDescriptor.releaseId,
+        releaseId,
         verificationId,
+        // The same response also inventories legacy paths. The approved
+        // immutable snapshot is gated on its own content-addressed objects.
+        allowIncomplete: true,
       });
-  if (binding) {
-    const background = binding.tilesets?.find(
-      (item) => item.id === "background",
-    );
-    if (
-      !binding.complete ||
-      !background?.complete ||
-      background.objectCount !== releaseDescriptor.objectCount
-    )
-      throw Error(
-        "Legacy background R2 inventory is incomplete or has an unexpected object count",
-      );
-  }
+  const verifiedBindingObjects = binding
+    ? verifySnapshotBindingInventory(binding, {
+        objects,
+        releaseId,
+        verificationId,
+      })
+    : 0;
   const report = {
     schemaVersion: 1,
     complete: true,
@@ -137,6 +143,7 @@ if (snapshotGeometry && !deployment) {
     snapshotId: active.snapshotId,
     manifestHash: active.manifestHash,
     geometryObjects: active.geometryInventory.assets.length,
+    verifiedBindingObjects,
     verifiedBytes,
     requestBudget: {
       publicIntegrityRequests: localOnly ? 0 : 1,
@@ -145,7 +152,7 @@ if (snapshotGeometry && !deployment) {
     checkedAt: new Date().toISOString(),
     publicationEvidence: localOnly
       ? "Local snapshot bytes match their inventory; remote publication is not established by this local-only check."
-      : "Immutable content-addressed objects are SHA256 verified by the preceding release hydration; legacy background inventory is retained separately, and pinned building manifests have their own release gate.",
+      : "Snapshot object sizes and validators match the bucket inventory and the SHA256-verified hydration. Unmodified background tiles use separately verified pinned building manifests.",
   };
   await mkdir(path.dirname(reportPath), { recursive: true });
   await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");

@@ -57,6 +57,36 @@ export function inventoryObjectMap(report, { id, detail }) {
   return new Map(records.map((item) => [item.key, item]));
 }
 
+export function verifySnapshotBindingInventory(
+  report,
+  { objects, releaseId, verificationId },
+) {
+  const inventory = report?.tilesets?.find(
+    ({ id }) => id === "highlighted",
+  )?.inventoryObjects;
+  if (
+    report?.schemaVersion !== 1 ||
+    report.mode !== "r2-binding-inventory" ||
+    report.scope !== "poi" ||
+    report.releaseId !== releaseId ||
+    report.verificationId !== verificationId ||
+    !Array.isArray(inventory)
+  )
+    throw new Error(
+      "R2 binding inventory omitted exact snapshot verification evidence",
+    );
+
+  const byKey = new Map(inventory.map((item) => [item.key, item]));
+  if (byKey.size !== inventory.length)
+    throw new Error("R2 binding inventory contains duplicate objects");
+  for (const object of objects) {
+    const state = r2MetadataState(object, byKey.get(object.objectKey));
+    if (state !== "matched")
+      throw new Error(`R2 snapshot geometry is ${state}: ${object.objectKey}`);
+  }
+  return objects.length;
+}
+
 export async function fetchR2BindingInventory({
   origin,
   scope = null,
