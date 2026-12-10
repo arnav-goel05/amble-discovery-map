@@ -43,7 +43,7 @@ const adminPlugin = adminApiPlugin();
 const voicePlugin = realtimeVoiceApiPlugin({ root });
 planGamePlugin.startWorker();
 const apiMiddlewares = [
-  approvedSnapshotApiPlugin({ root }).middleware,
+  approvedSnapshotApiPlugin({ root, capHighlightedTextures: true }).middleware,
   weeklyRefreshApiPlugin().middleware,
   adminPlugin.middleware,
   voicePlugin.middleware,

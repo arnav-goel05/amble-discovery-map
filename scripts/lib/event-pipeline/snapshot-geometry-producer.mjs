@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { capHighlightedTextures } from "../highlighted-textures.mjs";
+import { highlightedTextureCap } from "../highlighted-texture-config.cjs";
 import { copyGeometryFile } from "../geometry-file-copy.mjs";
 import { loadApprovedSnapshotGeometry } from "../approved-snapshot.mjs";
 import { stagedBackgroundUris } from "./geometry-dependencies.mjs";
@@ -73,7 +75,7 @@ export function previousSnapshotInputProof(root) {
   return { snapshotId: previous.snapshotId, files };
 }
 
-export function prepareSnapshotGeometry({
+export async function prepareSnapshotGeometry({
   root,
   runDir,
   assetsRoot,
@@ -82,6 +84,7 @@ export function prepareSnapshotGeometry({
   root = fs.realpathSync(root);
   runDir = fs.realpathSync(runDir);
   assetsRoot = fs.realpathSync(assetsRoot);
+  const maximumTextureDimension = highlightedTextureCap();
   const base = pinnedRenderBase({ root, releasePath });
   const outputRoot = path.join(runDir, "frontend/snapshot-geometry");
   fs.rmSync(outputRoot, { recursive: true, force: true });
@@ -110,6 +113,21 @@ export function prepareSnapshotGeometry({
       bytes.readUInt32LE(8) !== bytes.length
     )
       throw Error("Staged geometry is not a complete B3DM");
+    const reference = storeGeometry(
+      bytes,
+      sourcePath,
+      independent,
+      expectedSha256,
+    );
+    sourceCache.set(sourcePath, reference);
+    return reference;
+  };
+  const storeGeometry = (
+    bytes,
+    sourcePath,
+    independent = false,
+    expectedSha256 = null,
+  ) => {
     const sha256 = hash(bytes),
       reference = `geometry/${sha256}.b3dm`,
       destination = path.join(outputRoot, reference);
@@ -117,21 +135,23 @@ export function prepareSnapshotGeometry({
       throw Error("Previous immutable background hash changed");
     if (!assets.has(reference)) {
       fs.mkdirSync(path.dirname(destination), { recursive: true });
-      try {
-        if (independent) copyGeometryFile(sourcePath, destination);
-        else fs.linkSync(sourcePath, destination);
-      } catch (error) {
-        if (!["EXDEV", "EPERM", "ENOTSUP"].includes(error.code)) throw error;
-        copyGeometryFile(sourcePath, destination);
+      if (!sourcePath) fs.writeFileSync(destination, bytes);
+      else {
+        try {
+          if (independent) copyGeometryFile(sourcePath, destination);
+          else fs.linkSync(sourcePath, destination);
+        } catch (error) {
+          if (!["EXDEV", "EPERM", "ENOTSUP"].includes(error.code)) throw error;
+          copyGeometryFile(sourcePath, destination);
+        }
       }
       assets.set(reference, {
         path: reference,
         sourcePath: destination,
         sha256,
-        bytes: info.size,
+        bytes: bytes.length,
       });
     }
-    sourceCache.set(sourcePath, reference);
     return reference;
   };
   const background = structuredClone(base.tileset),
@@ -324,8 +344,31 @@ export function prepareSnapshotGeometry({
       throw Error("Candidate geometry resolves outside approved POI assets");
     return actual;
   };
+  const highlightedCache = new Map();
+  const highlightedGeometry = async (source) => {
+    if (!highlightedCache.has(source)) {
+      const stat = fs.lstatSync(source);
+      if (!stat.isFile() || stat.size > 128 * 1024 * 1024)
+        throw Error("Invalid staged highlighted geometry source");
+      const bytes = fs.readFileSync(source);
+      const capped = await capHighlightedTextures(
+        bytes,
+        maximumTextureDimension,
+      );
+      highlightedCache.set(
+        source,
+        storeGeometry(capped, capped === bytes ? source : null),
+      );
+    }
+    return highlightedCache.get(source);
+  };
   const inlined = new Set();
-  const inline = (tile, from, depth = 0) => {
+  const inlineChildren = async (children, from, depth) => {
+    const result = [];
+    for (const child of children) result.push(await inline(child, from, depth));
+    return result;
+  };
+  const inline = async (tile, from, depth = 0) => {
     if (depth > 32) throw Error("External POI tileset nesting exceeds bound");
     const result = structuredClone(tile),
       uri = result.content?.uri ?? result.content?.url;
@@ -338,27 +381,26 @@ export function prepareSnapshotGeometry({
         if (!external.root) throw Error("External POI tileset has no root");
         delete result.content;
         result.children = [
-          ...(result.children ?? []).map((child) =>
-            inline(child, from, depth + 1),
-          ),
-          inline(external.root, source, depth + 1),
+          ...(await inlineChildren(result.children ?? [], from, depth + 1)),
+          await inline(external.root, source, depth + 1),
         ];
         inlined.delete(source);
         return result;
       }
       if (!uri.endsWith(".b3dm"))
         throw Error("Unsupported candidate geometry type");
-      result.content = { ...result.content, uri: geometry(source) };
+      result.content = {
+        ...result.content,
+        uri: await highlightedGeometry(source),
+      };
       delete result.content.url;
     }
     if (result.children)
-      result.children = result.children.map((child) =>
-        inline(child, from, depth + 1),
-      );
+      result.children = await inlineChildren(result.children, from, depth + 1);
     return result;
   };
   const overlay = read(combinedPath);
-  overlay.root = inline(overlay.root, combinedPath);
+  overlay.root = await inline(overlay.root, combinedPath);
   const snapshotId = path.basename(runDir),
     geometryAssets = [...assets.values()].sort((a, b) =>
       a.path.localeCompare(b.path),
@@ -379,6 +421,7 @@ export function prepareSnapshotGeometry({
     schemaVersion: "snapshot-geometry-inputs-v1",
     snapshotId,
     geometryAssets,
+    highlightedTextureMaxPx: maximumTextureDimension,
     renderBase: {
       releaseId: base.releaseId,
       path: base.file,
@@ -412,6 +455,11 @@ export function loadPreparedSnapshotGeometry(runDir) {
     descriptor.snapshotId !== path.basename(runDir)
   )
     throw Error("Invalid prepared snapshot geometry identity");
+  if (
+    descriptor.highlightedTextureMaxPx !== undefined &&
+    descriptor.highlightedTextureMaxPx !== highlightedTextureCap()
+  )
+    throw Error("Highlighted texture cap changed since geometry was prepared");
   for (const [name, sha256] of [
     ["background-tileset.json", descriptor.backgroundSha256],
     ["tileset.json", descriptor.overlaySha256],

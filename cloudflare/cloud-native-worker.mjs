@@ -7,6 +7,7 @@ import VOICE_POLICY from "../data/realtime-voice-policy.json" with { type: "json
 import { createRealtimeRelay } from "./realtime-relay.mjs";
 import { D1VoiceBudgetRepository } from "./voice-budget-repository.mjs";
 import snapshotGeometry from "../scripts/lib/snapshot-geometry-contract.cjs";
+import regionalIndex from "../scripts/lib/regional-background-index.cjs";
 
 const {
   validateSnapshotGeometryReferences,
@@ -588,12 +589,22 @@ export async function cloudSnapshotResponse(
     reference === manifest.tilesetRef ||
     reference === manifest.backgroundTilesetRef
   ) {
-    const response = json(
-      geometryInventory ? assets[reference] : publicTileset(assets[reference]),
-      {
-        cacheControl: immutable,
-      },
-    );
+    const tileset = geometryInventory
+      ? assets[reference]
+      : publicTileset(assets[reference]);
+    const body =
+      reference === manifest.backgroundTilesetRef
+        ? regionalIndex.regionalBackgroundIndex(tileset, url)
+        : tileset;
+    if (!body)
+      return json(
+        errorEnvelope(
+          "snapshot_asset_not_active",
+          "Background index branch was not found.",
+        ),
+        { status: 404 },
+      );
+    const response = json(body, { cacheControl: immutable });
     return request.method === "HEAD"
       ? withSecurityHeaders(new Response(null, { headers: response.headers }))
       : response;

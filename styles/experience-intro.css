@@ -1,6 +1,8 @@
 @import url("./design-tokens.css");
 
-.map-brand {
+.map-brand,
+body:has(> .experience-intro) > .map-brand,
+body:has(> .event-discovery) > .map-brand {
   display: none;
 }
 
@@ -206,6 +208,13 @@
   backdrop-filter: blur(0) saturate(1);
   -webkit-backdrop-filter: blur(0) saturate(1);
   pointer-events: none;
+}
+
+body:has(> .event-discovery) > .experience-intro {
+  background-color: #f3f7f8;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition-property: opacity;
 }
 
 .experience-intro.is-leaving .experience-intro__content {

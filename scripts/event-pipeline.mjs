@@ -44,7 +44,11 @@ import { hostname } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { assessDirectSourceRecord, normalizeRun, normalizeText } from "./event-normalizer.mjs";
+import {
+  assessDirectSourceRecord,
+  normalizeRun,
+  normalizeText,
+} from "./event-normalizer.mjs";
 import {
   collectSource,
   validateSourcePolicy,
@@ -116,7 +120,10 @@ import {
   singaporeWindowToMonthEnd,
 } from "./lib/event-pipeline/cli-contract.mjs";
 import { collectKakioutLeads } from "./lib/event-sources/kakiout-leads.mjs";
-import { collectKakioutForPublication, kakioutSourceRecord } from "./lib/event-sources/kakiout-integration.mjs";
+import {
+  collectKakioutForPublication,
+  kakioutSourceRecord,
+} from "./lib/event-sources/kakiout-integration.mjs";
 import {
   buildEventDashboardPayloadFromRun,
   syncEventDashboard,
@@ -1023,56 +1030,98 @@ function singaporeWindow(dateText, config = readPipelineConfig()) {
 
 async function collectLeadsCommand(options) {
   const compareDirect = options["assess-as-direct"] === true;
-  if (options.source !== "kakiout" ||
-      Object.keys(options).some((key) => !["source", "month", "assess-as-direct"].includes(key)) ||
-      (options["assess-as-direct"] !== undefined && !compareDirect))
-    fail("Usage: npm run event-pipeline -- collect-leads --source kakiout [--month YYYY-MM] [--assess-as-direct]");
+  if (
+    options.source !== "kakiout" ||
+    Object.keys(options).some(
+      (key) => !["source", "month", "assess-as-direct"].includes(key),
+    ) ||
+    (options["assess-as-direct"] !== undefined && !compareDirect)
+  )
+    fail(
+      "Usage: npm run event-pipeline -- collect-leads --source kakiout [--month YYYY-MM] [--assess-as-direct]",
+    );
   if (process.env.CI_EXTERNAL_SERVICES === "forbidden")
     fail("Live Kakiout discovery is disabled in ordinary CI");
   const window = singaporeCalendarMonth(options.month);
   const config = readPipelineConfig();
   const source = config.discoverySources?.kakiout;
-  if (!source || source.providerId !== "kakiout" ||
-      source.endpoint !== "https://kakiout.com/api/v1/events")
+  if (
+    !source ||
+    source.providerId !== "kakiout" ||
+    source.endpoint !== "https://kakiout.com/api/v1/events"
+  )
     fail("Missing or invalid Kakiout discovery source configuration");
-  assertProviderAllowed(loadProviderPolicy(join(ROOT, "data/provider-policy.json")), source.providerId, {
-    url: source.endpoint,
-  });
+  assertProviderAllowed(
+    loadProviderPolicy(join(ROOT, "data/provider-policy.json")),
+    source.providerId,
+    {
+      url: source.endpoint,
+    },
+  );
   const month = window.start.slice(0, 7);
   acquireLock(`kakiout-${month}`);
   try {
     const descriptions = new Map();
     const result = await collectKakioutLeads({
-      source, window, requestPolicy: config.requestPolicy,
-      onPage: compareDirect ? ({ response }) => {
-        for (const event of response.data) descriptions.set(event.id, event.summary?.en);
-      } : undefined,
+      source,
+      window,
+      requestPolicy: config.requestPolicy,
+      onPage: compareDirect
+        ? ({ response }) => {
+            for (const event of response.data)
+              descriptions.set(event.id, event.summary?.en);
+          }
+        : undefined,
     });
-    const asOf = compareDirect ? singaporeWindow(undefined, config).start : null;
-    const directAssessment = compareDirect ? {
-      asOf,
-      records: result.leads.map((lead) => {
-        const record = kakioutSourceRecord(lead, descriptions.get(lead.sourceEventId));
-        const assessment = assessDirectSourceRecord("Kakiout", record, asOf);
-        return { sourceEventId: lead.sourceEventId, title: lead.title, ...assessment };
-      }),
-    } : null;
+    const asOf = compareDirect
+      ? singaporeWindow(undefined, config).start
+      : null;
+    const directAssessment = compareDirect
+      ? {
+          asOf,
+          records: result.leads.map((lead) => {
+            const record = kakioutSourceRecord(
+              lead,
+              descriptions.get(lead.sourceEventId),
+            );
+            const assessment = assessDirectSourceRecord(
+              "Kakiout",
+              record,
+              asOf,
+            );
+            return {
+              sourceEventId: lead.sourceEventId,
+              title: lead.title,
+              ...assessment,
+            };
+          }),
+        }
+      : null;
     const discoveryRoot = join(OUTPUT_ROOT, "discovery");
     mkdirSync(discoveryRoot, { recursive: true });
-    const reportPath = join(mkdtempSync(join(discoveryRoot, `kakiout-${month}-`)), "leads.json");
+    const reportPath = join(
+      mkdtempSync(join(discoveryRoot, `kakiout-${month}-`)),
+      "leads.json",
+    );
     writeJson(reportPath, {
       schemaVersion: "1.0",
       collectedAt: new Date().toISOString(),
       ...result,
       ...(directAssessment ? { directAssessment } : {}),
     });
-    process.stdout.write(`${JSON.stringify({
-      complete: true,
-      source: result.source,
-      window,
-      counts: result.counts,
-      reportPath,
-    }, null, 2)}\n`);
+    process.stdout.write(
+      `${JSON.stringify(
+        {
+          complete: true,
+          source: result.source,
+          window,
+          counts: result.counts,
+          reportPath,
+        },
+        null,
+        2,
+      )}\n`,
+    );
   } finally {
     releaseLock();
   }
@@ -1467,12 +1516,16 @@ function start(options) {
     fail("--source currently supports only kakiout");
   if (kakioutOnly && (!initialApproved.snapshot || catalogueRecovery))
     fail("Scoped Kakiout integration requires an intact active snapshot");
-  if (kakioutOnly && !manifest.sources.some(({ name, enabled }) => name === "Kakiout" && enabled))
+  if (
+    kakioutOnly &&
+    !manifest.sources.some(({ name, enabled }) => name === "Kakiout" && enabled)
+  )
     fail("Scoped Kakiout integration requires the enabled Kakiout adapter");
   const window = singaporeWindow(options.date, config);
-  const collectionWindow = config.windowMode === "calendar-month"
-    ? singaporeCalendarMonth(window.start.slice(0, 7))
-    : window;
+  const collectionWindow =
+    config.windowMode === "calendar-month"
+      ? singaporeCalendarMonth(window.start.slice(0, 7))
+      : window;
   const timestamp = new Date()
     .toISOString()
     .replace(/[-:]/g, "")
@@ -1507,7 +1560,9 @@ function start(options) {
       timezone: manifest.timezone,
       window,
       collectionWindow,
-      ...(kakioutOnly ? { retainedSourceHealth: initialApproved.snapshot.sourceHealth } : {}),
+      ...(kakioutOnly
+        ? { retainedSourceHealth: initialApproved.snapshot.sourceHealth }
+        : {}),
       manifestSnapshot: {
         path: "manifest.snapshot.md",
         sha256: manifestSha256,
@@ -1539,8 +1594,11 @@ function start(options) {
             collectionOrder: source.collectionOrder,
             precedence: source.precedence,
             status:
-              source.operatingMode === "disabled" ? "disabled" :
-                kakioutOnly && source.name !== "Kakiout" ? "retained" : "pending",
+              source.operatingMode === "disabled"
+                ? "disabled"
+                : kakioutOnly && source.name !== "Kakiout"
+                  ? "retained"
+                  : "pending",
             counts: null,
             artifactRefs: [],
             error:
@@ -2431,14 +2489,23 @@ function validateSourceEvidence(runDir, state, result) {
     }
     if (result.completion.providerReportedTotal !== null) {
       const total = result.completion.providerTotalEvidence;
-      if (!total || !declared.has(total.artifactRef) ||
-          jsonPointer(readJson(artifactPath(runDir, total.artifactRef)), total.jsonPointer) !==
-            result.completion.providerReportedTotal)
+      if (
+        !total ||
+        !declared.has(total.artifactRef) ||
+        jsonPointer(
+          readJson(artifactPath(runDir, total.artifactRef)),
+          total.jsonPointer,
+        ) !== result.completion.providerReportedTotal
+      )
         fail("Discovery total does not match its provider evidence");
       for (const recordRef of result.invalidSourceRecordRefs) {
         const base = baseArtifactRef(recordRef);
-        if (!declared.has(base)) fail(`Discovery listing evidence does not exist: ${base}`);
-        jsonPointer(readJson(artifactPath(runDir, base)), pointerFromArtifactRef(recordRef));
+        if (!declared.has(base))
+          fail(`Discovery listing evidence does not exist: ${base}`);
+        jsonPointer(
+          readJson(artifactPath(runDir, base)),
+          pointerFromArtifactRef(recordRef),
+        );
       }
     }
     return;
@@ -2847,11 +2914,17 @@ async function collectSourceCommand(options) {
       result = await collectKakioutForPublication({
         ...input,
         definition: config.discoverySources.kakiout,
-        registry: loadEventAuthorityRegistry(join(ROOT, "data/event-authority-registry.json")),
+        registry: loadEventAuthorityRegistry(
+          join(ROOT, "data/event-authority-registry.json"),
+        ),
         knownEvents: [...corroborationRecords, ...currentEvents],
       });
     } catch (error) {
-      result = { status: "failed", error: error.message, sourceRole: "discovery" };
+      result = {
+        status: "failed",
+        error: error.message,
+        sourceRole: "discovery",
+      };
     }
   } else {
     result = await collectSource(input);
@@ -5642,7 +5715,7 @@ async function stageFrontend(options) {
         sourceBytes: backgroundPolicy.sourceBytes,
         outputBytes: backgroundPolicy.outputBytes,
       };
-      const geometry = prepareSnapshotGeometry({
+      const geometry = await prepareSnapshotGeometry({
         root: assetRoot(),
         runDir,
         assetsRoot,
@@ -5740,7 +5813,7 @@ async function stageFrontend(options) {
     results.snapshotGeometry?.status === "success"
   ) {
     try {
-      results.poiSeparation = verifySnapshotGeometry({
+      results.poiSeparation = await verifySnapshotGeometry({
         root: assetRoot(),
         runDir,
         assetsRoot,

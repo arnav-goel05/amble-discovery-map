@@ -12,7 +12,11 @@ import { loadPublicSnapshot } from "./activity-scenes/shared/api-client.js";
 import { withRequestDeadline } from "./activity-scenes/shared/request-deadline.js";
 import { createSnapshotStatus } from "./activity-scenes/snapshot-status.js";
 import { attachMapNotice } from "./activity-scenes/shared/map-notice-stack.js";
-import { createExperienceIntro } from "./activity-scenes/experience-intro.js";
+import {
+  createExperienceIntro,
+  createForegroundClock,
+  getInitialSceneFailure,
+} from "./activity-scenes/experience-intro.js";
 import {
   createMapWithStartupErrors,
   mapStartupFailureCode,
@@ -54,6 +58,11 @@ const EXPLORE_CAMERA = {
   pitch: 45,
   bearing: -30,
 };
+const DISCOVERY_MAP_STALL_MS = 40_000;
+const DISCOVERY_MAP_MAX_WAIT_MS = 90_000;
+// Snapshot metadata and the parallel catalogue requests have separate deadlines.
+const DISCOVERY_INTRO_TIMEOUT_MS = DISCOVERY_MAP_MAX_WAIT_MS + 25_000;
+const DISCOVERY_MAP_POLL_MS = 120;
 const VOICE_UI_ENABLED = resolveVoiceUiEnabled({
   configuredValue: import.meta.env.VITE_VOICE_UI_ENABLED,
   development: import.meta.env.DEV,
@@ -214,13 +223,53 @@ async function bootstrapApplication() {
   let buildingHighlights = null;
   let map = null;
   let sharedActionDispatch = null;
+  const gateDiscoveryStartup = !legacyMapView && !bypassIntroForE2E;
+  const discoveryClock = gateDiscoveryStartup ? createForegroundClock() : null;
+  let discoveryView = null;
+  let discoveryIntroEntered = false;
+  let discoveryListReady = false;
+  let discoveryListFailure = null;
+  let discoveryMapStartup = "idle";
+  let discoveryMapFailure = null;
   const featureTour = createFeatureTour({
     executeCapability: (actionId, argumentsValue) =>
       sharedActionDispatch?.(actionId, argumentsValue),
   });
   const experienceIntro = createExperienceIntro({
-    skip: bypassIntroForE2E || !legacyMapView,
+    skip: bypassIntroForE2E,
+    ...(gateDiscoveryStartup
+      ? {
+          sceneReady: () =>
+            discoveryListReady &&
+            (discoveryView.getMode() !== "wide" ||
+              discoveryOpeningMapIsReady()),
+          sceneFailure: () =>
+            discoveryListFailure ??
+            (discoveryView?.getMode() === "wide"
+              ? discoveryMapFailure
+              : null) ??
+            getInitialSceneFailure(),
+          recheckWhileReady: true,
+          loadingTimeoutMs: DISCOVERY_INTRO_TIMEOUT_MS,
+          loadingNow: discoveryClock.now,
+          onComplete: () => {
+            discoveryIntroEntered = true;
+            if (discoveryView.isMapVisible() && discoveryMapStartup === "ready")
+              buildingHighlights?.finishInitialViewTracking();
+            discoveryView.element.inert = false;
+            discoveryView.element.removeAttribute("aria-hidden");
+            const focusTarget =
+              discoveryView.getMode() === "wide"
+                ? map?.getCanvas()
+                : discoveryView.element.querySelector(
+                    "#event-discovery-heading",
+                  );
+            focusTarget?.focus({ preventScroll: true });
+          },
+        }
+      : {}),
     onEnter: () => {
+      if (gateDiscoveryStartup) return;
       if (!map || hasInitialCameraHash) {
         window.setTimeout(() => featureTour.start(), 850);
         return;
@@ -299,6 +348,7 @@ async function bootstrapApplication() {
         fetchedAt: activeSnapshot.metadata.publishedAt,
       });
     } catch (error) {
+      discoveryListFailure = error.code ?? "snapshot_unavailable";
       document.body.dataset.snapshotState = "unavailable";
       document.body.dataset.snapshotError =
         error.code ?? "snapshot_unavailable";
@@ -309,12 +359,15 @@ async function bootstrapApplication() {
   let eventSceneController = null;
   let performanceVariantController = null;
   let startMapPromise = null;
+  let mapStartRevision = 0;
   let canStartMap = false;
   let mapCanvas = null;
   let savedDiscoveryCamera = null;
   let mapErrorNotice = null;
+  let mapStartupTimer = null;
+  let mapMarkersMounted = false;
   let assetManifest = null;
-  const discoveryView = legacyMapView
+  discoveryView = legacyMapView
     ? null
     : createEventDiscoveryView({
         root: document.body,
@@ -326,15 +379,39 @@ async function bootstrapApplication() {
           eventSceneController?.dispatch("event.clearfilters"),
         onModeChange: (mode) => {
           eventSceneController?.refreshDiscoveryMode();
+          if (gateDiscoveryStartup && mode !== "wide" && discoveryListReady) {
+            if (discoveryMapFailure)
+              experienceIntro.resumeAfterFailure(discoveryMapFailure);
+            experienceIntro.resumeAfterFailure("interface_loading_timeout");
+          }
           if (mode === "phone") disposeMap(map);
-          else if (canStartMap) ensureMap();
+          else if (canStartMap && shouldStartMap()) ensureMap();
+          if (gateDiscoveryStartup) experienceIntro.recheck();
         },
         onMapVisibilityChange: (visible) => {
-          if (visible) map?.resize();
+          if (!canStartMap) return;
+          if (visible) {
+            map?.resize();
+            ensureMap();
+          } else {
+            stopMapStartupWatch();
+            if (!discoveryIntroEntered && discoveryMapStartup === "ready")
+              discoveryMapStartup = "idle";
+          }
+        },
+        onMapRetry: () => {
+          if (discoveryMapStartup !== "failed") return;
+          discoveryMapFailure = null;
+          discoveryMapStartup = "idle";
+          ensureMap();
         },
         onZoomIn: () => map?.zoomIn({ duration: mapZoomDuration() }),
         onZoomOut: () => map?.zoomOut({ duration: mapZoomDuration() }),
       });
+  if (gateDiscoveryStartup) {
+    discoveryView.element.inert = true;
+    discoveryView.element.setAttribute("aria-hidden", "true");
+  }
   const mapZoomDuration = () =>
     window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 300;
   const locationController = createLocationController({
@@ -370,8 +447,11 @@ async function bootstrapApplication() {
       ({ id }) => id === "landmark-event-pills",
     );
     if (discoveryView && eventSceneController) {
-      document.body.dataset.interfaceUsableAt = String(performance.now());
-      document.body.dataset.interfaceUsable = "true";
+      discoveryListReady = !discoveryListFailure;
+      if (!gateDiscoveryStartup) {
+        document.body.dataset.interfaceUsableAt = String(performance.now());
+        document.body.dataset.interfaceUsable = "true";
+      }
     }
     void discoveryAreasPromise.then(() => {
       if (
@@ -416,7 +496,7 @@ async function bootstrapApplication() {
     if (event.button !== undefined && event.button !== 0) return;
     dismissOpenOverlaysFromMapClick(event);
   };
-  async function startMap() {
+  async function startMap(revision) {
     const transitContextPromise = loadContextAsset(transitContextUrl);
     const [
       { AmbientLight, DirectionalLight, LightingEffect },
@@ -427,8 +507,12 @@ async function bootstrapApplication() {
       import("maplibre-gl"),
       import("./map-layers/building-highlight-layers"),
     ]);
-    if (discoveryView?.getMode() === "phone") return false;
-    if (!contextNoticesActive) return false;
+    if (
+      revision !== mapStartRevision ||
+      !shouldStartMap() ||
+      !contextNoticesActive
+    )
+      return false;
     // Vite bundles the worker's shared ESM imports with this URL.
     maplibregl.setWorkerUrl(maplibreWorkerUrl);
     const localBuildingAssets = await loadLocalBuildingAssetManifest({
@@ -451,12 +535,17 @@ async function bootstrapApplication() {
         release: buildingAssetRelease,
         snapshot: injectedSnapshot,
         activeMetadata: activeSnapshot?.metadata,
+        regionalBackground: gateDiscoveryStartup,
         geometryFixture:
           import.meta.env.VITE_AMBLE_E2E_GEOMETRY_FIXTURE === "1",
       });
     assetManifest =
       injectedSnapshot?.buildingAssetManifest ?? localBuildingAssets.manifest;
-    if (discoveryView?.getMode() === "phone" || !contextNoticesActive)
+    if (
+      revision !== mapStartRevision ||
+      !shouldStartMap() ||
+      !contextNoticesActive
+    )
       return false;
     const optimizedTilesMemoryMb = 192;
     const baseMapSource = offlineE2eMap
@@ -500,7 +589,7 @@ async function bootstrapApplication() {
             '<a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> / <a href="https://carto.com/attributions">CARTO</a> / <a href="https://www.sla.gov.sg/">SLA</a> / <a href="https://www.onemap.gov.sg/legal/termsofuse.html">OneMap</a>',
         };
 
-    map = window._map = createMapWithStartupErrors(maplibregl, {
+    const mapOptions = {
       container: "map",
       attributionControl: false,
       style: {
@@ -533,6 +622,9 @@ async function bootstrapApplication() {
       renderWorldCopies: false,
       hash: true,
       ...(savedDiscoveryCamera ?? INITIAL_CAMERA),
+    };
+    map = window._map = createMapWithStartupErrors(maplibregl, mapOptions, {
+      onContainerReplaced: discoveryView?.replaceMapElement,
     });
     installMapErrorReporting(map);
     globalThis.__performanceDiagnostics?.attachMap?.(map);
@@ -570,6 +662,7 @@ async function bootstrapApplication() {
 
     buildingHighlights = createBuildingHighlightLayerManager({
       assetManifest,
+      trackInitialView: gateDiscoveryStartup,
       background: {
         data: assetManifest?.background?.url ?? tilesetUrl,
         maximumMemoryUsage: optimizedTilesMemoryMb,
@@ -716,7 +809,7 @@ async function bootstrapApplication() {
     };
 
     const currentMap = map;
-    currentMap.once("load", async () => {
+    const activateMap = async () => {
       document.body.dataset.mapLoaded = "true";
       addOverlayLayers();
       // Geometry and optional geographic context load in parallel, never serially.
@@ -726,7 +819,8 @@ async function bootstrapApplication() {
         discoveryAreasPromise,
       ]);
       if (!contextNoticesActive || map !== currentMap) return;
-      eventSceneController?.attachMap(map, discoveryAreaAsset);
+      eventSceneController?.attachMap(currentMap, discoveryAreaAsset);
+      mapMarkersMounted = Boolean(eventSceneController);
       if (transitContext) transitContextAsset = transitContext;
       document.body.dataset.mapContextState =
         discoveryAreaAsset.features.length && transitContext
@@ -904,33 +998,156 @@ async function bootstrapApplication() {
         if (legacyMapView) dockActivityActions();
       };
 
-      start();
+      await start();
+    };
+    currentMap.once("load", () => {
+      void activateMap().catch((error) => {
+        if (map !== currentMap) return;
+        if (gateDiscoveryStartup && discoveryMapStartup !== "ready")
+          failDiscoveryMap(mapStartupFailureCode(error));
+        console.error("Amble could not finish starting the map.", error);
+      });
     });
 
+    if (gateDiscoveryStartup) {
+      const handleOpeningViewportChange = () => {
+        if (map === currentMap) invalidateOpeningMapView();
+      };
+      currentMap.on("movestart", handleOpeningViewportChange);
+      currentMap.on("resize", handleOpeningViewportChange);
+      currentMap.on("webglcontextlost", () =>
+        queueMicrotask(() => {
+          if (
+            map === currentMap &&
+            (discoveryMapStartup !== "ready" || !discoveryIntroEntered)
+          ) {
+            failDiscoveryMap("map_graphics_context_lost");
+          }
+        }),
+      );
+    }
     currentMap.once("remove", () => {
       if (map !== currentMap) return;
       if (legacyMapView) cleanupAppLayers({ mapRemoved: true });
       else disposeMap(currentMap, { remove: false });
     });
-    document.body.dataset.mapState = "available";
+    if (!gateDiscoveryStartup) document.body.dataset.mapState = "available";
     mapErrorNotice?.remove();
     mapErrorNotice = null;
     return true;
   }
 
+  function shouldStartMap() {
+    if (
+      gateDiscoveryStartup &&
+      (discoveryListFailure || discoveryMapStartup === "failed")
+    )
+      return false;
+    return (
+      legacyMapView ||
+      (bypassIntroForE2E && discoveryView.getMode() !== "phone") ||
+      discoveryView.isMapVisible()
+    );
+  }
+
+  function stopMapStartupWatch() {
+    if (mapStartupTimer !== null) clearInterval(mapStartupTimer);
+    mapStartupTimer = null;
+  }
+
+  function failDiscoveryMap(reason) {
+    discoveryMapStartup = "failed";
+    discoveryMapFailure = reason;
+    document.body.dataset.mapState = "unavailable";
+    discoveryView.setMapStartup("failed", reason);
+    disposeMap(map, { preserveStartupFailure: true });
+    queueMicrotask(experienceIntro.recheck);
+  }
+
+  function invalidateOpeningMapView() {
+    if (discoveryIntroEntered || discoveryMapStartup !== "ready") return;
+    discoveryMapStartup = "idle";
+    if (discoveryView.isMapVisible()) watchDiscoveryMapStartup();
+    queueMicrotask(experienceIntro.recheck);
+  }
+
+  function discoveryOpeningMapIsReady() {
+    if (discoveryMapStartup !== "ready") return false;
+    const geometry = buildingHighlights?.getInitialViewStatus();
+    if (geometry === "ready") return true;
+    if (geometry === "failed") failDiscoveryMap("map_geometry_failed");
+    else invalidateOpeningMapView();
+    return false;
+  }
+
+  function watchDiscoveryMapStartup() {
+    if (mapStartupTimer !== null || discoveryMapStartup === "ready") return;
+    discoveryMapStartup = "loading";
+    document.body.dataset.mapState = "loading";
+    discoveryView.setMapStartup("loading");
+    const { dataset } = document.body;
+    const mapLoadProgress = () =>
+      [
+        dataset.mapInitializedAt,
+        dataset.mapLoaded,
+        dataset.tilesetLoadedAt,
+        dataset.poiCombinedTilesetLoaded,
+        dataset.tileLoadCount,
+        dataset.poiTileLoadCount,
+      ].join(":");
+    const startedAt = discoveryClock.now();
+    let lastProgressAt = startedAt;
+    let previousProgress = mapLoadProgress();
+    mapStartupTimer = setInterval(() => {
+      const geometry = buildingHighlights?.getInitialViewStatus();
+      if (geometry === "failed") {
+        failDiscoveryMap("map_geometry_failed");
+      } else if (mapMarkersMounted && geometry === "ready") {
+        stopMapStartupWatch();
+        discoveryMapStartup = "ready";
+        discoveryView.setMapStartup("ready");
+        if (discoveryIntroEntered)
+          buildingHighlights.finishInitialViewTracking();
+        document.body.dataset.mapState = "available";
+        document.body.dataset.mapStartupReadyAt = String(performance.now());
+      } else {
+        const now = discoveryClock.now();
+        const progress = mapLoadProgress();
+        if (progress !== previousProgress) {
+          previousProgress = progress;
+          lastProgressAt = now;
+        }
+        if (
+          now - lastProgressAt >= DISCOVERY_MAP_STALL_MS ||
+          now - startedAt >= DISCOVERY_MAP_MAX_WAIT_MS
+        ) {
+          failDiscoveryMap("map_loading_timeout");
+        }
+      }
+    }, DISCOVERY_MAP_POLL_MS);
+  }
+
   function ensureMap() {
+    if (!shouldStartMap()) return;
+    if (gateDiscoveryStartup) watchDiscoveryMapStartup();
     if (!startMapPromise) {
-      startMapPromise = startMap()
+      const revision = ++mapStartRevision;
+      startMapPromise = startMap(revision)
         .then((started) => {
-          if (!started) startMapPromise = null;
+          if (!started && revision === mapStartRevision) startMapPromise = null;
         })
         .catch((error) => {
-          disposeMap(map);
+          if (revision !== mapStartRevision) return;
           startMapPromise = null;
           if (discoveryView?.getMode() === "phone") return;
-          document.body.dataset.mapState = "unavailable";
-          if (legacyMapView) showMapStartupFailure(error);
-          else showDiscoveryMapFailure(error);
+          if (gateDiscoveryStartup) {
+            failDiscoveryMap(mapStartupFailureCode(error));
+          } else {
+            disposeMap(map);
+            document.body.dataset.mapState = "unavailable";
+            if (legacyMapView) showMapStartupFailure(error);
+            else showDiscoveryMapFailure(error);
+          }
           console.error("Amble could not start the map.", error);
         });
     }
@@ -959,8 +1176,21 @@ async function bootstrapApplication() {
     mapErrorNotice = notice;
   }
 
-  function disposeMap(currentMap, { remove = true } = {}) {
-    if (!currentMap || currentMap !== map) return;
+  function disposeMap(
+    currentMap,
+    { remove = true, preserveStartupFailure = false } = {},
+  ) {
+    if (currentMap && currentMap !== map) return;
+    stopMapStartupWatch();
+    mapStartRevision++;
+    startMapPromise = null;
+    if (gateDiscoveryStartup && !preserveStartupFailure) {
+      discoveryMapStartup = "idle";
+      discoveryMapFailure = null;
+      discoveryView.setMapStartup("idle");
+      delete document.body.dataset.mapState;
+    }
+    if (!currentMap) return;
     savedDiscoveryCamera = {
       center: currentMap.getCenter(),
       zoom: currentMap.getZoom(),
@@ -968,6 +1198,7 @@ async function bootstrapApplication() {
       bearing: currentMap.getBearing(),
     };
     map = null;
+    mapMarkersMounted = false;
     delete window._map;
     mapCanvas?.removeEventListener("click", dismissPanelsFromMap);
     mapCanvas = null;
@@ -982,10 +1213,10 @@ async function bootstrapApplication() {
     buildingHighlights?.destroy();
     buildingHighlights = null;
     locationController.stopWatch();
-    startMapPromise = null;
     if (remove) currentMap.remove();
     delete document.body.dataset.mapInitialized;
     delete document.body.dataset.mapLoaded;
+    delete document.body.dataset.mapStartupReadyAt;
   }
 
   const reconcileActiveSnapshot = async () => {
@@ -1020,6 +1251,7 @@ async function bootstrapApplication() {
           selectBuildingAssetUrls({
             release: buildingAssetRelease,
             activeMetadata: next.metadata,
+            regionalBackground: gateDiscoveryStartup,
             geometryFixture:
               import.meta.env.VITE_AMBLE_E2E_GEOMETRY_FIXTURE === "1",
           }).background,
@@ -1076,6 +1308,7 @@ async function bootstrapApplication() {
     globalThis.__performanceDiagnostics?.destroy?.();
     delete globalThis.__performanceDiagnostics;
     experienceIntro.destroy();
+    discoveryClock?.destroy();
     featureTour.destroy();
     disposeMap(map, { remove: !mapRemoved });
     eventSceneController?.finalize();
@@ -1091,7 +1324,7 @@ async function bootstrapApplication() {
   };
 
   canStartMap = true;
-  if (discoveryView?.getMode() !== "phone") await ensureMap();
+  if (shouldStartMap()) await ensureMap();
   if (import.meta.hot) import.meta.hot.dispose(cleanupAppLayers);
 }
 

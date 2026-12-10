@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import { cloudSnapshotResponse } from "../cloudflare/cloud-native-worker.mjs";
+import projection from "../scripts/lib/regional-background-index.cjs";
 
 function fixture() {
   const bytes = Buffer.from("published immutable geometry fixture bytes");
@@ -50,6 +51,38 @@ function request(snapshot, reference = null, init = {}) {
     init,
   );
 }
+
+test("cloud serves deferred background branches from the same active snapshot", async () => {
+  const { snapshot, path } = fixture();
+  const background = snapshot.assets["background-tileset.json"];
+  const branch = {
+    boundingVolume: { region: [1.81, 0.0235, 1.8103, 0.0238, 0, 60] },
+    geometricError: 20,
+    children: [{ content: { uri: path } }],
+  };
+  snapshot.assets["background-tileset.json"] = {
+    ...background,
+    geometricError: 100,
+    root: { refine: "ADD", children: [branch] },
+  };
+  const rootRequest = request(
+    snapshot,
+    `background-tileset.json?backgroundIndex=${projection.PROJECTION}`,
+  );
+  const rootResponse = await cloudSnapshotResponse(rootRequest, undefined, {
+    snapshot,
+  });
+  assert.equal(rootResponse.status, 200);
+  const root = (await rootResponse.json()).root;
+  const branchRequest = new Request(
+    new URL(root.children[0].content.uri, rootRequest.url),
+  );
+  const response = await cloudSnapshotResponse(branchRequest, undefined, {
+    snapshot,
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).root, { ...branch, refine: "ADD" });
+});
 
 test("cloud snapshot metadata and both geometry manifests use the same active snapshot", async () => {
   const { snapshot, path } = fixture();

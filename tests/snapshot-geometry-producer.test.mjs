@@ -102,9 +102,9 @@ function fixture(t) {
   return { root, runDir, assetsRoot, releasePath, manifest, transform };
 }
 
-test("pinned render hierarchy restores omitted legacy nodes and leaves unchanged nodes on the exact immutable release", (t) => {
+test("pinned render hierarchy restores omitted legacy nodes and leaves unchanged nodes on the exact immutable release", async (t) => {
   const f = fixture(t),
-    result = prepareSnapshotGeometry(f),
+    result = await prepareSnapshotGeometry(f),
     prepared = loadPreparedSnapshotGeometry(f.runDir);
   assert.deepEqual(result.overriddenBackgroundUris, ["5/18/3_0.b3dm"]);
   const background = JSON.parse(prepared.background);
@@ -127,9 +127,9 @@ test("pinned render hierarchy restores omitted legacy nodes and leaves unchanged
   }
 });
 
-test("external POI JSON is inlined with transforms and refinement preserved and every binary inventory-addressed", (t) => {
+test("external POI JSON is inlined with transforms and refinement preserved and every binary inventory-addressed", async (t) => {
   const f = fixture(t);
-  prepareSnapshotGeometry(f);
+  await prepareSnapshotGeometry(f);
   const prepared = loadPreparedSnapshotGeometry(f.runDir),
     overlay = JSON.parse(prepared.overlay);
   assert.equal(overlay.root.content, undefined);
@@ -148,12 +148,12 @@ test("external POI JSON is inlined with transforms and refinement preserved and 
   assert.equal(inventory.assets.length, 2);
 });
 
-test("unbound staged background, altered pinned inputs, and metadata tampering fail closed", (t) => {
+test("unbound staged background, altered pinned inputs, and metadata tampering fail closed", async (t) => {
   const f = fixture(t);
   write(path.join(f.assetsRoot, "optimized-tiles/9/9/9_0.b3dm"), tile(3));
-  assert.throws(() => prepareSnapshotGeometry(f), /absent from pinned/);
+  await assert.rejects(() => prepareSnapshotGeometry(f), /absent from pinned/);
   fs.rmSync(path.join(f.assetsRoot, "optimized-tiles/9"), { recursive: true });
-  prepareSnapshotGeometry(f);
+  await prepareSnapshotGeometry(f);
   fs.appendFileSync(
     path.join(f.runDir, "frontend/snapshot-geometry/tileset.json"),
     " ",
@@ -162,19 +162,22 @@ test("unbound staged background, altered pinned inputs, and metadata tampering f
     () => loadPreparedSnapshotGeometry(f.runDir),
     /metadata changed/,
   );
-  prepareSnapshotGeometry(f);
+  await prepareSnapshotGeometry(f);
   fs.appendFileSync(f.manifest, " ");
   assert.throws(
     () => loadPreparedSnapshotGeometry(f.runDir),
     /Pinned render inputs changed/,
   );
-  assert.throws(() => prepareSnapshotGeometry(f), /manifest hash mismatch/);
+  await assert.rejects(
+    () => prepareSnapshotGeometry(f),
+    /manifest hash mismatch/,
+  );
 });
 
-test("produced graph stages into a real immutable snapshot with independent verified binary files", (t) => {
+test("produced graph stages into a real immutable snapshot with independent verified binary files", async (t) => {
   const f = fixture(t);
   write(path.join(f.assetsRoot, "optimized-tiles/6/38/5_0.b3dm"), tile(3));
-  prepareSnapshotGeometry(f);
+  await prepareSnapshotGeometry(f);
   const prepared = loadPreparedSnapshotGeometry(f.runDir);
   const snapshot = approvedSnapshot({
     snapshotId: path.basename(f.runDir),
@@ -221,7 +224,7 @@ test("produced graph stages into a real immutable snapshot with independent veri
   );
 });
 
-test("overlay resolution cannot traverse or fall back to background/data files", (t) => {
+test("overlay resolution cannot traverse or fall back to background/data files", async (t) => {
   const f = fixture(t),
     file = path.join(
       f.assetsRoot,
@@ -231,7 +234,7 @@ test("overlay resolution cannot traverse or fall back to background/data files",
     asset: { version: "1.0" },
     root: node("../../../optimized-tiles/5/18/3_0.b3dm"),
   });
-  assert.throws(
+  await assert.rejects(
     () => prepareSnapshotGeometry(f),
     /escapes approved POI assets/,
   );
@@ -243,7 +246,7 @@ test("overlay resolution cannot traverse or fall back to background/data files",
     asset: { version: "1.0" },
     root: node("../../../data/unrelated.json"),
   });
-  assert.throws(
+  await assert.rejects(
     () => prepareSnapshotGeometry(f),
     /escapes approved POI assets/,
   );

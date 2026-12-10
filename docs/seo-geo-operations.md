@@ -6,8 +6,8 @@
   validated against `tests/fixtures/site-discovery/identity.json`.
 - `public/brand/amble-wordmark.png` and `public/brand/amble-map-mark.png` are Amble-owned
   repository assets. `event-map-logo.png`, `favicon-32.png`, and `apple-touch-icon.png` are
-  deterministic size variants of the approved abstract neighbourhood mark. The mark uses five
-  navy city blocks, a winding negative-space street, and one teal block to represent discovery.
+  size variants of the approved neighbourhood mark. It combines tilted navy and teal map blocks
+  with a miniature 3D neighbourhood in the open centre.
 - `amble-social-card.png` was finalized on 2026-07-18 from the owner-supplied capture of the
   real desktop event map and the owned wordmark. The deterministic crop-safe composition is
   1200×630 and 196,366 bytes; it introduces no fictional landmark or alternate product UI.

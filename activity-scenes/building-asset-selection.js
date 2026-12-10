@@ -5,14 +5,19 @@ export function selectBuildingAssetUrls({
   snapshot = null,
   activeMetadata = null,
   geometryFixture = false,
+  regionalBackground = false,
 }) {
+  const snapshotBackground = activeMetadata?.backgroundTilesetRef;
+  const backgroundIndex =
+    regionalBackground && snapshotBackground
+      ? `${snapshotBackground}${snapshotBackground.includes("?") ? "&" : "?"}backgroundIndex=regional-v2`
+      : snapshotBackground;
   return {
     background:
       snapshot?.backgroundTilesetUrl ??
       (geometryFixture
         ? "/optimized-tiles/tileset.json"
-        : (activeMetadata?.backgroundTilesetRef ??
-          release.background.tilesetUrl)),
+        : (backgroundIndex ?? release.background.tilesetUrl)),
     overlays:
       snapshot?.poiTilesetUrl ??
       (geometryFixture

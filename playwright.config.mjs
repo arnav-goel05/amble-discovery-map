@@ -7,6 +7,7 @@ const releaseDesktopMatrix =
 const releaseCompactMatrix =
   process.env.PLAYWRIGHT_RELEASE_COMPACT_MATRIX === "1";
 const geometryFixture = process.env.PLAYWRIGHT_GEOMETRY_FIXTURE === "1";
+const enableStartupIntro = process.env.PLAYWRIGHT_ENABLE_INTRO === "1";
 const skipDeviceSupport = process.env.PLAYWRIGHT_SKIP_DEVICE_SUPPORT === "1";
 const skipVoiceUi = process.env.PLAYWRIGHT_SKIP_VOICE_UI === "1";
 const geometryEnvironment = geometryFixture
@@ -94,7 +95,7 @@ export default defineConfig({
     ? undefined
     : {
         // Exercise retained optional features explicitly; production defaults stay disabled.
-        command: `AMBLE_BROWSER_TEST=1 VITE_RESTAURANT_UI_ENABLED=true VITE_PLAN_UI_ENABLED=true VITE_VOICE_UI_ENABLED=true VITE_AMBLE_E2E_BYPASS_INTRO=1 ${geometryEnvironment} PLAN_STORE_ROOT=/tmp/onemap-plan-playwright ADMIN_DATABASE_PATH=/tmp/onemap-admin-playwright.sqlite ADMIN_SECURE_COOKIES=0 ADMIN_PASSWORD_HASH='scrypt$v1$playwright-test-salt$h2xsKXSwyvwSJcOnD7jT1Rk_ZmaQsTCrbV_a4Hl8roNa_aXf0vca7ZiZv1So0degt4ElNIZPwUkPv6emJ4ZgAA' TELEGRAM_BOT_USERNAME=WhatsHereTestBot TELEGRAM_WEBHOOK_SECRET=test-secret node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${testPort} --strictPort`,
+        command: `AMBLE_BROWSER_TEST=1 VITE_RESTAURANT_UI_ENABLED=true VITE_PLAN_UI_ENABLED=true VITE_VOICE_UI_ENABLED=true VITE_AMBLE_E2E_BYPASS_INTRO=${enableStartupIntro ? "0" : "1"} ${geometryEnvironment} PLAN_STORE_ROOT=/tmp/onemap-plan-playwright ADMIN_DATABASE_PATH=/tmp/onemap-admin-playwright.sqlite ADMIN_SECURE_COOKIES=0 ADMIN_PASSWORD_HASH='scrypt$v1$playwright-test-salt$h2xsKXSwyvwSJcOnD7jT1Rk_ZmaQsTCrbV_a4Hl8roNa_aXf0vca7ZiZv1So0degt4ElNIZPwUkPv6emJ4ZgAA' TELEGRAM_BOT_USERNAME=WhatsHereTestBot TELEGRAM_WEBHOOK_SECRET=test-secret node node_modules/vite/bin/vite.js --host 127.0.0.1 --port ${testPort} --strictPort`,
         url: `http://127.0.0.1:${testPort}`,
         reuseExistingServer,
         timeout: 30_000,

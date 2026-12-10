@@ -1,9 +1,7 @@
 import { CompatibleTile3DLayer } from "./compatible-tile3d-layer.js";
 import { MapboxLayer } from "@deck.gl/mapbox";
-import {
-  CompatibleTiles3DLoader,
-  bridgeTilesetError,
-} from "./compatible-tiles3d-loader.js";
+import { TILE_REFINEMENT } from "@loaders.gl/tiles";
+import { CompatibleTiles3DLoader } from "./compatible-tiles3d-loader.js";
 import { createGeometryLoadStatus } from "./geometry-load-status.js";
 
 const BACKGROUND_LAYER_ID = "buildings-3d";
@@ -277,6 +275,266 @@ function incrementBodyCounter(name) {
   );
 }
 
+const drawTrackingClasses = new WeakMap();
+
+class InitialViewTileLayer extends CompatibleTile3DLayer {
+  getSubLayerClass(id, DefaultLayer) {
+    const Layer = super.getSubLayerClass(id, DefaultLayer);
+    if (!drawTrackingClasses.has(Layer)) {
+      drawTrackingClasses.set(
+        Layer,
+        class extends Layer {
+          draw(options) {
+            const capture = this.parent?.props.initialViewCapture;
+            if (!capture?.drawn || this.props.opacity !== capture.opacity)
+              return super.draw(options);
+
+            // A loaded scenegraph can still skip GPU draws while its textures
+            // upload. Check the result returned by luma's model draw call.
+            const models = [...(this.getModels() ?? [])];
+            this.state.scenegraph?.traverse(({ model }) => models.push(model));
+            let drawn = false;
+            let complete = true;
+            const restore = models.map((model) => {
+              const original = model.draw;
+              model.draw = function (...args) {
+                const didDraw = original.apply(this, args);
+                drawn ||= didDraw === true;
+                complete &&= didDraw === true || this.getVertexCount() === 0;
+                return didDraw;
+              };
+              return () => {
+                model.draw = original;
+              };
+            });
+            try {
+              super.draw(options);
+              if (drawn && complete) capture.drawn.add(this.props.tile);
+            } catch (error) {
+              capture.errors.add(this.props.tile);
+              throw error;
+            } finally {
+              restore.forEach((restoreDraw) => restoreDraw());
+            }
+          }
+        },
+      );
+    }
+    return drawTrackingClasses.get(Layer);
+  }
+}
+InitialViewTileLayer.layerName = "InitialViewTileLayer";
+
+function viewportTraversal(tileset, viewport) {
+  // Read the published per-viewport traversal, including unresolved visible
+  // requests that are absent from selectedTiles until their content loads.
+  if (
+    !viewport ||
+    !tileset?.frameNumber ||
+    tileset.traverseCounter > 0 ||
+    !tileset.lastUpdatedVieports?.some((candidate) =>
+      viewport.equals(candidate),
+    )
+  )
+    return null;
+  return tileset.frameStateData?.[viewport.id] ?? null;
+}
+
+function isVisibleInTraversal(tile, tileset) {
+  return (
+    tile._touchedFrame === tileset.frameNumber &&
+    tile.isVisibleAndInRequestVolume
+  );
+}
+
+function isReplacedBySelection(tile, selected) {
+  // A REPLACE ancestor can remain queued after the SDK selects its children.
+  // _shouldRefine tells us the traversal can use the finer coverage. Other
+  // branches, including ADD tiles, still need their own content.
+  if (
+    !tile.hasRenderContent ||
+    tile.refine !== TILE_REFINEMENT.REPLACE ||
+    !tile._shouldRefine
+  )
+    return false;
+  return selected.some((descendant) => {
+    if (
+      !descendant.isVisibleAndInRequestVolume ||
+      !descendant.hasRenderContent ||
+      !requiresInitialDraw(descendant)
+    )
+      return false;
+    for (let parent = descendant.parent; parent; parent = parent.parent)
+      if (parent === tile) return true;
+    return false;
+  });
+}
+
+function hasSelectedCoarseCoverage(tile, selected) {
+  // A selected REPLACE tile is the SDK's coverage for its refining subtree.
+  // Keep ADD branches and tileset metadata outside that substitution.
+  if (
+    !tile.hasRenderContent ||
+    tile.refine !== TILE_REFINEMENT.REPLACE ||
+    selected.includes(tile)
+  )
+    return false;
+  for (
+    let parent = tile.parent;
+    parent?.refine === TILE_REFINEMENT.REPLACE;
+    parent = parent.parent
+  ) {
+    if (
+      parent.hasRenderContent &&
+      parent.isVisibleAndInRequestVolume &&
+      selected.includes(parent) &&
+      requiresInitialDraw(parent)
+    )
+      return true;
+  }
+  return false;
+}
+
+function hasVisibleRequests(tileset, capture, selected, allowCoarseCoverage) {
+  for (const tile of capture.pending)
+    if (
+      isVisibleInTraversal(tile, tileset) &&
+      !tile.contentReady &&
+      !tile.contentFailed &&
+      !isReplacedBySelection(tile, selected) &&
+      !(allowCoarseCoverage && hasSelectedCoarseCoverage(tile, selected))
+    )
+      return true;
+  return false;
+}
+
+export function initialTraversalReadyForFade(
+  tileset,
+  capture,
+  allowCoarseCoverage = false,
+) {
+  const traversal = viewportTraversal(tileset, capture.viewport);
+  if (!traversal) return false;
+  const { selectedTiles } = traversal;
+  return (
+    !hasVisibleRequests(tileset, capture, selectedTiles, allowCoarseCoverage) &&
+    selectedTiles.every(
+      (tile) =>
+        !tile.isVisibleAndInRequestVolume ||
+        !tile.hasRenderContent ||
+        Boolean(tile.content),
+    )
+  );
+}
+
+function createInitialViewCapture(opacity) {
+  return {
+    opacity,
+    drawn: null,
+    enabled: false,
+    finished: false,
+    viewport: null,
+    frame: null,
+    errors: new WeakSet(),
+    pending: new Set(),
+  };
+}
+
+class InitialViewMapboxLayer extends MapboxLayer {
+  render(gl, matrix) {
+    const capture = this.props.initialViewCapture;
+    if (!capture.enabled) return super.render(gl, matrix);
+    capture.drawn = new Set();
+    try {
+      super.render(gl, matrix);
+      capture.viewport = this.deck.props.userData.currentViewport;
+      capture.frame = capture.drawn;
+    } finally {
+      capture.drawn = null;
+    }
+  }
+}
+
+function requiresInitialDraw(tile) {
+  const gltf = tile.content?.gltf;
+  const json = gltf?.json ?? gltf;
+  // Background separation can leave a valid B3DM with an empty glTF scene.
+  // Those files have nothing to submit to WebGL. Unknown or undecoded content
+  // remains required, including any scene with nodes or meshes.
+  const emptyScene =
+    json?.asset?.version === "2.0" &&
+    (json.meshes === undefined ||
+      (Array.isArray(json.meshes) && !json.meshes.length)) &&
+    Array.isArray(json.scenes) &&
+    json.scenes.length > 0 &&
+    json.scenes.every(
+      (scene) =>
+        scene &&
+        (scene.nodes === undefined ||
+          (Array.isArray(scene.nodes) && !scene.nodes.length)),
+    );
+  return !emptyScene;
+}
+
+export function initialLayerStatus(
+  tileset,
+  capture,
+  failures,
+  allowCoarseCoverage = false,
+) {
+  if (failures.metadata) return { status: "failed" };
+  const traversal = viewportTraversal(tileset, capture.viewport);
+  if (!traversal) return { status: "loading" };
+  // The SDK may publish a root tile even if its bounds do not intersect
+  // this camera. Only visible render content can be required here.
+  const selected = traversal.selectedTiles.filter(
+    (tile) =>
+      tile.hasRenderContent &&
+      tile.isVisibleAndInRequestVolume &&
+      requiresInitialDraw(tile),
+  );
+  if (
+    selected.some((tile) => capture.errors.has(tile)) ||
+    [...failures.tiles].some(
+      (tile) =>
+        tile.isVisibleAndInRequestVolume &&
+        (selected.includes(tile) ||
+          (isVisibleInTraversal(tile, tileset) &&
+            !isReplacedBySelection(tile, selected))),
+    )
+  )
+    return { status: "failed" };
+  if (
+    selected.some((tile) => !capture.frame?.has(tile)) ||
+    hasVisibleRequests(tileset, capture, selected, allowCoarseCoverage)
+  )
+    return { status: "loading" };
+  return {
+    status: "ready",
+    signature: JSON.stringify(selected.map((tile) => tile.id).sort()),
+  };
+}
+
+function observeTileLoads(tileset, capture, onError) {
+  const handlers = {
+    onTileError: (tile, message) => onError(new Error(String(message)), tile),
+  };
+  if (capture && !capture.finished) {
+    capture.pending.clear();
+    handlers.onTraversalComplete = (selected) => {
+      // Later passes stop listing requests that have already started. Retain
+      // those until their outcome is known, and use only current visible tiles.
+      for (const frame of Object.values(tileset.frameStateData))
+        for (const tile of frame._requestedTiles) capture.pending.add(tile);
+      for (const tile of capture.pending)
+        if (tile.contentReady || tile.contentFailed || tile.isDestroyed())
+          capture.pending.delete(tile);
+      return selected;
+    };
+  }
+  tileset.setProps(handlers);
+}
+
 function createBackgroundLayer({
   data,
   maximumScreenSpaceError = BACKGROUND_SCREEN_SPACE_ERROR,
@@ -285,16 +543,19 @@ function createBackgroundLayer({
   onContentReady,
   onTileActivity,
   onTilesetError,
+  initialViewCapture,
 }) {
   let contentReady = false;
-  const onError = (error) => {
+  const onError = (error, tile) => {
     incrementBodyCounter("tileErrorCount");
-    onTilesetError?.(error);
+    onTilesetError?.(error, tile);
     console.warn("Tile load error", error);
   };
-  return new MapboxLayer({
+  const Layer = initialViewCapture ? InitialViewMapboxLayer : MapboxLayer;
+  return new Layer({
     id: BACKGROUND_LAYER_ID,
-    type: CompatibleTile3DLayer,
+    type: initialViewCapture ? InitialViewTileLayer : CompatibleTile3DLayer,
+    ...(initialViewCapture ? { initialViewCapture } : {}),
     tileFadeDuration: window.matchMedia?.("(prefers-reduced-motion: reduce)")
       .matches
       ? 0
@@ -317,7 +578,7 @@ function createBackgroundLayer({
       },
     },
     onTilesetLoad: (tileset) => {
-      tileset.setProps({ onTileError: bridgeTilesetError(onError) });
+      observeTileLoads(tileset, initialViewCapture, onError);
       document.body.dataset.tilesetLoadedAt = String(performance.now());
       document.body.dataset.tilesetLoaded = "true";
       onTilesetReady(tileset);
@@ -341,16 +602,19 @@ function createPoiLayer({
   onContentReady,
   onTileActivity,
   onTilesetError,
+  initialViewCapture,
 }) {
   let contentReady = false;
-  const onError = (error) => {
+  const onError = (error, tile) => {
     incrementBodyCounter("poiTileErrorCount");
-    onTilesetError?.(error);
+    onTilesetError?.(error, tile);
     console.warn("Combined POI tile load error", error);
   };
-  return new MapboxLayer({
+  const Layer = initialViewCapture ? InitialViewMapboxLayer : MapboxLayer;
+  return new Layer({
     id: POI_LAYER_ID,
-    type: CompatibleTile3DLayer,
+    type: initialViewCapture ? InitialViewTileLayer : CompatibleTile3DLayer,
+    ...(initialViewCapture ? { initialViewCapture } : {}),
     tileFadeDuration: window.matchMedia?.("(prefers-reduced-motion: reduce)")
       .matches
       ? 0
@@ -375,7 +639,7 @@ function createPoiLayer({
       },
     },
     onTilesetLoad: (tileset) => {
-      tileset.setProps({ onTileError: bridgeTilesetError(onError) });
+      observeTileLoads(tileset, initialViewCapture, onError);
       document.body.dataset.poiCombinedTilesetLoaded = "true";
       onTilesetReady(tileset);
     },
@@ -400,6 +664,7 @@ export function createBuildingHighlightLayerManager({
   pois,
   poiTilesetUrl,
   diagnosticWorkloads = null,
+  trackInitialView = false,
   onBackgroundReady,
   onBackgroundError,
   onPoiReady,
@@ -446,6 +711,24 @@ export function createBuildingHighlightLayerManager({
   let movementGeneration = 0;
   let movementReadinessSignature = "";
   let movementReadinessChangedAt = 0;
+  const backgroundCapture = createInitialViewCapture(BACKGROUND_OPACITY);
+  const poiCapture = createInitialViewCapture(1);
+  const backgroundFailures = { metadata: false, tiles: new Set() };
+  const poiFailures = { metadata: false, tiles: new Set() };
+  let initialViewCandidate = null;
+  let initialViewTrackingFinished = !trackInitialView;
+
+  const recordInitialFailure = (failures, tile) => {
+    if (initialViewTrackingFinished) return;
+    if (tile) failures.tiles.add(tile);
+    else failures.metadata = true;
+  };
+
+  const resetInitialView = () => {
+    initialViewCandidate = null;
+    backgroundCapture.viewport = poiCapture.viewport = null;
+    backgroundCapture.frame = poiCapture.frame = null;
+  };
 
   const updateAssetState = () => {
     let state = initialManifestState.state;
@@ -581,6 +864,7 @@ export function createBuildingHighlightLayerManager({
   const backgroundLayer = background3dEnabled
     ? createBackgroundLayer({
         ...background,
+        initialViewCapture: trackInitialView ? backgroundCapture : null,
         maximumScreenSpaceError: backgroundScreenSpaceError,
         onTilesetReady: (tileset) => {
           backgroundTileset = tileset;
@@ -588,7 +872,8 @@ export function createBuildingHighlightLayerManager({
         },
         onContentReady: onBackgroundReady,
         onTileActivity: () => noteTileActivity({ background: true }),
-        onTilesetError: (error) => {
+        onTilesetError: (error, tile) => {
+          recordInitialFailure(backgroundFailures, tile);
           backgroundFailed = true;
           if (!backgroundRevealed) geometryLoadStatus?.update({ failed: true });
           updateAssetState();
@@ -607,6 +892,10 @@ export function createBuildingHighlightLayerManager({
     highlighted3dEnabled && configuredPois.length
       ? createPoiLayer({
           data: combinedPoiTilesetUrl,
+          initialViewCapture:
+            trackInitialView && !initialViewTrackingFinished
+              ? poiCapture
+              : null,
           opacity: backgroundRevealed ? 1 : PRELOAD_OPACITY,
           onTilesetReady: (tileset) => {
             poiTileset = tileset;
@@ -614,7 +903,8 @@ export function createBuildingHighlightLayerManager({
           },
           onContentReady: onPoiReady,
           onTileActivity: () => noteTileActivity(),
-          onTilesetError: (error) => {
+          onTilesetError: (error, tile) => {
+            recordInitialFailure(poiFailures, tile);
             overlayFailed = true;
             if (!backgroundRevealed)
               geometryLoadStatus?.update({ failed: true });
@@ -675,11 +965,29 @@ export function createBuildingHighlightLayerManager({
       readiness.loaded &&
       poiViewReadiness.loaded &&
       Date.now() - stableSince >= INITIAL_VIEW_SETTLE_MS;
+    const visibleTraversalsLoaded =
+      !initialViewTrackingFinished &&
+      Date.now() - lastReadinessChange >= INITIAL_VIEW_SETTLE_MS &&
+      (!backgroundLayer ||
+        initialTraversalReadyForFade(
+          backgroundTileset,
+          backgroundCapture,
+          true,
+        )) &&
+      (!poiLayer || initialTraversalReadyForFade(poiTileset, poiCapture));
     const loaded =
       !map.isMoving?.() &&
-      (normallyLoaded || (readinessTimedOut && selectedViewsRenderable));
+      (normallyLoaded ||
+        visibleTraversalsLoaded ||
+        (readinessTimedOut && selectedViewsRenderable));
     if (loaded && !backgroundRevealed) {
-      if (background3dEnabled) animateBuildingOpacity(BACKGROUND_OPACITY, 1);
+      if (backgroundLayer || poiLayer)
+        // The gated opening covers the map until full-opacity draws complete.
+        animateBuildingOpacity(
+          BACKGROUND_OPACITY,
+          1,
+          trackInitialView ? 0 : BACKGROUND_FADE_MS,
+        );
       else backgroundRevealed = true;
     }
     document.body.dataset.backgroundViewLoaded = String(loaded);
@@ -722,6 +1030,7 @@ export function createBuildingHighlightLayerManager({
 
   const handleMoveStart = () => {
     if (!started) return;
+    if (!initialViewTrackingFinished) resetInitialView();
     cancelMovementReveal();
     setTileTraversal(true);
     document.body.dataset.movementBuildingReadiness = "moving";
@@ -830,6 +1139,7 @@ export function createBuildingHighlightLayerManager({
     );
     map.on?.("movestart", handleMoveStart);
     map.on?.("moveend", handleMoveEnd);
+    if (trackInitialView) map.on?.("resize", resetInitialView);
     initialReadinessTimer = window.setTimeout(pollInitialReadiness, 0);
     updateMetadata();
     updateAssetState();
@@ -837,10 +1147,13 @@ export function createBuildingHighlightLayerManager({
   };
 
   const destroy = () => {
+    resetInitialView();
+    backgroundCapture.enabled = poiCapture.enabled = false;
     geometryLoadStatus?.destroy();
     geometryLoadStatus = null;
     map.off?.("movestart", handleMoveStart);
     map.off?.("moveend", handleMoveEnd);
+    if (trackInitialView) map.off?.("resize", resetInitialView);
     if (initialReadinessTimer !== null) clearTimeout(initialReadinessTimer);
     cancelMovementReveal();
     if (opacityAnimationFrame !== null)
@@ -873,10 +1186,13 @@ export function createBuildingHighlightLayerManager({
       nextTilesetUrl !== combinedPoiTilesetUrl ||
       backgroundTilesetUrl !== background.data;
     if (!geometryChanged) return { ...result, changed: false };
+    resetInitialView();
     if (backgroundTilesetUrl !== background.data) {
       background.data = backgroundTilesetUrl;
       backgroundTileset = null;
       backgroundFailed = false;
+      backgroundFailures.metadata = false;
+      backgroundFailures.tiles.clear();
       backgroundLayer?.setProps({ data: backgroundTilesetUrl });
       document.body.dataset.backgroundTilesetUrl = backgroundTilesetUrl;
     }
@@ -885,6 +1201,8 @@ export function createBuildingHighlightLayerManager({
     combinedPoiTilesetUrl = nextTilesetUrl;
     poiTileset = null;
     overlayFailed = false;
+    poiFailures.metadata = false;
+    poiFailures.tiles.clear();
     overlayReloadCount += 1;
     poiLayer = makePoiLayer();
     if (started && poiLayer) {
@@ -913,6 +1231,75 @@ export function createBuildingHighlightLayerManager({
       : "empty-overlay";
     updateMetadata();
     return { ...result, changed: true };
+  };
+
+  const finishInitialViewTracking = () => {
+    if (initialViewTrackingFinished) return;
+    initialViewTrackingFinished = true;
+    map.off?.("resize", resetInitialView);
+    for (const tileset of [backgroundTileset, poiTileset])
+      tileset?.setProps({ onTraversalComplete: (selected) => selected });
+    for (const capture of [backgroundCapture, poiCapture]) {
+      capture.enabled = false;
+      capture.finished = true;
+      capture.pending.clear();
+    }
+    backgroundFailures.tiles.clear();
+    poiFailures.tiles.clear();
+    resetInitialView();
+  };
+
+  const getInitialViewStatus = () => {
+    if (!started) return "loading";
+    if (initialViewTrackingFinished) return "ready";
+    if (map.isMoving?.()) return "loading";
+    const zoom = map.getZoom?.();
+    const inView = ([min, max]) => zoom == null || (zoom >= min && zoom < max);
+    const layers = [];
+    if (backgroundLayer && inView(BACKGROUND_ZOOM_RANGE))
+      layers.push([
+        backgroundTileset,
+        backgroundCapture,
+        backgroundFailures,
+        true,
+      ]);
+    if (poiLayer && inView(POI_ZOOM_RANGE))
+      layers.push([poiTileset, poiCapture, poiFailures]);
+    if (layers.length === 0) return "ready";
+    const results = layers.map((args) => initialLayerStatus(...args));
+    if (results.some(({ status }) => status === "failed")) {
+      backgroundCapture.enabled = poiCapture.enabled = false;
+      return "failed";
+    }
+    const viewport = layers[0][1].viewport;
+    if (
+      results.some(({ status }) => status === "loading") ||
+      layers.some(([, capture]) => !viewport?.equals(capture.viewport))
+    ) {
+      initialViewCandidate = null;
+    } else {
+      const signature = results.map((result) => result.signature).join("|");
+      if (
+        initialViewCandidate?.signature !== signature ||
+        !viewport.equals(initialViewCandidate?.viewport)
+      ) {
+        initialViewCandidate = {
+          signature,
+          viewport,
+          since: performance.now(),
+        };
+      }
+      if (
+        performance.now() - initialViewCandidate.since >=
+        INITIAL_VIEW_SETTLE_MS
+      ) {
+        return "ready";
+      }
+    }
+    for (const [, capture] of layers) capture.enabled = true;
+    if (initialReadinessTimer === null && opacityAnimationFrame === null)
+      map.triggerRepaint?.();
+    return "loading";
   };
 
   const diagnosticTilesetSnapshot = (tileset) => {
@@ -968,6 +1355,8 @@ export function createBuildingHighlightLayerManager({
   return {
     destroy,
     diagnosticSnapshot,
+    finishInitialViewTracking,
+    getInitialViewStatus,
     isBackgroundViewLoaded,
     reconcile,
     setDiagnosticTileTraversal,

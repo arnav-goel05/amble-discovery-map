@@ -3,6 +3,24 @@ const DEFAULT_POLL_INTERVAL_MS = 120;
 const DEFAULT_READY_SETTLE_MS = 0;
 const DEFAULT_LOADING_TIMEOUT_MS = 15_000;
 
+export function createForegroundClock() {
+  let hiddenSince = document.hidden ? performance.now() : null;
+  let hiddenDuration = 0;
+  const updateVisibility = () => {
+    if (document.hidden) hiddenSince ??= performance.now();
+    else if (hiddenSince !== null) {
+      hiddenDuration += performance.now() - hiddenSince;
+      hiddenSince = null;
+    }
+  };
+  document.addEventListener("visibilitychange", updateVisibility);
+  return {
+    now: () => (hiddenSince ?? performance.now()) - hiddenDuration,
+    destroy: () =>
+      document.removeEventListener("visibilitychange", updateVisibility),
+  };
+}
+
 function createMarkup() {
   const root = document.createElement("div");
   root.id = INTRO_ID;
@@ -48,8 +66,14 @@ export function createExperienceIntro({
   pollIntervalMs = DEFAULT_POLL_INTERVAL_MS,
   readySettleMs = DEFAULT_READY_SETTLE_MS,
   loadingTimeoutMs = DEFAULT_LOADING_TIMEOUT_MS,
+  loadingNow = () => performance.now(),
   sceneReady = () => isInitialSceneReady(),
   sceneFailure = () => getInitialSceneFailure(),
+  recheckWhileReady = false,
+  onComplete = () =>
+    document
+      .querySelector(".maplibregl-canvas")
+      ?.focus({ preventScroll: true }),
   onEnter = () => {},
   onRetry = () => globalThis.location?.reload(),
 } = {}) {
@@ -61,6 +85,8 @@ export function createExperienceIntro({
       destroy() {},
       reveal() {},
       showFailure() {},
+      resumeAfterFailure() {},
+      recheck() {},
       enter: () => false,
     };
   }
@@ -73,9 +99,10 @@ export function createExperienceIntro({
   let removalTimer = null;
   let ready = false;
   let failed = false;
+  let leaving = false;
   let dismissed = false;
   let sceneReadySince = null;
-  const waitingSince = performance.now();
+  let waitingSince = loadingNow();
 
   document.body.dataset.experienceIntro = "loading";
   root.focus({ preventScroll: true });
@@ -88,7 +115,7 @@ export function createExperienceIntro({
   const reveal = (reason = "scene-ready") => {
     if (ready || failed || dismissed) return;
     ready = true;
-    stopWaiting();
+    if (!recheckWhileReady) stopWaiting();
     document.body.dataset.experienceIntro = "ready";
     document.body.dataset.interfaceUsableAt = String(performance.now());
     document.body.dataset.interfaceUsable = "true";
@@ -98,13 +125,29 @@ export function createExperienceIntro({
     button.hidden = false;
     button.disabled = false;
     requestAnimationFrame(() => {
-      root.classList.add("is-ready");
+      if (ready && !failed) root.classList.add("is-ready");
     });
   };
 
+  const cancelDismissal = () => {
+    if (!leaving) return;
+    leaving = false;
+    clearTimeout(removalTimer);
+    removalTimer = null;
+    root.classList.remove("is-leaving");
+  };
+
   const showFailure = (reason = "application_failed") => {
-    if (ready || failed || dismissed) return false;
+    if ((ready && !recheckWhileReady) || failed || dismissed) return false;
     failed = true;
+    ready = false;
+    cancelDismissal();
+    root.classList.remove("is-ready");
+    if (recheckWhileReady) {
+      delete document.body.dataset.interfaceUsable;
+      delete document.body.dataset.interfaceUsableAt;
+      delete root.dataset.readyReason;
+    }
     stopWaiting();
     sceneReadySince = null;
     document.body.dataset.experienceIntro = "error";
@@ -113,10 +156,17 @@ export function createExperienceIntro({
     button.hidden = true;
     button.disabled = true;
     errorMessage.hidden = false;
+    const message = {
+      webgl2_unavailable:
+        "The 3D map needs WebGL2 graphics. Use a modern browser with hardware acceleration enabled, then try again after changing your settings.",
+      map_loading_timeout:
+        "The 3D map is taking too long to prepare. Try again to restart it.",
+      map_geometry_failed:
+        "Some of the 3D buildings couldn't load. Try again to reload the map.",
+    }[reason];
     errorMessage.querySelector("span").textContent =
-      reason === "webgl2_unavailable"
-        ? "The 3D map needs WebGL2 graphics. Use a modern browser with hardware acceleration enabled, then try again after changing your settings."
-        : "Singapore couldn't finish loading. Check your connection and try again.";
+      message ??
+      "Singapore couldn't finish loading. Check your connection and try again.";
     root.classList.add("is-error");
     requestAnimationFrame(() => retryButton.focus({ preventScroll: true }));
     return true;
@@ -133,10 +183,43 @@ export function createExperienceIntro({
       if (performance.now() - sceneReadySince >= readySettleMs)
         reveal("scene-ready");
     } else {
+      if (ready) {
+        cancelDismissal();
+        ready = false;
+        waitingSince = loadingNow();
+        document.body.dataset.experienceIntro = "loading";
+        delete document.body.dataset.interfaceUsable;
+        delete document.body.dataset.interfaceUsableAt;
+        delete root.dataset.readyReason;
+        if (document.activeElement === button)
+          root.focus({ preventScroll: true });
+        root.classList.remove("is-ready");
+        button.disabled = true;
+        button.hidden = true;
+        loading.hidden = false;
+      }
       sceneReadySince = null;
-      if (performance.now() - waitingSince >= loadingTimeoutMs)
+      if (loadingNow() - waitingSince >= loadingTimeoutMs)
         showFailure("interface_loading_timeout");
     }
+  };
+
+  const recheck = () => {
+    if (recheckWhileReady && !failed && !dismissed) checkScene();
+  };
+
+  const resumeAfterFailure = (reason) => {
+    if (!failed || dismissed || root.dataset.failureReason !== reason) return;
+    failed = false;
+    waitingSince = loadingNow();
+    delete root.dataset.failureReason;
+    document.body.dataset.experienceIntro = "loading";
+    root.classList.remove("is-error");
+    root.focus({ preventScroll: true });
+    errorMessage.hidden = true;
+    loading.hidden = false;
+    pollTimer = setInterval(checkScene, pollIntervalMs);
+    checkScene();
   };
 
   const retry = () => {
@@ -145,19 +228,37 @@ export function createExperienceIntro({
     return true;
   };
 
+  const keepFocusInIntro = (event) => {
+    if (event.key !== "Tab" || !root.isConnected) return;
+    event.preventDefault();
+    const focusTarget = failed
+      ? retryButton
+      : ready && !leaving
+        ? button
+        : root;
+    focusTarget.focus({ preventScroll: true });
+  };
+
   const finishDismissal = () => {
+    recheck();
+    if (!leaving || dismissed) return;
+    leaving = false;
+    dismissed = true;
+    stopWaiting();
+    clearTimeout(removalTimer);
+    removalTimer = null;
+    document.removeEventListener("keydown", keepFocusInIntro);
     if (!root.isConnected) return;
     root.remove();
     document.body.dataset.experienceIntro = "complete";
-    document
-      .querySelector(".maplibregl-canvas")
-      ?.focus({ preventScroll: true });
+    onComplete();
   };
 
   const dismiss = () => {
-    if (!ready || dismissed) return false;
-    dismissed = true;
-    stopWaiting();
+    recheck();
+    if (!ready || leaving || dismissed) return false;
+    leaving = true;
+    if (!recheckWhileReady) stopWaiting();
     button.disabled = true;
     onEnter();
     root.classList.add("is-leaving");
@@ -167,26 +268,22 @@ export function createExperienceIntro({
   };
 
   const handleTransitionEnd = (event) => {
-    if (
-      dismissed &&
-      event.target === root &&
-      event.propertyName === "opacity"
-    ) {
-      clearTimeout(removalTimer);
-      removalTimer = null;
+    if (leaving && event.target === root && event.propertyName === "opacity")
       finishDismissal();
-    }
   };
 
   button.addEventListener("click", dismiss);
   retryButton.addEventListener("click", retry);
   root.addEventListener("transitionend", handleTransitionEnd);
+  document.addEventListener("keydown", keepFocusInIntro);
   pollTimer = setInterval(checkScene, pollIntervalMs);
   checkScene();
 
   return {
     reveal,
     showFailure,
+    resumeAfterFailure,
+    recheck,
     enter: dismiss,
     destroy() {
       dismissed = true;
@@ -195,6 +292,7 @@ export function createExperienceIntro({
       button.removeEventListener("click", dismiss);
       retryButton.removeEventListener("click", retry);
       root.removeEventListener("transitionend", handleTransitionEnd);
+      document.removeEventListener("keydown", keepFocusInIntro);
       root.remove();
     },
   };

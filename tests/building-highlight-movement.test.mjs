@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { TILE_REFINEMENT } from "@loaders.gl/tiles";
 
 import {
   backgroundViewReadiness,
   buildingFadeProgress,
   buildingMovementReadiness,
+  initialLayerStatus,
+  initialTraversalReadyForFade,
   LOCAL_BUILDING_RENDER_POLICY,
   movementRevealDecision,
   optionalTilesetViewReadiness,
@@ -247,4 +250,229 @@ test("progressive rendering keeps traversal active until the complete selection 
     reveal: true,
     state: "ready",
   });
+});
+
+test("initial view waits for actual draw evidence alongside intentionally empty tiles", () => {
+  const background = {
+    id: "background",
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: true,
+  };
+  const offscreen = {
+    id: "offscreen",
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: false,
+  };
+  const empty = {
+    id: "empty-background",
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: true,
+    content: { gltf: { asset: { version: "2.0" }, scenes: [{ nodes: [] }] } },
+  };
+  const nonempty = {
+    id: "nonempty-background",
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: true,
+    content: {
+      gltf: {
+        asset: { version: "2.0" },
+        scenes: [{ nodes: [] }],
+        meshes: [{}],
+      },
+    },
+  };
+  const viewport = { id: "map", equals: (candidate) => candidate === viewport };
+  const traversal = {
+    selectedTiles: [background, empty, offscreen],
+    _requestedTiles: [],
+  };
+  const tileset = {
+    frameNumber: 1,
+    lastUpdatedVieports: [viewport],
+    frameStateData: { map: traversal },
+  };
+  const capture = {
+    viewport,
+    frame: new Set(),
+    errors: new WeakSet(),
+    pending: new Set(),
+  };
+  const failures = { metadata: false, tiles: new Set() };
+
+  assert.equal(
+    initialLayerStatus(tileset, capture, failures).status,
+    "loading",
+  );
+  capture.frame.add(background);
+  assert.equal(initialLayerStatus(tileset, capture, failures).status, "ready");
+
+  traversal.selectedTiles.push(nonempty);
+  assert.equal(
+    initialLayerStatus(tileset, capture, failures).status,
+    "loading",
+  );
+  capture.errors.add(nonempty);
+  assert.equal(initialLayerStatus(tileset, capture, failures).status, "failed");
+
+  traversal.selectedTiles = [empty];
+  capture.frame.clear();
+  assert.equal(initialLayerStatus(tileset, capture, failures).status, "ready");
+
+  const undecoded = { ...background, id: "undecoded", _touchedFrame: 1 };
+  capture.pending.add(undecoded);
+  assert.equal(
+    initialLayerStatus(tileset, capture, failures).status,
+    "loading",
+  );
+  capture.pending.clear();
+  traversal.selectedTiles.push(undecoded);
+  assert.equal(
+    initialLayerStatus(tileset, capture, failures).status,
+    "loading",
+  );
+  traversal.selectedTiles = [empty];
+  failures.tiles.add(undecoded);
+  assert.equal(initialLayerStatus(tileset, capture, failures).status, "failed");
+  failures.tiles.clear();
+
+  traversal.selectedTiles = [offscreen];
+  capture.pending.add(offscreen);
+  assert.equal(initialLayerStatus(tileset, capture, failures).status, "ready");
+});
+
+test("initial view requires a pending coarse tile until its selected replacement draws", () => {
+  const parent = {
+    id: "parent",
+    refine: TILE_REFINEMENT.REPLACE,
+    _shouldRefine: true,
+    _touchedFrame: 1,
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: true,
+  };
+  const child = {
+    id: "child",
+    parent,
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: true,
+  };
+  const viewport = { id: "map", equals: (candidate) => candidate === viewport };
+  const traversal = { selectedTiles: [child] };
+  const tileset = {
+    frameNumber: 1,
+    lastUpdatedVieports: [viewport],
+    frameStateData: { map: traversal },
+  };
+  const capture = {
+    viewport,
+    frame: new Set(),
+    errors: new WeakSet(),
+    pending: new Set([parent]),
+  };
+  const failures = { metadata: false, tiles: new Set() };
+  const status = () => initialLayerStatus(tileset, capture, failures).status;
+
+  assert.equal(status(), "loading");
+  capture.frame.add(child);
+  assert.equal(status(), "ready");
+
+  parent.refine = TILE_REFINEMENT.ADD;
+  assert.equal(status(), "loading");
+  parent.refine = TILE_REFINEMENT.REPLACE;
+  parent._shouldRefine = false;
+  assert.equal(status(), "loading");
+  parent._shouldRefine = true;
+  capture.pending.add({
+    ...parent,
+    id: "uncovered-leaf",
+    _shouldRefine: false,
+  });
+  assert.equal(status(), "loading");
+
+  capture.pending.clear();
+  parent.contentFailed = true;
+  failures.tiles.add(parent);
+  assert.equal(status(), "ready");
+  traversal.selectedTiles = [];
+  assert.equal(status(), "failed");
+});
+
+test("an empty published background view does not delay the initial opacity fade", () => {
+  const viewport = { id: "map", equals: (candidate) => candidate === viewport };
+  const traversal = { selectedTiles: [] };
+  const tileset = {
+    frameNumber: 1,
+    lastUpdatedVieports: [viewport],
+    frameStateData: { map: traversal },
+  };
+  const capture = { viewport, pending: new Set() };
+  assert.equal(initialTraversalReadyForFade(tileset, capture), true);
+
+  const background = {
+    id: "background",
+    hasRenderContent: true,
+    _touchedFrame: 1,
+    isVisibleAndInRequestVolume: true,
+  };
+  capture.pending.add(background);
+  assert.equal(initialTraversalReadyForFade(tileset, capture), false);
+  background.isVisibleAndInRequestVolume = false;
+  assert.equal(initialTraversalReadyForFade(tileset, capture), true);
+
+  background.isVisibleAndInRequestVolume = true;
+  background.contentReady = true;
+  traversal.selectedTiles.push(background);
+  assert.equal(initialTraversalReadyForFade(tileset, capture), false);
+  background.content = {};
+  assert.equal(initialTraversalReadyForFade(tileset, capture), true);
+});
+
+test("drawn coarse background coverage allows finer requests to finish after entry", () => {
+  const parent = {
+    id: "parent",
+    refine: TILE_REFINEMENT.REPLACE,
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: true,
+    content: {},
+  };
+  const child = {
+    id: "child",
+    parent,
+    refine: TILE_REFINEMENT.REPLACE,
+    _touchedFrame: 1,
+    hasRenderContent: true,
+    isVisibleAndInRequestVolume: true,
+  };
+  const viewport = { id: "map", equals: (candidate) => candidate === viewport };
+  const traversal = { selectedTiles: [parent] };
+  const tileset = {
+    frameNumber: 1,
+    lastUpdatedVieports: [viewport],
+    frameStateData: { map: traversal },
+  };
+  const capture = {
+    viewport,
+    frame: new Set(),
+    errors: new WeakSet(),
+    pending: new Set([child]),
+  };
+  const failures = { metadata: false, tiles: new Set() };
+  const backgroundStatus = () =>
+    initialLayerStatus(tileset, capture, failures, true).status;
+
+  assert.equal(initialTraversalReadyForFade(tileset, capture, true), true);
+  assert.equal(initialTraversalReadyForFade(tileset, capture), false);
+  assert.equal(backgroundStatus(), "loading");
+
+  capture.frame.add(parent);
+  assert.equal(backgroundStatus(), "ready");
+  assert.equal(
+    initialLayerStatus(tileset, capture, failures).status,
+    "loading",
+  );
+
+  child.refine = TILE_REFINEMENT.ADD;
+  assert.equal(backgroundStatus(), "loading");
+  child.refine = TILE_REFINEMENT.REPLACE;
+  traversal.selectedTiles = [];
+  assert.equal(backgroundStatus(), "loading");
 });

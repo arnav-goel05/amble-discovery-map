@@ -4,12 +4,12 @@ import "./event-sidebar-filters.css";
 const GROUP_LABELS = {
   what: "What",
   when: "When",
-  where: "Where",
   price: "Price",
+  where: "Where",
 };
 const ANY_PRICE = { id: "price:any", dimension: "price", label: "Any price" };
 const WHERE_LOOKUP_KINDS = new Set(["area", "landmark", "venue"]);
-const WHERE_ORDER = ["anywhere", "radius", "bounds", "placement"];
+const WHERE_ORDER = ["anywhere", "radius"];
 const LOOKUP_LIMIT = 6;
 
 function element(tag, attributes = {}) {
@@ -314,11 +314,7 @@ export function createEventSidebarFilters({
       let options = catalog.groups[dimension];
       if (dimension === "where") {
         options = options
-          .filter(
-            ({ kind }) =>
-              WHERE_ORDER.includes(kind) &&
-              (showMapArea ? kind !== "placement" : kind !== "bounds"),
-          )
+          .filter(({ kind }) => WHERE_ORDER.includes(kind))
           .sort(
             (left, right) =>
               WHERE_ORDER.indexOf(left.kind) - WHERE_ORDER.indexOf(right.kind),

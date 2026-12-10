@@ -16,7 +16,7 @@ test("checked-in geometry fixture is compact, complete, and offline", () => {
   assert.deepEqual(validateCiGeometryFixture(copy()), {
     fixtureId: "singapore-geometry-contract-v1",
     objectCount: 4,
-    totalBytes: 592,
+    totalBytes: 2800,
     productionRequests: 0,
   });
 });

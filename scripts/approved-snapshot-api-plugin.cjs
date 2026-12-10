@@ -10,6 +10,13 @@ const {
 const {
   validatePublicActivityCatalogue,
 } = require("./lib/public-event-catalogue.cjs");
+const {
+  regionalBackgroundIndex,
+} = require("./lib/regional-background-index.cjs");
+
+const {
+  localHighlightedTextures,
+} = require("./lib/local-highlighted-textures.cjs");
 
 const snapshotModule = import("./lib/approved-snapshot.mjs");
 const buildingAssetRelease = require("../data/building-asset-release.json");
@@ -143,7 +150,33 @@ function publicMetadata(snapshot) {
 function approvedSnapshotApiPlugin({
   root = path.resolve(__dirname, ".."),
   now = () => new Date(),
+  capHighlightedTextures = false,
 } = {}) {
+  const textures = capHighlightedTextures
+    ? localHighlightedTextures(root)
+    : null;
+  let highlightedProjection;
+  const getHighlightedProjection = (active, snapshots) => {
+    if (highlightedProjection?.manifestHash !== active.manifestHash) {
+      const file = snapshots.resolveActiveSnapshotAsset({
+        root,
+        snapshotId: active.snapshotId,
+        reference: active.tilesetRef,
+        active,
+      });
+      const references = new Set();
+      const tileset = textures.project(
+        JSON.parse(fs.readFileSync(file, "utf8")),
+        references,
+      );
+      highlightedProjection = {
+        manifestHash: active.manifestHash,
+        references,
+        tileset,
+      };
+    }
+    return highlightedProjection;
+  };
   const middleware = async (request, response, next) => {
     let url;
     try {
@@ -174,7 +207,10 @@ function approvedSnapshotApiPlugin({
       const active = loadSnapshot({ root, now: now() });
       const source = { id: "approved-snapshot", costClass: "free" };
       if (url.pathname === "/api/snapshot") {
-        const envelope = successEnvelope(publicMetadata(active), {
+        const metadata = publicMetadata(active);
+        if (textures && active.backgroundTilesetRef)
+          metadata.tilesetRef += textures.query;
+        const envelope = successEnvelope(metadata, {
           fetchedAt: active.publishedAt,
           stale: active.stale,
           warning: active.warning,
@@ -200,14 +236,47 @@ function approvedSnapshotApiPlugin({
       const geometryAsset = active.geometryInventory?.assets.find(
         (asset) => asset.path === reference,
       );
-      if (geometryAsset)
-        return serveGeometryAsset(request, response, file, geometryAsset);
+      const textureVersion = url.searchParams.get("highlightTextures");
+      if (geometryAsset) {
+        if (textureVersion === null)
+          return serveGeometryAsset(request, response, file, geometryAsset);
+        if (
+          !textures ||
+          textureVersion !== textures.version ||
+          !active.backgroundTilesetRef ||
+          !getHighlightedProjection(active, snapshots).references.has(reference)
+        )
+          return sendPublicError(response, {
+            code: "snapshot_asset_not_active",
+          });
+        const capped = await textures.assetFor(file, geometryAsset);
+        response.setHeader(
+          "X-Highlighted-Texture-Max-Px",
+          String(textures.maximum),
+        );
+        return serveGeometryAsset(request, response, capped.file, capped.asset);
+      }
       if (
         reference === active.tilesetRef ||
         reference === active.backgroundTilesetRef
       ) {
         const raw = JSON.parse(fs.readFileSync(file, "utf8"));
-        const tileset = active.backgroundTilesetRef ? raw : publicTileset(raw);
+        const tileset =
+          reference === active.backgroundTilesetRef
+            ? regionalBackgroundIndex(raw, url)
+            : textureVersion !== null
+              ? textures &&
+                active.backgroundTilesetRef &&
+                textureVersion === textures.version
+                ? getHighlightedProjection(active, snapshots).tileset
+                : null
+              : active.backgroundTilesetRef
+                ? raw
+                : publicTileset(raw);
+        if (!tileset)
+          return sendPublicError(response, {
+            code: "snapshot_asset_not_active",
+          });
         response.statusCode = 200;
         response.setHeader("Content-Type", "application/json; charset=utf-8");
         response.setHeader(

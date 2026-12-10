@@ -54,6 +54,15 @@ test.describe("Desktop discovery", () => {
       });
     });
     await loadDiscovery(page);
+    await expect(
+      page.locator(".event-sidebar-filters fieldset legend"),
+    ).toHaveText(["What", "When", "Price", "Where"]);
+    await expect(
+      page.getByRole("radio", { name: "Current map area" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("radio", { name: "Mystery Location" }),
+    ).toHaveCount(0);
     await expect(rows(page)).toHaveCount(4);
     await expect(rows(page).filter({ hasText: "Secret Supper" })).toHaveCount(
       0,
@@ -159,6 +168,10 @@ test.describe("Desktop discovery", () => {
     await page.evaluate(() => {
       window._map.jumpTo({ center: [103.8579, 1.2858], zoom: 17 });
     });
+    await page.mouse.move(0, 0);
+    await expect(
+      page.locator("#fixture-hall-event-pill .landmark-event-pill__title"),
+    ).toBeVisible();
     await page.locator("#fixture-hall-event-pill").getByRole("button").click();
     await expect(rows(page).filter({ hasText: "Fixture Hall" })).toHaveCount(2);
     await expect(
@@ -250,6 +263,9 @@ test.describe("Phone discovery", () => {
       .scrollIntoViewIfNeeded();
     await expect(
       panel.getByRole("radio", { name: "Current map area" }),
+    ).toHaveCount(0);
+    await expect(
+      panel.getByRole("radio", { name: "Mystery Location" }),
     ).toHaveCount(0);
     await panel.getByRole("checkbox", { name: "Exhibitions" }).tap();
     await expect(panel.getByText("0 matching events")).toBeVisible();

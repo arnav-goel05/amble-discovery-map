@@ -322,7 +322,7 @@ export function validateCiCdPolicy({
     );
     requireText(
       viteConfig,
-      "approvedSnapshotApiPlugin({ root: configuredGeometryRoot })",
+      "approvedSnapshotApiPlugin({\n      root: configuredGeometryRoot,",
       "Vite snapshot fixture root",
     );
   }

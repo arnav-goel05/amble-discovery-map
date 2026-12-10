@@ -8,7 +8,11 @@ export function mapStartupFailureCode(error, GPUInitializationError) {
     : "application_start_failed";
 }
 
-export function createMapWithStartupErrors(mapLibrary, options) {
+export function createMapWithStartupErrors(
+  mapLibrary,
+  options,
+  { onContainerReplaced } = {},
+) {
   let constructing = true;
   let initializationError = null;
   // MapLibre 6.4.1 emits its GPU initialization error before callers can attach
@@ -44,6 +48,7 @@ export function createMapWithStartupErrors(mapLibrary, options) {
         const cleanContainer = container.cloneNode(false);
         cleanContainer.classList.remove("maplibregl-map");
         container.replaceWith(cleanContainer);
+        onContainerReplaced?.(cleanContainer);
       }
       throw initializationError;
     }

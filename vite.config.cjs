@@ -73,7 +73,10 @@ module.exports = {
       roots: LOCAL_TILE_ROOTS,
       fixtureFonts: Boolean(process.env.CI_GEOMETRY_ROOT),
     }),
-    approvedSnapshotApiPlugin({ root: configuredGeometryRoot }),
+    approvedSnapshotApiPlugin({
+      root: configuredGeometryRoot,
+      capHighlightedTextures: !process.env.CI_GEOMETRY_ROOT,
+    }),
     weeklyRefreshApiPlugin(),
     adminApiPlugin(),
     realtimeVoiceApiPlugin(),

@@ -257,7 +257,7 @@ test("browser CI cannot silently fall back from the materialized fixture", () =>
   );
   const snapshotRoot = clone();
   snapshotRoot.viteConfig = snapshotRoot.viteConfig.replace(
-    "approvedSnapshotApiPlugin({ root: configuredGeometryRoot })",
+    "approvedSnapshotApiPlugin({\n      root: configuredGeometryRoot,",
     "approvedSnapshotApiPlugin()",
   );
   assert.throws(

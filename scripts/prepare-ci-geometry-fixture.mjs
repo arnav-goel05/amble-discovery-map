@@ -58,9 +58,10 @@ for (const [role, sourceTile] of Object.entries(sourceTiles)) {
 }
 const background = {
   asset: { version: "1.0", generator: "amble-ci-geometry-fixture" },
-  geometricError: 0,
+  geometricError: 100,
   root: {
     ...tile(sourceTiles.root),
+    geometricError: 100,
     children: [tile(sourceTiles.nested)],
   },
 };
@@ -172,10 +173,10 @@ await writeFile(
 
 const combinedTileset = {
   asset: { version: "1.0", generator: "amble-ci-geometry-fixture" },
-  geometricError: 0,
+  geometricError: 100,
   root: {
     boundingVolume: { region },
-    geometricError: 0,
+    geometricError: 100,
     children: [
       {
         boundingVolume: { region },

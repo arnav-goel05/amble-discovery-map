@@ -29,6 +29,7 @@ const runs = integerOption("runs", 3);
 const settleMs = integerOption("settle-ms", 8_000);
 const motionMs = integerOption("motion-ms", 2_000);
 const scenarioTimeoutMs = integerOption("scenario-timeout-ms", 30_000);
+const startupTimeoutMs = 70_000;
 const port = integerOption("port", 4175);
 const suppliedUrl = option("url", "");
 const baseUrl = suppliedUrl || `http://127.0.0.1:${port}`;
@@ -344,7 +345,7 @@ async function benchmarkRun(browser, runNumber, profile) {
     await page.waitForFunction(
       () => document.body?.dataset.interfaceUsable === "true",
       null,
-      { timeout: 15_000 },
+      { timeout: startupTimeoutMs },
     );
     await page.waitForTimeout(settleMs);
     requests.clear();
@@ -352,26 +353,28 @@ async function benchmarkRun(browser, runNumber, profile) {
     errors.length = 0;
   }
   const wallStart = performance.now();
-  await page.goto(targetUrl, { waitUntil: "load", timeout: 30_000 });
+  if (profile.cache === "warm")
+    await page.reload({ waitUntil: "load", timeout: 30_000 });
+  else await page.goto(targetUrl, { waitUntil: "load", timeout: 30_000 });
   await page.waitForFunction(
     () => document.body?.dataset.landmarkEventPills === "mounted",
     null,
     { timeout: 30_000 },
   );
+  const uiReadyWallMs = performance.now() - wallStart;
   await page.waitForFunction(
     () => document.body?.dataset.interfaceUsable === "true",
     null,
-    { timeout: 15_000 },
+    { timeout: startupTimeoutMs },
   );
-  const uiReadyWallMs = performance.now() - wallStart;
+  const openingViewReadyWallMs = performance.now() - wallStart;
   const enter = page.getByRole("button", {
     name: "Let's explore",
     exact: true,
   });
   if (await enter.isVisible()) {
     await enter.click();
-    const tour = page.getByRole("button", { name: "Skip tour", exact: true });
-    await tour.click({ timeout: 6500 }).catch(() => {});
+    await page.locator("#experience-intro").waitFor({ state: "detached" });
   }
   const scenarioStartedAt = await page.evaluate(() => performance.now());
   let browserScenarioSetupMs = null;
@@ -579,6 +582,7 @@ async function benchmarkRun(browser, runNumber, profile) {
     blockedExternalRequests,
     run: runNumber,
     uiReadyWallMs: round(uiReadyWallMs),
+    openingViewReadyWallMs: round(openingViewReadyWallMs),
     scenarioSetupMs: round(scenarioSetupMs),
     milestones: Object.fromEntries(
       Object.entries(browserMetrics.milestones).map(([key, value]) => [
@@ -674,6 +678,7 @@ function summarize(results) {
   ];
   return {
     uiReadyWallMs: value((run) => run.uiReadyWallMs),
+    openingViewReadyWallMs: value((run) => run.openingViewReadyWallMs),
     scenarioSetupMs: value((run) => run.scenarioSetupMs),
     milestones: Object.fromEntries(
       milestoneNames.map((name) => [
@@ -820,6 +825,7 @@ function profileMarkdown(profile, s) {
 | Metric | Median |
 | --- | ---: |
 | UI mounted, wall clock | ${s.uiReadyWallMs} ms |
+| Opening scene ready, wall clock | ${s.openingViewReadyWallMs} ms |
 | Network requests observed | ${s.network.totalRequests} |
 | Encoded bytes transferred | ${formatBytes(s.network.totalBytes)} |
 | Long tasks | ${s.longTasks.count} |
@@ -921,7 +927,7 @@ try {
         JSON.stringify(results, null, 2),
       );
       process.stdout.write(
-        `${result.uiReadyWallMs} ms UI, ${round(result.motion.averageFps)} FPS, ${formatBytes(result.network.totalBytes)}\n`,
+        `${result.uiReadyWallMs} ms UI, ${result.openingViewReadyWallMs} ms opening view, ${round(result.motion.averageFps)} FPS, ${formatBytes(result.network.totalBytes)}\n`,
       );
     }
   }

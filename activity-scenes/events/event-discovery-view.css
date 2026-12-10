@@ -78,11 +78,6 @@
   font-size: 20px;
 }
 
-.event-discovery__search:focus-within {
-  outline: 2px solid var(--discovery-accent);
-  outline-offset: 1px;
-}
-
 .event-discovery__search input {
   flex: 1;
   width: 100%;
@@ -93,6 +88,10 @@
   background: transparent;
   color: var(--discovery-ink);
   font-size: 16px;
+}
+
+.event-discovery .event-discovery__search input:focus-visible {
+  outline: 0;
 }
 
 .event-discovery__search input::placeholder {
@@ -380,6 +379,30 @@
   inset: 0;
 }
 
+.event-discovery__map-startup {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  padding: 24px;
+  place-content: center;
+  background: #edf1f1;
+  color: var(--discovery-ink);
+  text-align: center;
+}
+
+.event-discovery__map-startup[hidden] {
+  display: none;
+}
+
+.event-discovery__map-startup p {
+  margin: 0;
+}
+
+.event-discovery__map-startup button {
+  margin-top: 12px;
+}
+
 .event-discovery__map-controls {
   position: absolute;
   z-index: 2;
@@ -512,10 +535,6 @@ body:has(> #restaurant-search-button:not([hidden]))
   line-height: 1;
 }
 
-body:has(> .event-discovery:not([hidden])) > #map-brand {
-  display: none;
-}
-
 body:has(> .event-discovery:not([hidden])) > #event-density-minimap {
   top: auto;
   right: 16px;
@@ -547,6 +566,17 @@ body:has(> .event-discovery:not([hidden]))
   border-color: var(--color-border);
   background: #fff;
   box-shadow: 0 2px 8px #1720331c;
+}
+
+body:has(> .event-discovery .event-discovery__map-startup:not([hidden]))
+  > :is(
+    #event-density-minimap,
+    #map-guidance,
+    #plan-builder-button,
+    #restaurant-search-button,
+    .assistant-shell
+  ) {
+  display: none;
 }
 
 body:has(

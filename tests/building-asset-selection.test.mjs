@@ -64,4 +64,15 @@ test("normal active snapshot selects both immutable geometry layers", () => {
     background: activeMetadata.backgroundTilesetRef,
     overlays: activeMetadata.tilesetRef,
   });
+  assert.deepEqual(
+    selectBuildingAssetUrls({
+      release,
+      activeMetadata,
+      regionalBackground: true,
+    }),
+    {
+      background: `${activeMetadata.backgroundTilesetRef}?backgroundIndex=regional-v2`,
+      overlays: activeMetadata.tilesetRef,
+    },
+  );
 });

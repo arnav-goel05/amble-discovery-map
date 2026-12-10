@@ -1,19 +1,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
+import { capHighlightedTextures } from "../highlighted-textures.mjs";
+import { highlightedTextureCap } from "../highlighted-texture-config.cjs";
 import { parseB3dmGmlIds } from "../poi-source-identity-evidence.mjs";
 import { loadPreparedSnapshotGeometry } from "./snapshot-geometry-producer.mjs";
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const canonical = (value) => value.replace(/^(?:tiles|optimized-tiles)\//, "");
 const same = (a, b) =>
   JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
-export function verifySnapshotGeometry({
+export async function verifySnapshotGeometry({
   root,
   runDir,
   assetsRoot,
   pois,
   sourceEvidence,
 }) {
+  const maximumTextureDimension = highlightedTextureCap();
   const prepared = loadPreparedSnapshotGeometry(runDir),
     descriptor = prepared.descriptor;
   const expectedSources = new Map(
@@ -107,18 +110,25 @@ export function verifySnapshotGeometry({
       if (!previous || level < previous.level)
         finestBySpatialKey.set(key, {
           level,
-          sha256: entry.poiSha256,
+          file: path.join(directory, entry.poiFile),
+          sourceHash: entry.poiSha256,
           ids: expected,
           sourceUri: uri,
         });
       inspected++;
     }
     for (const fragment of finestBySpatialKey.values()) {
-      const binding = `${poi.id}\0${fragment.sha256}`;
+      const original = fs.readFileSync(fragment.file);
+      if (sha(original) !== fragment.sourceHash)
+        throw Error(`POI fragment changed during verification for ${poi.id}`);
+      const renderedHash = sha(
+        await capHighlightedTextures(original, maximumTextureDimension),
+      );
+      const binding = `${poi.id}\0${renderedHash}`;
       expectedRendered.set(binding, (expectedRendered.get(binding) ?? 0) + 1);
       expectedSourceBindings.set(
         `${poi.id}\0${fragment.sourceUri}`,
-        fragment.sha256,
+        renderedHash,
       );
       for (const id of fragment.ids) expectedRenderedIds.add(id);
     }

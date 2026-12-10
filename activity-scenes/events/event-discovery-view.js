@@ -87,6 +87,7 @@ export function createEventDiscoveryView({
   onResetFilters,
   onModeChange,
   onMapVisibilityChange,
+  onMapRetry,
   onZoomIn,
   onZoomOut,
 } = {}) {
@@ -115,7 +116,7 @@ export function createEventDiscoveryView({
       aria-labelledby="event-discovery-heading">
       <div class="event-discovery__list-header">
         <div>
-          <h1 id="event-discovery-heading">Events</h1>
+          <h1 id="event-discovery-heading" tabindex="-1">Events</h1>
           <p class="event-discovery__count" role="status"></p>
         </div>
         <label class="event-discovery__sort">
@@ -139,6 +140,13 @@ export function createEventDiscoveryView({
         <div class="event-discovery__zoom">
           <button type="button" aria-label="Zoom in">${icon("plus")}</button>
           <button type="button" aria-label="Zoom out">${icon("minus")}</button>
+        </div>
+      </div>
+      <div class="event-discovery__map-startup" hidden>
+        <p role="status">Loading the 3D map…</p>
+        <div class="event-discovery__map-startup-error" hidden>
+          <p role="alert"></p>
+          <button class="event-discovery__control" type="button">Try again</button>
         </div>
       </div>
     </section>
@@ -186,6 +194,11 @@ export function createEventDiscoveryView({
   const clearFilters = find('[data-action="clear-filters"]');
   const sort = find(".event-discovery__sort select");
   const mapHost = find(".event-discovery__map");
+  const mapControls = find(".event-discovery__map-controls");
+  const mapStartup = find(".event-discovery__map-startup");
+  const mapLoading = mapStartup.querySelector('[role="status"]');
+  const mapError = find(".event-discovery__map-startup-error");
+  const mapRetry = mapError.querySelector("button");
   const zoomIn = find('[aria-label="Zoom in"]');
   const zoomOut = find('[aria-label="Zoom out"]');
   const filterTrigger = find(".event-discovery__filter-trigger");
@@ -382,6 +395,14 @@ export function createEventDiscoveryView({
   zoomOut.addEventListener("click", () => onZoomOut?.());
   listSwitch.addEventListener("click", () => changeView("list"));
   mapSwitch.addEventListener("click", () => changeView("map"));
+  mapRetry.addEventListener("click", () => {
+    if (document.activeElement === mapRetry) {
+      const nextFocus =
+        mode === "compact" ? mapSwitch : find("#event-discovery-heading");
+      nextFocus.focus({ preventScroll: true });
+    }
+    onMapRetry?.();
+  });
   filterTrigger.addEventListener("click", () => {
     listScrollBeforeFilters = results.scrollTop;
     dialogSearch.append(search);
@@ -420,6 +441,26 @@ export function createEventDiscoveryView({
     element: shell,
     filterHost,
     getMode: () => mode,
+    isMapVisible: () => mapVisible,
+    replaceMapElement(nextMapElement) {
+      mapElement = nextMapElement;
+      mapElement.inert = !mapStartup.hidden;
+    },
+    setMapStartup(state, reason) {
+      const loading = state === "loading";
+      const failed = state === "failed";
+      mapStartup.hidden = !loading && !failed;
+      mapLoading.hidden = !loading;
+      mapError.hidden = !failed;
+      if (failed) {
+        mapError.querySelector("p").textContent =
+          reason === "webgl2_unavailable"
+            ? "The 3D map needs WebGL2 graphics. Check your browser’s graphics settings and try again."
+            : "The 3D map couldn’t load. Check your connection and try again.";
+      }
+      mapControls.inert = !mapStartup.hidden;
+      if (mapElement) mapElement.inert = !mapStartup.hidden;
+    },
     setQuery,
     setActiveFilterCount,
     setRows(nextRows) {

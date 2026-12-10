@@ -98,8 +98,8 @@ async function first(f) {
   const initial = run(f, "week-one");
   write(path.join(initial.assetsRoot, "optimized-tiles", uri), f.raw);
   await optimizeStagedBackgrounds(initial);
-  prepareSnapshotGeometry(initial);
-  assert.equal(verifySnapshotGeometry(initial).backgroundSources, 1);
+  await prepareSnapshotGeometry(initial);
+  assert.equal((await verifySnapshotGeometry(initial)).backgroundSources, 1);
   return { initial, published: activate(initial) };
 }
 
@@ -107,8 +107,8 @@ test("two successfully published weekly snapshots retain a prior old-only restor
   const f = await fixture(t),
     { published } = await first(f),
     second = run(f, "week-two");
-  prepareSnapshotGeometry(second);
-  const proof = verifySnapshotGeometry(second);
+  await prepareSnapshotGeometry(second);
+  const proof = await verifySnapshotGeometry(second);
   assert.equal(proof.backgroundSources, 1);
   const next = loadPreparedSnapshotGeometry(second.runDir),
     previous = published.active.geometryInventory.assets[0],
@@ -181,14 +181,14 @@ test("a current override supersedes carried background and later expiry restores
     },
   );
   await optimizeStagedBackgrounds(active);
-  prepareSnapshotGeometry(active);
-  verifySnapshotGeometry(active);
+  await prepareSnapshotGeometry(active);
+  await verifySnapshotGeometry(active);
   activate(active);
   const expired = run(f, "week-expired");
   write(path.join(expired.assetsRoot, "optimized-tiles", uri), f.raw);
   await optimizeStagedBackgrounds(expired);
-  prepareSnapshotGeometry(expired);
-  verifySnapshotGeometry(expired);
+  await prepareSnapshotGeometry(expired);
+  await verifySnapshotGeometry(expired);
   const prepared = loadPreparedSnapshotGeometry(expired.runDir),
     reference = JSON.parse(prepared.background).root.content.uri;
   assert.deepEqual(
@@ -207,7 +207,7 @@ test("carry requires identified source nodes, exact base hash and the same previ
   const f = await fixture(t),
     { initial, published } = await first(f),
     second = run(f, "week-two");
-  prepareSnapshotGeometry(second);
+  await prepareSnapshotGeometry(second);
   const pointer = path.join(f.root, "data/approved-snapshot.json"),
     bytes = fs.readFileSync(pointer);
   fs.appendFileSync(pointer, " ");
@@ -221,9 +221,9 @@ test("carry requires identified source nodes, exact base hash and the same previ
   const untagged = run(f, "week-untagged");
   write(path.join(untagged.assetsRoot, "optimized-tiles", uri), f.raw);
   await optimizeStagedBackgrounds(untagged);
-  prepareSnapshotGeometry(untagged);
+  await prepareSnapshotGeometry(untagged);
   activate(untagged, background);
-  assert.throws(
+  await assert.rejects(
     () => prepareSnapshotGeometry(run(f, "week-after-untagged")),
     /no exact source identity/,
   );
@@ -234,7 +234,7 @@ test("carry requires identified source nodes, exact base hash and the same previ
   fs.appendFileSync(manifest, " ");
   release.background.manifestSha256 = hash(fs.readFileSync(manifest));
   write(f.releasePath, release);
-  assert.throws(
+  await assert.rejects(
     () => prepareSnapshotGeometry(run(f, "week-new-base")),
     /unproven pinned base/,
   );
