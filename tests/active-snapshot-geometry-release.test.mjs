@@ -288,6 +288,70 @@ test("snapshot staging is plan-only by default and validates all content before 
   assert.equal(writes.length, 0);
 });
 
+test("snapshot staging uploads only new hashes when reusing a pinned predecessor", async (context) => {
+  const state = await fixture(context);
+  const pointer = JSON.parse(
+    fs.readFileSync(path.join(state.root, "data/approved-snapshot.json")),
+  );
+  const directory = path.join(state.root, "data/snapshots", pointer.snapshotId);
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(directory, "manifest.json")),
+  );
+  const { artifactHashes, ...snapshot } = manifest;
+  const artifacts = Object.fromEntries(
+    Object.keys(artifactHashes)
+      .filter((reference) => reference !== manifest.geometryAssetsRef)
+      .map((reference) => [
+        reference,
+        fs.readFileSync(path.join(directory, reference)),
+      ]),
+  );
+  const bytes = b3dm(["new-proof"]);
+  const sha256 = sha(bytes);
+  const sourcePath = path.join(state.root, "new.b3dm");
+  fs.writeFileSync(sourcePath, bytes);
+  const staged = stageImmutableSnapshot({
+    root: state.root,
+    snapshot: {
+      ...snapshot,
+      snapshotId: "new-snapshot",
+      previousSnapshotId: pointer.snapshotId,
+    },
+    artifacts,
+    geometryAssets: [
+      ...state.geometries,
+      {
+        path: `geometry/${sha256}.b3dm`,
+        sha256,
+        bytes: bytes.length,
+        sourcePath,
+      },
+    ],
+    commitEligibility: { eligible: true },
+  });
+  activateStagedSnapshot({ root: state.root, staged });
+  const writes = [];
+  const putObject = async ({ key }) => writes.push(key);
+  await assert.rejects(
+    stageSnapshotGeometry({
+      root: state.root,
+      execute: true,
+      reuseFromManifestHash: "0".repeat(64),
+      putObject,
+    }),
+    /manifest.*hash/i,
+  );
+  const result = await stageSnapshotGeometry({
+    root: state.root,
+    execute: true,
+    reuseFromManifestHash: pointer.manifestHash,
+    putObject,
+  });
+  assert.deepEqual(writes, [`poi-tiles/snapshot-geometry/${sha256}.b3dm`]);
+  assert.equal(result.reusedObjects, 2);
+  assert.equal(result.uploadedObjects, 1);
+});
+
 test("snapshot staging rejects pointer changes before another upload batch", async (context) => {
   const state = await fixture(context);
   const pointer = path.join(state.root, "data/approved-snapshot.json");

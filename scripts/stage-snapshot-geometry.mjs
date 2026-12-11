@@ -12,12 +12,43 @@ import {
   createWranglerCommandRunner,
 } from "./lib/r2-binding-inventory.mjs";
 
+function previousGeometryAssets(root, active, manifestHash) {
+  if (!manifestHash) return new Map();
+  const { previousSnapshotId } = JSON.parse(
+    fs.readFileSync(path.join(active.directory, "manifest.json"), "utf8"),
+  );
+  const temporary = fs.mkdtempSync(
+    path.join(root, "data/.published-snapshot-"),
+  );
+  try {
+    const pointerPath = path.join(temporary, "approved-snapshot.json");
+    fs.writeFileSync(
+      pointerPath,
+      JSON.stringify({
+        schemaVersion: "1.0",
+        snapshotId: previousSnapshotId,
+        manifestHash,
+      }),
+    );
+    const previous = loadApprovedSnapshotPublic({ root, pointerPath });
+    return new Map(
+      previous.geometryInventory.assets.map((asset) => [
+        asset.sha256,
+        asset.bytes,
+      ]),
+    );
+  } finally {
+    fs.rmSync(temporary, { recursive: true, force: true });
+  }
+}
+
 // Release preparation only: immutable geometry staging does not promote an app.
 // Verify the complete inventory before the first write, and pin its active pointer.
 export async function stageSnapshotGeometry({
   root,
   execute = false,
   putObject,
+  reuseFromManifestHash,
   progress = () => {},
 }) {
   const active = loadApprovedSnapshotPublic({ root });
@@ -29,7 +60,9 @@ export async function stageSnapshotGeometry({
     if (fs.readFileSync(pointerPath, "utf8") !== pointer)
       throw Error("Active snapshot changed during geometry staging");
   };
+  const previous = previousGeometryAssets(root, active, reuseFromManifestHash);
   const objects = [];
+  let reusedObjects = 0;
   for (const asset of active.geometryInventory.assets) {
     const filePath = resolveActiveSnapshotAsset({
       root,
@@ -43,6 +76,10 @@ export async function stageSnapshotGeometry({
       createHash("sha256").update(bytes).digest("hex") !== asset.sha256
     )
       throw Error(`Geometry hash/size mismatch: ${asset.path}`);
+    if (previous.get(asset.sha256) === asset.bytes) {
+      reusedObjects++;
+      continue;
+    }
     objects.push({
       key: `poi-tiles/snapshot-geometry/${asset.sha256}.b3dm`,
       filePath,
@@ -56,6 +93,7 @@ export async function stageSnapshotGeometry({
     snapshotId: active.snapshotId,
     manifestHash: active.manifestHash,
     plannedObjects: objects.length,
+    reusedObjects,
     plannedBytes: objects.reduce((sum, item) => sum + item.bytes, 0),
     uploadedObjects: 0,
     uploadedBytes: 0,
@@ -120,8 +158,14 @@ if (
 ) {
   const root = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
   const args = process.argv.slice(2);
-  if (args.some((arg) => arg !== "--execute"))
-    throw Error("Only --execute is supported");
+  const reuse = args.find((arg) => arg.startsWith("--reuse-from-manifest="));
+  if (args.some((arg) => arg !== "--execute" && arg !== reuse))
+    throw Error(
+      "Only --execute and --reuse-from-manifest=<sha256> are supported",
+    );
+  const reuseFromManifestHash = reuse?.slice("--reuse-from-manifest=".length);
+  if (reuse && !/^[a-f0-9]{64}$/.test(reuseFromManifestHash))
+    throw Error("The published previous manifest must be pinned by SHA-256");
   const r2 = createR2ControlPlane({
     runCommand: createWranglerCommandRunner({ root }),
   });
@@ -130,6 +174,7 @@ if (
       await stageSnapshotGeometry({
         root,
         execute: args.includes("--execute"),
+        reuseFromManifestHash,
         putObject: r2.putObject,
         progress: (count, total) =>
           console.error(`Staged ${count}/${total} immutable snapshot objects`),
