@@ -20,8 +20,57 @@ function* highlightContents(node) {
   for (const child of node.children ?? []) yield* highlightContents(child);
 }
 
-async function prepare({ root, sourceId, snapshotId }) {
-  const active = loadApprovedSnapshot({ root });
+async function prepare({ root, sourceId, snapshotId, sourceManifestHash }) {
+  const current = loadApprovedSnapshot({ root });
+  if (current.snapshotId === sourceId) {
+    if (sourceManifestHash && current.manifestHash !== sourceManifestHash)
+      throw new Error(
+        "The active snapshot does not match the source manifest hash",
+      );
+    return prepareFromSnapshot({
+      root,
+      active: current,
+      current,
+      sourceId,
+      snapshotId,
+    });
+  }
+  if (!sourceManifestHash || current.previousSnapshotId !== sourceId)
+    throw new Error(
+      "An archived source must be the pinned predecessor of the current candidate",
+    );
+
+  const directory = fs.mkdtempSync(path.join(root, "data/.highlight-source-"));
+  try {
+    const pointerPath = path.join(directory, "approved-snapshot.json");
+    fs.writeFileSync(
+      pointerPath,
+      JSON.stringify({
+        schemaVersion: "1.0",
+        snapshotId: sourceId,
+        manifestHash: sourceManifestHash,
+      }),
+    );
+    const active = loadApprovedSnapshot({ root, pointerPath });
+    return await prepareFromSnapshot({
+      root,
+      active,
+      current,
+      sourceId,
+      snapshotId,
+    });
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+async function prepareFromSnapshot({
+  root,
+  active,
+  current,
+  sourceId,
+  snapshotId,
+}) {
   if (active.snapshotId !== sourceId || !active.geometryInventory)
     throw new Error("The active immutable snapshot must match the source ID");
   const manifest = JSON.parse(
@@ -49,7 +98,7 @@ async function prepare({ root, sourceId, snapshotId }) {
   );
   const originalEvidence = fs.readFileSync(evidencePath, "utf8");
   const evidence = JSON.parse(originalEvidence);
-  if (evidence.snapshotId !== sourceId)
+  if (evidence.snapshotId !== current.snapshotId)
     throw new Error("POI evidence belongs to a different snapshot");
 
   const temporaryRoot = fs.mkdtempSync(
@@ -130,6 +179,11 @@ async function prepare({ root, sourceId, snapshotId }) {
       geometryAssets: [...originalAssets, ...added.values()],
       commitEligibility: { eligible: true },
     });
+    const unchanged = loadApprovedSnapshot({ root });
+    if (unchanged.manifestHash !== current.manifestHash)
+      throw new Error(
+        "The active candidate changed while capped highlights were prepared",
+      );
     evidence.snapshotId = snapshotId;
     const evidenceTemp = `${evidencePath}.tmp-${process.pid}`;
     fs.writeFileSync(evidenceTemp, `${JSON.stringify(evidence, null, 2)}\n`, {
@@ -162,15 +216,23 @@ async function prepare({ root, sourceId, snapshotId }) {
   }
 }
 
-const [sourceId, snapshotId] = process.argv.slice(2);
+const [sourceId, snapshotId, sourceManifestHash] = process.argv.slice(2);
 if (
   !sourceId ||
   !snapshotId ||
   sourceId === snapshotId ||
-  process.argv.length !== 4
+  process.argv.length > 5 ||
+  (sourceManifestHash !== undefined &&
+    !/^[a-f0-9]{64}$/.test(sourceManifestHash))
 )
   throw new Error(
-    "Usage: prepare-highlight-texture-snapshot.mjs <active-snapshot-id> <new-snapshot-id>",
+    "Usage: prepare-highlight-texture-snapshot.mjs <source-snapshot-id> <new-snapshot-id> [source-manifest-sha256]",
+  );
+// The release gate regenerates capped pixels to verify the exact content hash.
+// Sharp's resize can round pixels differently on macOS and Linux.
+if (process.platform !== "linux" || process.arch !== "x64")
+  throw new Error(
+    "Prepare production highlights with the release runner's Linux x64 Sharp build",
   );
 console.log(
   JSON.stringify(
@@ -178,6 +240,7 @@ console.log(
       root: fileURLToPath(new URL("../", import.meta.url)),
       sourceId,
       snapshotId,
+      sourceManifestHash,
     }),
     null,
     2,

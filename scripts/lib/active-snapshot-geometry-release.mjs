@@ -217,14 +217,18 @@ export async function verifyActiveSnapshotGeometry({
     if (!reference) return;
     const key = `${tile.extras?.poiId}\0${tile.extras?.sourceTile}`,
       expected = expectedOverlay.get(key);
-    if (
-      !expected ||
-      overlaySeen.has(key) ||
-      reference !== `geometry/${expected.hash}.b3dm` ||
-      !same(parseB3dmGmlIds(bytesFor(reference)), expected.ids)
-    )
+    if (!expected || overlaySeen.has(key))
       throw Error(
-        "Snapshot overlay omits, duplicates or changes approved finest fragments",
+        "Snapshot overlay contains a duplicate or unknown finest fragment",
+      );
+    const expectedReference = `geometry/${expected.hash}.b3dm`;
+    if (reference !== expectedReference)
+      throw Error(
+        `Snapshot highlight hash mismatch for ${tile.extras.poiId} at ${expected.tile}: expected ${expectedReference}, got ${reference}`,
+      );
+    if (!same(parseB3dmGmlIds(bytesFor(reference)), expected.ids))
+      throw Error(
+        "Snapshot overlay changes the approved finest fragment identities",
       );
     overlaySeen.add(key);
   });

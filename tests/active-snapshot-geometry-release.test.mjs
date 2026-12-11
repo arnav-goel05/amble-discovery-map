@@ -187,7 +187,6 @@ for (const [name, options] of [
     "selected building still in effective background",
     { backgroundIds: ["selected", "unrelated"] },
   ],
-  ["uncapped overlay with internally consistent inventory", { uncapped: true }],
   ["unrelated background building lost", { backgroundIds: [] }],
   ["overlay bound to foreign source", { sourceTile: "tiles/1/1/2_0.b3dm" }],
   ["duplicate overlay fragment", { duplicate: true }],
@@ -197,6 +196,14 @@ for (const [name, options] of [
     const state = await fixture(context, options);
     await assert.rejects(verifyActiveSnapshotGeometry(state));
   });
+
+test("release verification rejects and identifies a tile with a different capped hash", async (context) => {
+  const state = await fixture(context, { uncapped: true });
+  await assert.rejects(
+    verifyActiveSnapshotGeometry(state),
+    /Snapshot highlight hash mismatch for fixture .* expected geometry\/[a-f0-9]{64}\.b3dm, got geometry\/[a-f0-9]{64}\.b3dm/,
+  );
+});
 
 test("release hydration downloads only absent exact snapshot objects and rejects corrupt bytes", async (context) => {
   const state = await fixture(context);
@@ -288,8 +295,9 @@ test("snapshot staging is plan-only by default and validates all content before 
   assert.equal(writes.length, 0);
 });
 
-test("snapshot staging uploads only new hashes when reusing a pinned predecessor", async (context) => {
+test("snapshot staging uploads only new hashes when reusing pinned geometry", async (context) => {
   const state = await fixture(context);
+  await stageSnapshotGeometry({ root: state.root });
   const pointer = JSON.parse(
     fs.readFileSync(path.join(state.root, "data/approved-snapshot.json")),
   );
@@ -350,6 +358,33 @@ test("snapshot staging uploads only new hashes when reusing a pinned predecessor
   assert.deepEqual(writes, [`poi-tiles/snapshot-geometry/${sha256}.b3dm`]);
   assert.equal(result.reusedObjects, 2);
   assert.equal(result.uploadedObjects, 1);
+  const fromStaged = {
+    root: state.root,
+    reuseFromManifestHash: pointer.manifestHash,
+    reuseFromStagedSnapshotId: pointer.snapshotId,
+  };
+  await assert.rejects(
+    stageSnapshotGeometry(fromStaged),
+    /complete geometry receipt/,
+  );
+  const receipt = path.join(
+    state.root,
+    "outputs/snapshot-geometry-publication",
+    pointer.snapshotId,
+    "staging-receipt.json",
+  );
+  fs.writeFileSync(
+    receipt,
+    JSON.stringify({
+      ...JSON.parse(fs.readFileSync(receipt)),
+      planOnly: false,
+      complete: true,
+      uploadedObjects: 2,
+    }),
+  );
+  const repeatedPlan = await stageSnapshotGeometry(fromStaged);
+  assert.equal(repeatedPlan.plannedObjects, 1);
+  assert.equal(repeatedPlan.reusedObjects, 2);
 });
 
 test("snapshot staging rejects pointer changes before another upload batch", async (context) => {

@@ -12,7 +12,7 @@ import {
   createWranglerCommandRunner,
 } from "./lib/r2-binding-inventory.mjs";
 
-function previousGeometryAssets(root, active, manifestHash) {
+function reusableGeometryAssets(root, active, manifestHash, stagedSnapshotId) {
   if (!manifestHash) return new Map();
   const { previousSnapshotId } = JSON.parse(
     fs.readFileSync(path.join(active.directory, "manifest.json"), "utf8"),
@@ -26,17 +26,37 @@ function previousGeometryAssets(root, active, manifestHash) {
       pointerPath,
       JSON.stringify({
         schemaVersion: "1.0",
-        snapshotId: previousSnapshotId,
+        snapshotId: stagedSnapshotId ?? previousSnapshotId,
         manifestHash,
       }),
     );
     const previous = loadApprovedSnapshotPublic({ root, pointerPath });
-    return new Map(
-      previous.geometryInventory.assets.map((asset) => [
-        asset.sha256,
-        asset.bytes,
-      ]),
-    );
+    const assets = previous.geometryInventory.assets;
+    if (stagedSnapshotId) {
+      const receipt = JSON.parse(
+        fs.readFileSync(
+          path.join(
+            root,
+            "outputs/snapshot-geometry-publication",
+            previous.snapshotId,
+            "staging-receipt.json",
+          ),
+          "utf8",
+        ),
+      );
+      if (
+        receipt.schemaVersion !== "snapshot-geometry-staging-v1" ||
+        receipt.snapshotId !== previous.snapshotId ||
+        receipt.manifestHash !== previous.manifestHash ||
+        receipt.planOnly !== false ||
+        receipt.complete !== true ||
+        receipt.uploadedObjects + receipt.reusedObjects !== assets.length
+      )
+        throw Error(
+          "The pinned staged snapshot does not have a complete geometry receipt",
+        );
+    }
+    return new Map(assets.map((asset) => [asset.sha256, asset.bytes]));
   } finally {
     fs.rmSync(temporary, { recursive: true, force: true });
   }
@@ -49,6 +69,7 @@ export async function stageSnapshotGeometry({
   execute = false,
   putObject,
   reuseFromManifestHash,
+  reuseFromStagedSnapshotId,
   progress = () => {},
 }) {
   const active = loadApprovedSnapshotPublic({ root });
@@ -60,7 +81,14 @@ export async function stageSnapshotGeometry({
     if (fs.readFileSync(pointerPath, "utf8") !== pointer)
       throw Error("Active snapshot changed during geometry staging");
   };
-  const previous = previousGeometryAssets(root, active, reuseFromManifestHash);
+  if (reuseFromStagedSnapshotId && !reuseFromManifestHash)
+    throw Error("Reusing a staged snapshot requires a manifest hash");
+  const previous = reusableGeometryAssets(
+    root,
+    active,
+    reuseFromManifestHash,
+    reuseFromStagedSnapshotId,
+  );
   const objects = [];
   let reusedObjects = 0;
   for (const asset of active.geometryInventory.assets) {
@@ -159,11 +187,21 @@ if (
   const root = path.resolve(fileURLToPath(new URL("../", import.meta.url)));
   const args = process.argv.slice(2);
   const reuse = args.find((arg) => arg.startsWith("--reuse-from-manifest="));
-  if (args.some((arg) => arg !== "--execute" && arg !== reuse))
+  const staged = args.find((arg) =>
+    arg.startsWith("--reuse-from-staged-snapshot="),
+  );
+  if (
+    args.some((arg) => arg !== "--execute" && arg !== reuse && arg !== staged)
+  )
     throw Error(
-      "Only --execute and --reuse-from-manifest=<sha256> are supported",
+      "Only --execute, --reuse-from-manifest=<sha256> and --reuse-from-staged-snapshot=<id> are supported",
     );
   const reuseFromManifestHash = reuse?.slice("--reuse-from-manifest=".length);
+  const reuseFromStagedSnapshotId = staged?.slice(
+    "--reuse-from-staged-snapshot=".length,
+  );
+  if (staged && !reuseFromStagedSnapshotId)
+    throw Error("The staged snapshot ID is required");
   if (reuse && !/^[a-f0-9]{64}$/.test(reuseFromManifestHash))
     throw Error("The published previous manifest must be pinned by SHA-256");
   const r2 = createR2ControlPlane({
@@ -175,6 +213,7 @@ if (
         root,
         execute: args.includes("--execute"),
         reuseFromManifestHash,
+        reuseFromStagedSnapshotId,
         putObject: r2.putObject,
         progress: (count, total) =>
           console.error(`Staged ${count}/${total} immutable snapshot objects`),
